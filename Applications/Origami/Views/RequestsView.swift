@@ -62,13 +62,13 @@ struct RequestsView: View {
                         }
                     }
                 }
-                .frame(width: 360)
+                .frame(width: 300)
+                .background(Kami.board)
                 CreaseRule(axis: .vertical)
                 if let number = table.selectedRequest ?? requests.first?.number,
                    let request = table.requests(of: sheet).first(where: { $0.number == number }) {
                     RequestDetail(request: request)
                         .id("\(request.id)-\(table.revision)")
-                        .padding(18)
                 } else {
                     EmptyState(title: "Aucune demande sélectionnée", message: "Choisissez une demande dans la liste.")
                 }
@@ -85,7 +85,6 @@ private struct RequestRow: View {
     var body: some View {
         let names = table.flapNames(of: request)
         HStack(alignment: .top, spacing: 12) {
-            FoldedSquare(paper: request.status.paper, size: 13).padding(.top, 3)
             VStack(alignment: .leading, spacing: 4) {
                 Text(request.title).font(Kami.font(13.5, isSelected ? .bold : .regular)).lineLimit(2)
                 Text("#\(request.number) · \(names.source) → \(names.target)")
@@ -99,7 +98,11 @@ private struct RequestRow: View {
         }
         .padding(12)
         .background {
-            if isSelected { PaperSheet(fold: 10, back: request.status.paper.face) { Color.clear } }
+            if isSelected {
+                RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Kami.sheet)
+                    .overlay(alignment: .leading) { Rectangle().fill(Kami.kin).frame(width: 2) }
+                    .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+            }
         }
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
@@ -126,22 +129,21 @@ private struct RequestDetail: View {
         let unresolved = (try? plan?.get())?.result.tears ?? []
         let checks = table.checks(of: request)
 
-        PaperSheet(fold: 24, back: paper.face) {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 26) {
+        ScrollView {
+                VStack(alignment: .leading, spacing: 22) {
                     // En-tête
                     VStack(alignment: .leading, spacing: 10) {
                         HStack(spacing: 8) {
                             Text(request.status.label)
                                 .font(Kami.font(11.5, .bold))
-                                .foregroundStyle(paper.text)
+                                .foregroundStyle(paper.face)
                                 .padding(.horizontal, 8)
                                 .padding(.vertical, 2)
-                                .background(PaperStrip(paper: paper))
+                                .background(paper.face.opacity(0.16), in: RoundedRectangle(cornerRadius: 4))
                             Text(verbatim: "#\(request.number)").font(Kami.mono(12)).foregroundStyle(Kami.inkSoft)
                         }
                         Text(request.title)
-                            .font(Kami.font(21, .bold))
+                            .font(Kami.mincho(26, bold: true, relativeTo: .title))
                             .fixedSize(horizontal: false, vertical: true)
                         Text("\(request.author) propose de fusionner \(names.source) dans \(names.target), \(request.createdAt.formatted(.relative(presentation: .named)))")
                             .font(Kami.font(12))
@@ -173,7 +175,7 @@ private struct RequestDetail: View {
                                 HStack(alignment: .top, spacing: 10) {
                                     Image(systemName: check.status == .passed ? "checkmark" : (check.status == .failed ? "xmark" : "ellipsis"))
                                         .font(.system(size: 11, weight: .bold))
-                                        .foregroundStyle(check.status == .passed ? Kami.added : Kami.removed)
+                                        .foregroundStyle(check.status == .passed ? Kami.added : (check.status == .failed ? Kami.removed : Kami.kin))
                                         .frame(width: 14)
                                         .padding(.top, 2)
                                     VStack(alignment: .leading, spacing: 2) {
@@ -208,8 +210,8 @@ private struct RequestDetail: View {
                                 .scrollContentBackground(.hidden)
                                 .padding(6)
                                 .frame(minHeight: 70)
-                                .background(Kami.board.opacity(0.5))
-                                .overlay(Rectangle().strokeBorder(Kami.crease))
+                                .background(Kami.board, in: RoundedRectangle(cornerRadius: 6))
+                                .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Kami.crease))
                             HStack(spacing: 8) {
                                 Button("Commenter") { if table.comment(on: request, draft) { draft = "" } }
                                     .buttonStyle(PaperButtonStyle())
@@ -234,7 +236,7 @@ private struct RequestDetail: View {
                                     merging = false
                                 }
                             }
-                            .buttonStyle(PaperButtonStyle(prominence: .filled(Kami.paper(1))))
+                            .buttonStyle(PaperButtonStyle(prominence: .filled(Kami.kinPaper)))
                             .disabled(merging || !unresolved.isEmpty || (try? plan?.get()) == nil)
                             .help(unresolved.isEmpty ? "Crée le commit de merge sur \(names.target)" : "Résolvez d'abord les conflits")
                             Button("Fermer sans fusionner") { table.setOpen(request, false) }
@@ -251,12 +253,11 @@ private struct RequestDetail: View {
                         }
                     }
                 }
-                .padding(28)
-                .padding(.trailing, 12)
+                .padding(.horizontal, 30)
+                .padding(.vertical, 24)
                 .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            .clipShape(DogEarShape(fold: 24))
         }
+        .background(Kami.board)
     }
 }
 
@@ -319,9 +320,14 @@ private struct Block<Content: View>: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text(title).font(Kami.font(12, .bold)).foregroundStyle(Kami.inkSoft).accessibilityAddTraits(.isHeader)
+            Text(title).font(Kami.mincho(15, bold: true)).foregroundStyle(Kami.ink).accessibilityAddTraits(.isHeader)
             content
         }
+        // Chaque bloc est une feuille d'encre posée sur la planche, comme dans la maquette.
+        .padding(.horizontal, 18)
+        .padding(.vertical, 16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Kami.sheet, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
     }
 }
 

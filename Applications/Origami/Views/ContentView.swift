@@ -26,31 +26,61 @@ struct ContentView: View {
         @Bindable var table = table
 
         let revealed = launch.revealed || LaunchState.skip
-        VStack(spacing: 0) {
-            TopBar()
-            HStack(spacing: 0) {
-                SidebarView()
-                    .frame(width: 232)
-                CreaseRule(axis: .vertical)
-                switch table.place {
-                case .project:
-                    if table.sheets.isEmpty {
-                        EmptyState(
-                            title: "Aucun projet versionné",
-                            message: "Versionnez une stack en marche depuis l'écran Conteneurs, ou créez un projet vide.",
-                            action: ("Créer un projet", { table.presentation = .newProject })
-                        )
-                    } else {
-                        HistoryView()
-                            .frame(minWidth: 380, maxWidth: .infinity)
-                        DetailPane()
-                            .frame(minWidth: 360, idealWidth: 440, maxWidth: 520)
+        NavigationSplitView {
+            Sidebar()
+                .navigationSplitViewColumnWidth(min: 210, ideal: 240, max: 320)
+        } detail: {
+            switch table.place {
+            case .project:
+                if table.sheets.isEmpty {
+                    EmptyState(
+                        title: "Aucun projet versionné",
+                        message: "Versionnez une stack en marche depuis l'écran Conteneurs, ou créez un projet vide.",
+                        action: ("Créer un projet", { table.presentation = .newProject })
+                    )
+                } else {
+                    // Rien n'impose de largeur minimale : le détail se rétrécit, puis se masque,
+                    // plutôt que de faire déborder la fenêtre.
+                    GeometryReader { proxy in
+                        let showsDetail = table.showInspector && proxy.size.width >= 640
+                        let detailWidth = min(400, max(280, proxy.size.width * 0.38))
+                        HStack(spacing: 0) {
+                            HistoryView()
+                                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            if showsDetail {
+                                Divider()
+                                DetailPane()
+                                    .frame(width: detailWidth)
+                                    .frame(maxHeight: .infinity)
+                                    .background(Kami.sheet)
+                            }
+                        }
                     }
-                case .requests:
-                    RequestsView()
-                case .containers, .images, .volumes, .networks:
-                    EnginePlace(place: table.place)
+                    .toolbar { ProjectToolbar() }
+                        .navigationTitle(table.selectedSheet?.name ?? "Origami")
+                        .navigationSubtitle(table.selectedFlap.map { "Branche \($0.name)" } ?? "")
                 }
+            case .graph:
+                GraphView()
+                    .toolbar { ProjectToolbar() }
+                    .navigationTitle(table.selectedSheet?.name ?? "Origami")
+                    .navigationSubtitle(table.selectedFlap.map { "Schéma de \($0.name)" } ?? "")
+            case .requests:
+                RequestsView()
+                    .navigationTitle(table.selectedSheet?.name ?? "Origami")
+                    .navigationSubtitle("Demandes de fusion")
+                    .toolbar {
+                        ToolbarItem(placement: .principal) { ProjectModePicker() }
+                        ToolbarItem {
+                            Button { table.presentation = .newRequest(source: table.selectedFlap?.name) } label: {
+                                Label("Nouvelle demande", systemImage: "plus")
+                            }
+                            .help("Nouvelle demande de fusion (⇧⌘M)")
+                        }
+                    }
+            case .containers, .images, .volumes, .networks:
+                EnginePlace(place: table.place)
+                    .navigationTitle(table.place.title)
             }
         }
         .background(Kami.board)
@@ -73,7 +103,6 @@ struct ContentView: View {
                 .transition(.opacity)
             }
         }
-        .ignoresSafeArea(edges: .top)
         .sheet(item: $table.presentation) { presentation in
             Group {
                 switch presentation {
@@ -169,86 +198,75 @@ struct ContentView: View {
     }
 }
 
-// MARK: - Barre supérieure
+// MARK: - Barre d'outils du projet
 
-private struct TopBar: View {
+/// Actions de la branche consultée : démarrer ou arrêter, nouvelle version, branche, demande, comparer.
+private struct ProjectToolbar: ToolbarContent {
     @Environment(FoldingTable.self) private var table
+    @Environment(EngineDesk.self) private var desk
+    @Environment(PressDesk.self) private var press
+    @Environment(EngineController.self) private var controller
 
-    var body: some View {
-        HStack(spacing: 14) {
-            // Place des boutons de fenêtre (fermer, réduire, agrandir).
-            Color.clear.frame(width: 64)
-            if table.place == .project || table.place == .requests {
-                ProjectMenu()
-            } else {
-                Text(table.place.title).font(Kami.font(16, .bold))
-            }
-            Spacer()
-            if table.place == .project, table.selectedSheet != nil {
-                HStack(spacing: 2) {
-                    Button { table.presentation = .newFlap(from: nil) } label: {
-                        Label("Nouvelle branche", systemImage: "arrow.triangle.branch")
+    var body: some ToolbarContent {
+        ToolbarItem(placement: .principal) { ProjectModePicker() }
+        ToolbarItemGroup {
+            if let sheet = table.selectedSheet, let flap = table.selectedFlap {
+                let running = desk.runningFlaps(sheet: sheet.id).contains(flap.id)
+                if case .connected = desk.connection {
+                    if press.isBusy(sheet) {
+                        ProgressView().controlSize(.small)
+                    } else if running {
+                        Button { Task { await press.stop(flap, in: sheet, table: table, desk: desk) } } label: {
+                            Label("Arrêter", systemImage: "stop.fill")
+                        }
+                        .help("Arrêter « \(flap.name) »")
+                    } else {
+                        Button { Task { await press.start(flap, in: sheet, table: table, desk: desk) } } label: {
+                            Label("Démarrer", systemImage: "play.fill")
+                        }
+                        .help("Démarrer « \(flap.name) » ; les services identiques à une branche en marche sont partagés")
                     }
-                    .help("Nouvelle branche (⇧⌘B)")
-                    Button { table.presentation = .newRequest(source: table.selectedFlap?.name) } label: {
-                        Label("Nouvelle demande de fusion", systemImage: "arrow.triangle.pull")
+                } else {
+                    Button { Task { await controller.start { await desk.connectIfAvailable() } } } label: {
+                        Label("Démarrer le moteur", systemImage: "power")
                     }
-                    .help("Proposer de fusionner une branche dans une autre (⇧⌘M)")
-                    Button { table.presentation = .compare } label: {
-                        Label("Comparer", systemImage: "arrow.left.arrow.right")
-                    }
-                    .help("Comparer deux branches ou tags (⇧⌘D)")
+                    .disabled(controller.isBusy)
+                    .help("Démarrer le moteur Origami")
                 }
-                .buttonStyle(ToolButtonStyle())
-                if let flap = table.selectedFlap {
-                    Button("Nouvelle version") { table.presentation = .editor(flap) }
-                        .buttonStyle(PaperButtonStyle(prominence: .filled(table.paper(of: flap))))
-                        .help("Enregistrer une version de « \(flap.name) » (⌘S)")
+                Button { table.presentation = .editor(flap) } label: {
+                    Label("Nouvelle version", systemImage: "square.and.pencil")
                 }
+                .help("Enregistrer une version de « \(flap.name) » (⌘S)")
             }
+            Menu {
+                Button("Nouvelle branche…") { table.presentation = .newFlap(from: nil) }
+                Button("Nouvelle demande de fusion…") { table.presentation = .newRequest(source: table.selectedFlap?.name) }
+                Button("Fusionner directement…") { table.presentation = .interlock(source: nil) }
+                Button("Comparer…") { table.presentation = .compare }
+            } label: {
+                Label("Branches", systemImage: "arrow.triangle.branch")
+            }
+            .help("Branches et fusions")
+            Button { table.showInspector.toggle() } label: {
+                Label("Inspecteur", systemImage: "sidebar.trailing")
+            }
+            .help("Afficher ou masquer le détail du commit")
         }
-        .padding(.leading, 12)
-        .padding(.trailing, 16)
-        .frame(height: 52)
-        .background(Kami.board)
-        .gesture(WindowDragGesture())
-        .overlay(alignment: .bottom) { CreaseRule(axis: .horizontal) }
     }
 }
 
-private struct ProjectMenu: View {
+/// Les trois vues d'un projet : son historique, son schéma de connexion, ses demandes de fusion.
+private struct ProjectModePicker: View {
     @Environment(FoldingTable.self) private var table
 
     var body: some View {
-        Menu {
-            ForEach(table.sheets) { sheet in
-                Button {
-                    if let active = sheet.activeFlapID { table.selection = FlapSelection(sheetID: sheet.id, flapID: active) }
-                } label: {
-                    Text(sheet.name)
-                }
-            }
-            Divider()
-            Button("Nouveau projet…") { table.presentation = .newProject }
-        } label: {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text(table.selectedSheet?.name ?? "Origami")
-                    .font(Kami.font(16, .bold))
-                if let sheet = table.selectedSheet {
-                    Text(sheet.kind.label)
-                        .font(Kami.font(11.5))
-                        .foregroundStyle(Kami.inkSoft)
-                }
-                Image(systemName: "chevron.down")
-                    .font(.system(size: 9, weight: .semibold))
-                    .foregroundStyle(Kami.inkSoft)
-            }
-            .contentShape(Rectangle())
+        Picker("Vue du projet", selection: Binding(get: { table.place }, set: { table.place = $0 })) {
+            Text("Historique").tag(Place.project)
+            Text("Schéma").tag(Place.graph)
+            Text("Demandes").tag(Place.requests)
         }
-        .menuStyle(.button)
-        .buttonStyle(.plain)
+        .pickerStyle(.segmented)
         .fixedSize()
-        .help("Changer de projet")
     }
 }
 
@@ -301,6 +319,7 @@ extension Place {
         case .volumes: "Volumes"
         case .networks: "Réseaux"
         case .project: "Projet"
+        case .graph: "Schéma"
         case .requests: "Demandes de fusion"
         }
     }
@@ -312,6 +331,7 @@ extension Place {
         case .volumes: "externaldrive"
         case .networks: "point.3.connected.trianglepath.dotted"
         case .project: "arrow.triangle.branch"
+        case .graph: "point.3.filled.connected.trianglepath.dotted"
         case .requests: "arrow.triangle.pull"
         }
     }
@@ -346,7 +366,7 @@ private struct EnginePlace: View {
             case .images: ImagesView()
             case .volumes: VolumesView()
             case .networks: NetworksView()
-            case .project, .requests: EmptyView()
+            case .project, .graph, .requests: EmptyView()
             }
         }
     }

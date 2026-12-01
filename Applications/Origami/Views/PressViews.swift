@@ -33,11 +33,12 @@ struct PressStrip: View {
                     PlyChips(plies: plan.plies(for: flap.id).filter { $0.kind == .container }, flap: flap, names: names(sheet))
                 }
             }
-            .padding(14)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 9)
             .background {
-                PaperSheet(fold: 12, back: paper.face) { Color.clear }
+                PaperSheet(fold: 10, back: paper.face) { Color.clear }
             }
-            .padding(.horizontal, 10)
+            .padding(.horizontal, 20)
             .padding(.top, 12)
         }
     }
