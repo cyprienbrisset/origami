@@ -696,14 +696,17 @@ extension JSONValue: ExpressibleByStringLiteral, ExpressibleByBooleanLiteral {
 
 @Test func settingsAndTrivialValuesAreNeverSecrets() {
     #expect(!Watermark.isSensitive("CORS_CREDENTIALS"))
-    #expect(!Watermark.isSensitive("JWT_SECRET_MIN_LENGTH"))
-    #expect(!Watermark.isSensitive("API_KEY_CACHE_TTL"))
-    #expect(!Watermark.isSensitive("KC_REALM_ACCESS_TOKEN_LIFESPAN"))
-    #expect(Watermark.isSensitive("JWT_SECRET"))
-    #expect(Watermark.isSensitive("KEYCLOAK_THEME_S3_SECRET_ACCESS_KEY"))
-    #expect(!Watermark.isSecret("ENCRYPTION_KEY", value: "true"))
-    #expect(!Watermark.isSecret("API_TOKEN", value: "3600"))
-    #expect(Watermark.isSecret("API_TOKEN", value: "tok-123"))
+    #expect(!Watermark.isSecret("JWT_SECRET_MIN_LENGTH", value: "32"))
+    #expect(!Watermark.isSecret("API_KEY_CACHE_TTL", value: "60s"))
+    #expect(!Watermark.isSecret("KC_REALM_ACCESS_TOKEN_LIFESPAN", value: "300"))
+    #expect(!Watermark.isSecret("PENTEST_API_KEY_REQUIRED", value: "false"))
+    #expect(Watermark.isSecret("JWT_SECRET", value: "change-me"))
+    #expect(Watermark.isSecret("KEYCLOAK_THEME_S3_SECRET_ACCESS_KEY", value: nil))
+    // Dans le doute, c'est un secret : un mot de passe numérique n'est jamais copié en clair.
+    #expect(Watermark.isSecret("DB_PASSWORD", value: "123456"))
+    #expect(Watermark.isSecret("API_TOKEN", value: "3600"))
+    // Un nom de réglage avec une valeur qui n'en est pas une reste un secret.
+    #expect(Watermark.isSecret("JWT_SECRET_MODE", value: "s3cr3t-value"))
 }
 
 @Test func sharedInfrastructureWinsAndHostPortsAreSpread() throws {

@@ -20,7 +20,7 @@ struct GraphView: View {
         if let flap = table.selectedFlap, let sheet = table.selectedSheet,
            let head = table.rows.first(where: { $0.crease.id == flap.headCreaseID })?.crease,
            let pattern = table.pattern(of: head) {
-            let map = FoldMap.make(pattern, revisions: revisions(sheet))
+            let map = Self.compact(FoldMap.make(pattern, revisions: revisions(sheet)))
             let current = selected ?? map.nodes.first(where: { $0.kind == .service })?.id
             GeometryReader { proxy in
                 HStack(spacing: 0) {
@@ -69,8 +69,13 @@ struct GraphView: View {
                 ForEach(groups, id: \.name) { group in
                     RepositoryFrame(group: group)
                 }
+                // Grand projet : les liens du service sélectionné ressortent, les autres restent en
+                // filigrane ; les traits du Mac vers chaque port ne sont tirés que pour la sélection.
+                let crowded = map.edges.count > 14
                 Canvas { context, _ in
                     for edge in map.edges {
+                        let touches = edge.from == current || edge.to == current
+                        if crowded, edge.kind == .http, !touches { continue }
                         guard let from = map.nodes.first(where: { $0.id == edge.from }),
                               let to = map.nodes.first(where: { $0.id == edge.to }) else { continue }
                         let start = anchor(from, right: true), end = anchor(to, right: false)
@@ -78,11 +83,12 @@ struct GraphView: View {
                         path.move(to: start)
                         let middle = (start.x + end.x) / 2
                         path.addCurve(to: end, control1: CGPoint(x: middle, y: start.y), control2: CGPoint(x: middle, y: end.y))
-                        context.stroke(path, with: .color(Self.color(edge.kind)), style: StrokeStyle(lineWidth: 1.6, dash: Self.dash(edge.kind)))
+                        context.stroke(path, with: .color(Self.color(edge.kind).opacity(crowded && !touches ? 0.16 : 1)),
+                                       style: StrokeStyle(lineWidth: touches && crowded ? 2 : 1.6, dash: Self.dash(edge.kind)))
                     }
                 }
                 .frame(width: size.width, height: size.height)
-                ForEach(map.edges.filter { Self.label($0) != nil }) { edge in
+                ForEach(map.edges.filter { Self.label($0) != nil && (!crowded || $0.from == current || $0.to == current) }) { edge in
                     if let from = map.nodes.first(where: { $0.id == edge.from }), let to = map.nodes.first(where: { $0.id == edge.to }) {
                         let start = anchor(from, right: true), end = anchor(to, right: false)
                         Text(Self.label(edge) ?? "")
@@ -103,6 +109,30 @@ struct GraphView: View {
             }
             .frame(width: size.width, height: size.height, alignment: .topLeading)
         }
+    }
+
+    /// Disposition des grands projets : une colonne de plus de `rows` cartes est répartie en
+    /// sous-colonnes, pour que le schéma reste dans l'écran plutôt que de s'étirer en hauteur.
+    static func compact(_ map: FoldMap, rows: Int = 7) -> FoldMap {
+        var map = map
+        let columns = Dictionary(grouping: map.nodes.indices, by: { map.nodes[$0].column }).sorted { $0.key < $1.key }
+        var next = 0
+        var tallest = 0
+        for (_, members) in columns {
+            let ordered = members.sorted { map.nodes[$0].row < map.nodes[$1].row }
+            let chunks = stride(from: 0, to: ordered.count, by: rows).map { Array(ordered[$0..<min($0 + rows, ordered.count)]) }
+            for chunk in chunks {
+                for (row, index) in chunk.enumerated() {
+                    map.nodes[index].x = Double(next) * FoldMap.columnWidth
+                    map.nodes[index].y = Double(row) * FoldMap.rowHeight
+                }
+                tallest = max(tallest, chunk.count)
+                next += 1
+            }
+        }
+        map.width = Double(max(next - 1, 0)) * FoldMap.columnWidth
+        map.height = Double(max(tallest - 1, 0)) * FoldMap.rowHeight
+        return map
     }
 
     static func cardSize(_ node: FoldMap.Node) -> CGSize {
@@ -128,8 +158,11 @@ struct GraphView: View {
         let reams = table.reams(of: sheet)
         let built = map.nodes.filter { $0.build != nil }
         let byRepository = Dictionary(grouping: built) { $0.build?.repository ?? reams.first?.name ?? "" }
+        // Au-delà de quelques dépôts, les cadres se chevaucheraient : chaque carte porte déjà son dépôt.
+        guard byRepository.count <= 6 else { return [] }
         return byRepository.keys.sorted().enumerated().compactMap { index, name in
-            guard !name.isEmpty, let members = byRepository[name], !members.isEmpty else { return nil }
+            // Un dépôt d'un seul service n'a pas de cadre : son nom figure déjà dans la carte.
+            guard !name.isEmpty, let members = byRepository[name], members.count >= 2 else { return nil }
             let rects = members.map { node -> CGRect in
                 let size = Self.cardSize(node)
                 let c = center(node)
@@ -303,9 +336,13 @@ private struct MapCard: View {
         switch node.kind {
         case .mac:
             VStack(alignment: .leading, spacing: 4) {
+                let published = map.edges.filter { $0.from == node.id && $0.kind == .http }
                 Text("Mac").font(.system(size: 12, weight: .bold)).foregroundStyle(Kami.kin)
-                ForEach(map.edges.filter { $0.from == node.id && $0.kind == .http }.prefix(3)) { edge in
+                ForEach(published.prefix(published.count > 3 ? 2 : 3)) { edge in
                     Text(verbatim: "localhost:\(edge.port.map(String.init) ?? "?")").font(Kami.mono(11)).foregroundStyle(Kami.inkSoft)
+                }
+                if published.count > 3 {
+                    Text("et \(published.count - 2) autres ports").font(.system(size: 11)).foregroundStyle(Kami.inkFaint)
                 }
             }
             .padding(10)
@@ -356,8 +393,9 @@ private struct MapCard: View {
 
     private var subtitle: String {
         if let build = node.build {
-            let path = build.context == "." ? "" : " \(build.context)"
-            return "build\(path)" + (build.ref.map { " @\($0)" } ?? "")
+            // Dépôt d'origine (et dossier dans un monorepo), puis la référence construite.
+            let path = build.context == "." ? "" : "/\(build.context)"
+            return "\(build.repository ?? "build")\(path)" + (build.ref.map { " @\($0)" } ?? "")
         }
         return node.image ?? ""
     }

@@ -15,9 +15,8 @@ public enum Watermark {
     public static func isSensitive(_ name: String) -> Bool {
         let segments = name.uppercased().split { $0 == "_" || $0 == "-" || $0 == "." }.map(String.init)
         guard let last = segments.last, !["FILE", "PATH", "DIR", "URL", "ENDPOINT", "HOST", "PORT"].contains(last) else { return false }
-        // Réglages qui parlent d'un secret sans en être un : JWT_SECRET_MIN_LENGTH, API_KEY_CACHE_TTL,
-        // KC_REALM_ACCESS_TOKEN_LIFESPAN, PENTEST_API_KEY_REQUIRED, CORS_CREDENTIALS…
-        if settingSuffixes.contains(last) || segments.contains("CORS") { return false }
+        // CORS_CREDENTIALS est un interrupteur du navigateur, pas un identifiant.
+        if segments == ["CORS", "CREDENTIALS"] { return false }
         if segments.contains(where: sensitiveSegments.contains) { return true }
         // Noms collés : SECRETKEY, APITOKEN, DBPASSWORD.
         let joined = segments.joined()
@@ -27,15 +26,19 @@ public enum Watermark {
     /// Dernier segment d'un nom de réglage (durée, taille, mode, interrupteur…), jamais d'un secret.
     static let settingSuffixes: Set<String> = [
         "ENABLED", "ENABLE", "DISABLED", "DISABLE", "REQUIRED", "MODE", "TTL", "LENGTH", "DRIFT", "LIFESPAN",
-        "TIMEOUT", "EXPIRY", "EXPIRES", "EXPIRATION", "SIZE", "COUNT", "LIMIT", "ALGORITHM", "ALG", "ISSUER",
-        "AUDIENCE", "TYPE", "HEADER", "PREFIX", "STRICT", "ROTATION", "INTERVAL", "DURATION", "AGE", "VERSION",
+        "TIMEOUT", "EXPIRY", "EXPIRES", "EXPIRATION", "INTERVAL", "DURATION", "STRICT",
     ]
 
-    /// Valeur qui ne peut pas être un secret : booléen, nombre, durée (`true`, `0`, `15m`, `3600s`).
-    /// Elle reste dans la configuration et ne sert jamais à reconnaître une recopie.
+    /// Interrupteur : jamais un secret, quel que soit le nom de la variable.
+    public static func isBoolean(_ value: String?) -> Bool {
+        guard let value = value?.trimmingCharacters(in: .whitespaces).lowercased() else { return false }
+        return ["true", "false", "yes", "no", "on", "off"].contains(value)
+    }
+
+    /// Valeur de réglage : interrupteur, nombre ou durée (`true`, `0`, `15m`, `3600s`).
     public static func isTrivialValue(_ value: String?) -> Bool {
         guard let value = value?.trimmingCharacters(in: .whitespaces), !value.isEmpty else { return false }
-        if ["true", "false", "yes", "no", "on", "off", "null", "none"].contains(value.lowercased()) { return true }
+        if isBoolean(value) { return true }
         return value.range(of: #"^-?[0-9]+(\.[0-9]+)?[a-zA-Z]{0,2}$"#, options: .regularExpression) != nil
     }
 
@@ -47,9 +50,14 @@ public enum Watermark {
         return markers.contains { value.contains($0) }
     }
 
-    /// Variable à traiter comme un secret : nom sensible et valeur qui n'est pas un simple réglage.
+    /// Variable à traiter comme un secret. Dans le doute, c'en est un : un faux secret ne coûte
+    /// qu'une saisie, une fuite ne se rattrape pas. Seules exceptions : un interrupteur (`true`), et
+    /// un nom de réglage (`JWT_SECRET_MIN_LENGTH`, `API_KEY_CACHE_TTL`) AVEC une valeur de réglage.
     public static func isSecret(_ name: String, value: String?) -> Bool {
-        isSensitive(name) && !isTrivialValue(value)
+        guard isSensitive(name), !isBoolean(value) else { return false }
+        let last = name.uppercased().split { $0 == "_" || $0 == "-" || $0 == "." }.last.map(String.init) ?? ""
+        if settingSuffixes.contains(last), isTrivialValue(value) { return false }
+        return true
     }
 
     /// Nom de secret Origami tiré d'un nom de variable : `POSTGRES_PASSWORD` → `postgres-password`.
@@ -115,7 +123,7 @@ final class SecretLedger {
     /// Secret dont la valeur est exactement `value`, s'il existe (`sensitiveOnly` : parmi ceux qui
     /// viennent d'une variable sensible).
     func name(forValue value: String, sensitiveOnly: Bool = false) -> String? {
-        guard !value.isEmpty, !Watermark.isTrivialValue(value) else { return nil }
+        guard !value.isEmpty, !Watermark.isBoolean(value) else { return nil }
         return valueByName.filter { $0.value == value && (!sensitiveOnly || sensitiveNames.contains($0.key)) }.keys.sorted().first
     }
 
