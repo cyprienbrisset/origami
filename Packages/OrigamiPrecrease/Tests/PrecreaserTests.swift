@@ -172,7 +172,8 @@ func monorepo() throws -> Fixture {
     let fixture = try monorepo()
     let result = try Precreaser.analyze([fixture.stock("shop")])
     let keys = result.report.ignored.map(\.key)
-    #expect(keys.contains("services.api.depends_on.condition"))
+    // service_healthy est respectée (la presse attend les healthchecks) : rien à signaler.
+    #expect(!keys.contains("services.api.depends_on.condition"))
     // Service à profil : proposé, mais exclu des retouches par défaut (comme Compose).
     #expect(result.report.services.first { $0.name == "debug" }?.profiles.isEmpty == false)
     #expect(result.defaultEdits().excluded.contains("debug"))
@@ -728,4 +729,19 @@ extension JSONValue: ExpressibleByStringLiteral, ExpressibleByBooleanLiteral {
     #expect(apiService.dependsOn.contains("infra-local-postgres"))
     let hostPorts = result.report.services.flatMap(\.ports).compactMap { PortTab.parse(.string($0))?.first?.host }
     #expect(Set(hostPorts).count == hostPorts.count, "aucun port de l'hôte publié deux fois")
+}
+
+@Test func onlyCompletionConditionsAreReportedAsIgnored() throws {
+    let fixture = try Fixture(["compose.yaml": """
+    services:
+      migrate:
+        image: migrate:1
+      api:
+        image: api:1
+        depends_on:
+          migrate:
+            condition: service_completed_successfully
+    """])
+    let keys = try Precreaser.analyze([fixture.stock("app")]).report.ignored.map(\.key)
+    #expect(keys.contains("services.api.depends_on.condition"))
 }

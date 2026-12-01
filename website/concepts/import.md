@@ -23,7 +23,7 @@ Comme le fait Compose, le premier fichier d'**override** du même dossier (`comp
 | `ports` (court ou long, plages, adresse d'écoute) | `spec.ports` |
 | `environment` (liste ou dictionnaire), `env_file` | `spec.env` ; un `env_file` absent est cherché en `.example` |
 | `volumes` nommés / chemins relatifs | `volume:<nom>` / dossier du dépôt monté |
-| `depends_on` (liste ou dictionnaire) | `dependsOn` |
+| `depends_on` (liste ou dictionnaire) | `dependsOn` : les services démarrent dans cet ordre, et une dépendance dotée d'un `healthcheck` est attendue « healthy » (`service_started` et `service_healthy` sont respectées ; `service_completed_successfully` est signalée comme non appliquée) |
 | `command`, `entrypoint`, `restart`, `healthcheck` | champs du même nom |
 | `deploy.resources.limits`, `mem_limit`, `cpus` | `spec.resources` |
 | `networks` | ressources `network` |

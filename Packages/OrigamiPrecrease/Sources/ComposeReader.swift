@@ -390,9 +390,13 @@ struct ComposeReader {
     private func readDependencies(_ value: JSONValue?, path: String, ignore: (String, String) -> Void) -> [String] {
         if let list = value?.arrayValue { return list.compactMap(\.stringValue).sorted() }
         guard let object = value?.objectValue else { return [] }
-        let conditions = object.values.compactMap { $0.objectValue?["condition"]?.stringValue }.filter { $0 != "service_started" }
+        // La presse démarre dans l'ordre des dépendances et attend « healthy » toute dépendance dotée
+        // d'un healthcheck : service_started et service_healthy sont donc respectées. Seule l'attente
+        // de la fin d'un service (service_completed_successfully) ne l'est pas.
+        let conditions = object.values.compactMap { $0.objectValue?["condition"]?.stringValue }
+            .filter { $0 != "service_started" && $0 != "service_healthy" }
         if !conditions.isEmpty {
-            ignore("\(path).depends_on.condition", "conditions de démarrage non appliquées (\(Set(conditions).sorted().joined(separator: ", ")))")
+            ignore("\(path).depends_on.condition", "condition de démarrage non appliquée (\(Set(conditions).sorted().joined(separator: ", ")) : le service démarre sans attendre la fin de sa dépendance)")
         }
         return object.keys.sorted()
     }
