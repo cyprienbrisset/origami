@@ -94,6 +94,41 @@ Aucune branche en marche. Démarrer avec : origami up [branches]
 
 Voir [Mémoire et relevé](/engine/memory).
 
+## origami cost
+
+Coût de chaque branche en marche, d'après le dernier relevé du moteur (`~/.origami/run/branches.json`) : mémoire propre (ce que la branche libérerait en s'arrêtant), part des services communs, mémoire compressée (zram), mémoire économisée par la fusion des pages (KSM), CPU et état.
+
+```text
+USAGE: origami cost [--portfolio <portfolio>] [--project <project>] [--json]
+```
+
+Exemple illustratif :
+
+```text
+feature/cache  endormie  +6 Mo propres, 12 Mo de services communs, 0,0 % CPU, 58 Mo compressés (zram)
+main  active  +64 Mo propres, 12 Mo de services communs, 3,2 % CPU, 21 Mo économisés (KSM)
+```
+
+Voir [Mémoire et relevé](/engine/memory#pliage-profond).
+
+## origami sleep
+
+Endort des branches sans les arrêter : leurs conteneurs propres sont gelés (0 % de CPU), puis le moteur pousse leur mémoire vers le swap compressé (zram). Un service commun n'est gelé que si toutes les branches qui l'utilisent dorment.
+
+```text
+USAGE: origami sleep [--portfolio <portfolio>] [--project <project>] <branches> ...
+```
+
+Le moteur endort aussi de lui-même une branche inactive depuis 15 minutes (`hibernateAfterMinutes`).
+
+## origami wake
+
+Réveille des branches endormies (par défaut la branche active). `origami up` les réveille aussi, ainsi qu'une connexion sur un port publié : le relais attend le dégel avant de transmettre la connexion.
+
+```text
+USAGE: origami wake [--portfolio <portfolio>] [--project <project>] [<branches> ...]
+```
+
 ## origami secret set
 
 Enregistre la valeur d'un secret du projet dans le trousseau macOS.

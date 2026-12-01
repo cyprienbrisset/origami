@@ -48,7 +48,7 @@ Variables d'environnement utiles : `ORIGAMI_PORTFOLIO` (catalogue SQLite à util
 
 ### Par la CLI
 
-Toutes les opérations existent aussi en ligne de commande. Pour un agent, préférez les sorties `--json` : elles existent pour `status`, `log`, `diff`, `branch list`, `project list`, `request list`, `request show`, `git status`, `plies`, `sandbox up` et `sandbox list`. Leur format est stable : des clés peuvent s'ajouter, aucune ne disparaît. Dates ISO 8601 (UTC), commits désignés par `commit` (8 caractères) et `id` (complet), valeur absente `null`.
+Toutes les opérations existent aussi en ligne de commande. Pour un agent, préférez les sorties `--json` : elles existent pour `status`, `log`, `diff`, `branch list`, `project list`, `request list`, `request show`, `git status`, `plies`, `cost`, `sandbox up` et `sandbox list`. Leur format est stable : des clés peuvent s'ajouter, aucune ne disparaît. Dates ISO 8601 (UTC), commits désignés par `commit` (8 caractères) et `id` (complet), valeur absente `null`.
 
 ```bash
 origami status --json -p shop
@@ -79,6 +79,7 @@ Chaque outil renvoie un texte JSON dans `content[0].text`. En cas d'erreur, `isE
 | `audit_log` | `project`, `limit?` (50 par défaut, 200 au plus) | `[{sequence, action, actor, date, details}]`, du plus ancien au plus récent |
 | `start_branches` | `project`, `branches[]` | `{running, created, removed, containers, sharedServices}` |
 | `stop_branches` | `project`, `branches[]?` (vide : toutes) | `{running}` |
+| `branch_cost` | `project` | coûts des branches en marche (lecture seule) : `{sampledAt, branches: [{branch, state, marginalBytes, sharedBytes, swappedBytes, ksmMergedBytes, cpuPercent, …}], ksm, zram, balloon}`, ou `null` si le moteur n'a pas de relevé récent ; `state` vaut `active` ou `endormie` |
 | `sandbox_create` | `project`, `ref?` | `{id, project, ref, services: [{name, container, state, urls}]}` |
 | `sandbox_list` | — | liste des bacs à sable |
 | `sandbox_destroy` | `id` | `{destroyed}` |

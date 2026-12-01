@@ -36,7 +36,7 @@ L'application SwiftUI, la CLI `origami` et le serveur MCP sont trois façades su
 | `OrigamiMerge` | `Interlock` : fusion à trois voies, `Tear` (conflit) et `Mend` (résolution) | Diff |
 | `OrigamiBranching` | `Origamist` (façade), `CreaseGraph` (DAG), `Portfolio` (stockage abstrait), `Folio` (paquet d'export), `PlyPlanner`, `FoldLayout`, `FoldMap` (schéma de connexion), audit chaîné | Merge |
 | `OrigamiPersistence` | `SQLitePortfolio`, migrations incrémentales (schéma v7) | Branching |
-| `OrigamiEngine` | Client de l'API Docker sur socket Unix (`ContainerEngine`, `DockerEngine`), construction d'images (`BuildContext`, `.dockerignore`, tar en flux), `PatternTracer` (import de conteneurs existants) | Core, Domain |
+| `OrigamiEngine` | Client de l'API Docker sur socket Unix (`ContainerEngine`, `DockerEngine`), construction d'images (`BuildContext`, `.dockerignore`, tar en flux), `PatternTracer` (import de conteneurs existants), agent invité (`WorkshopDesk`), pliage profond (`DeepFolder`, `Flattener`, `Hemline`, `Crimper`, `BalloonGauge`, `FlapCost`) | Core, Domain |
 | `OrigamiPress` | Matérialisation : `PressPlan`, `Press`, `Trial`, `Sandboxes`, coffre de secrets (Keychain) | Branching, Engine |
 | `OrigamiGit` | `GitRepository` (lecture par `git`, sans shell), `GitBridge` : branches Git ↔ branches Origami ; `ReamDesk` (commit d'un dépôt pour une construction), `ReamAddress`, clone | Branching |
 | `OrigamiPrecrease` | Pré-pliage : analyse de dépôts (Compose via Yams, Dockerfile, `.env`) en `Sketch` + `PrecreaseReport` ; `PrecreaseEdits` | Domain, Yams |
@@ -69,6 +69,13 @@ Le code emprunte son vocabulaire à l'origami ; la CLI et l'interface parlent le
 | `PaperStock` / `Precreaser` / `Precrease` | dépôt à analyser / analyse (pré-pliage) / configuration proposée et rapport |
 | `Prefolder` | import (préparer, analyser, créer) |
 | `FoldMap` | schéma de connexion d'une configuration |
+| `WorkshopDesk` | agent invité `origami-guestd` (l'établi de l'atelier) |
+| `PlyInstance` / `DeepFolder` | conteneur d'une branche vu par le pliage profond / boucle du moteur qui l'applique |
+| `Flattener` / `FlapRest` | hibernation des branches inactives (mise à plat) / état `active` ou `endormie` |
+| `Hemline` | mémoire juste suffisante (`memory.high` resserré comme un ourlet) |
+| `Crimper` | réglage du balayage KSM (pli « crimp ») |
+| `BalloonGauge` | cible du ballon mémoire rendu à macOS |
+| `FlapCost` / `FlapLedger` | coût d'une branche / registre publié dans `branches.json` |
 
 ## Versionnement
 
@@ -180,6 +187,9 @@ Les flans (`Blank`, un par service lu) sont assemblés : noms nettoyés, préfix
 | `relay.sh` | API Docker exposée sur vsock 2375 |
 | `forward.sh` | relais des ports publiés sur vsock 2378 |
 | `control.sh` | vsock 2377 : une connexion demande l'arrêt propre |
+| `origami-guestd` | agent invité (Go) sur vsock 2380 : opérations privilégiées par familles (volumes, mémoire, CPU, KSM, zram), voir plus bas |
+
+`boot.sh` monte aussi un swap compressé **zram** (zstd, sinon lzo) de `zramPercent` % de la mémoire de la VM (50 par défaut, `origami.zram=N` sur la ligne de commande du noyau ; 0 le désactive) et charge `virtio_balloon`.
 
 ### Hôte
 
@@ -188,6 +198,42 @@ Les flans (`Blank`, un par service lu) sont assemblés : noms nettoyés, préfix
 - `SocketRelay` publie `~/.origami/run/docker.sock` (droits 600). Chaque client reçoit sa propre connexion vsock vers le port 2375.
 - `PortForwarder` surveille les ports publiés par les conteneurs et ouvre, pour chacun, une écoute sur `127.0.0.1` **et** `::1`, jamais sur le réseau local. Chaque connexion traverse vsock (port 2378, en-tête `<port>\n`) vers `127.0.0.1:<port>` dans la VM, ce qui évite toute permission « réseau local » de macOS. Un port déjà occupé sur le Mac n'est pas relayé, et c'est signalé.
 - L'arrêt (Ctrl-C, SIGTERM, ou depuis l'app) passe par vsock 2377 : les conteneurs s'arrêtent proprement et le disque est démonté.
+
+### Pliage profond (mémoire et CPU des branches)
+
+Le moteur fait tourner toutes les 15 s le **plieur profond** (`DeepFolder`, PRD §23.3-23.4), réglé par `deepFolding` dans `~/.origami/engine.json`. Les décisions sont des fonctions pures, testées avec des horloges et des sources factices ; l'acteur ne fait que relever (API Docker, agent invité) et appliquer.
+
+| Volet | Décision | Application |
+|---|---|---|
+| M1 hibernation | `Flattener` : une branche sans activité depuis `hibernateAfterMinutes` (15, 0 = jamais) s'endort. Activité : connexions relayées par `PortForwarder`, CPU (≥ 2 % d'un cœur) ou réseau (≥ 16 Kio) de ses conteneurs **propres** depuis le passage précédent. Un pli commun n'est gelé que si toutes ses branches dorment ; un essai (`dev.origami.trial`), un bac à sable (`dev.origami.sandbox`) ou `dev.origami.hibernate=never` ne le sont jamais | `docker pause` (freezer cgroup v2), puis `memory reclaim` de toute sa mémoire : l'anonyme part en zram, le cache est rendu |
+| Réveil | `Flattener.awaken` : toute la branche qui publie le port (plis propres et communs gelés) | le relais attend `docker unpause` avant de joindre l'invité ; délai mesuré (`lastWakeMilliseconds`) |
+| R1 poids CPU | branche active (celle qui publie les ports canoniques) à `activeCPUWeight` (1000), autres à `backgroundCPUWeight` (100) ; essais et bacs à sable inchangés | `cpu weight` |
+| M2 mémoire juste suffisante | `Hemline` : pour un conteneur de fond, `memory.high` descend de 5 % par passage tant que la PSI « some » avg10 reste sous `pressureThreshold` (0,5 %), remonte de 25 % au-delà, est retiré au-delà de 4 fois le seuil ; jamais sous la plus haute mémoire anonyme des 40 derniers relevés + 10 % (16 Mio au moins), jamais au-dessus de la limite `resources` ; retiré pour la branche active | `memory high` ; chaque changement est journalisé (`pliage : …`) |
+| M3 KSM guidé | `Crimper` : rafale (2000 pages / 20 ms) pendant 90 s après l'apparition de conteneurs, puis un palier de plus si le rendement (pages fusionnées gagnées / pages parcourues) dépasse 2 %, de moins sous 0,2 % ; cinq paliers, du repos (64 / 1000 ms) à la rafale | `ksm tune` |
+| M6 coût | `FlapCost.ventilate` : mémoire imputée aux cgroups (anonyme + cache, chaque page de fichier n'étant imputée qu'à un cgroup), plis communs ventilés à parts égales, zram, pages KSM des processus, CPU | `~/.origami/run/branches.json` (0600), lu par `origami cost`, `plies --json` et l'outil MCP `branch_cost` |
+| M7 ballon | `BalloonGauge` (si `memoryBalloon`) : la cible baisse d'au plus 512 Mio par passage tant que `MemAvailable` dépasse `balloonReserveMiB` (768) + 64 Mio, remonte du double du manque dès qu'il passe dessous ; jamais sous 1 Gio ni 25 % de la mémoire | `VZVirtioTraditionalMemoryBalloonDevice.targetVirtualMachineMemorySize` ; le signalement des pages libres n'existe pas dans l'API publique de Virtualization.framework |
+
+KSM n'est pas restreint aux groupes d'au moins deux conteneurs de même image : l'autorisation de fusion (`PR_SET_MEMORY_MERGE`) est héritée de dockerd à la création des processus et ne peut être ni retirée ni accordée de l'extérieur à un processus en marche, et le groupe d'un conteneur n'est connu qu'une fois son voisin démarré. Le gain vient du réglage du balayage.
+
+Une limite mémoire (`resources.memory`) donne autant de swap que de mémoire (`MemorySwap` = 2 × limite) : sans swap, les pages d'un conteneur limité ne pourraient pas descendre en zram.
+
+### Agent invité `origami-guestd`
+
+Agent Go (`Guest/guestd/`), sur vsock 2380, relayé sur `~/.origami/run/guestd.sock` (0600). Il refuse de démarrer si `vsock_loopback` est chargé et n'accepte que le CID de l'hôte. Protocole : une ligne par requête (≤ 1024 octets, jetons `[A-Za-z0-9_.:=@+-]{1,128}`), une ligne JSON par réponse (`{"ok":true,"result":…}` ou `{"ok":false,"error":"…"}`), plusieurs requêtes par connexion ; `hello` liste les commandes. Aucun shell, aucun chemin fourni par l'appelant : un conteneur est désigné par son identifiant Docker complet (64 hexadécimaux), et l'agent retrouve son cgroup (`/sys/fs/cgroup/docker/<id>`, `system.slice/docker-<id>.scope`, sinon `/proc/<pid>/cgroup`).
+
+| Commande | Effet |
+|---|---|
+| `memory stat <id>` | `{current, anon, file, shmem, activeAnon, inactiveAnon, activeFile, inactiveFile, kernel, swap, swapMax, zswap, zswapped, workingSet, high, max, frozen, ksmMerging}` (-1 : « max ») |
+| `memory psi <id>` | `{some: {avg10, avg60, avg300, total}, full: {…}}` (`memory.pressure`) |
+| `memory reclaim <id> <octets>` | `memory.reclaim` (1 octet à 64 Gio) → `{requested, complete, before, after}` |
+| `memory high <id> <octets\|max>` | `memory.high` (8 Mio au moins) → `{high}` |
+| `cpu weight <id> <1-10000>` | `cpu.weight` → `{weight}` |
+| `cpu stat <id>` | `{usageUsec, userUsec, systemUsec, throttledUsec, weight, frozen}` |
+| `ksm tune <pages_to_scan> <sleep_ms>` | 16 à 8000 pages, 10 à 2000 ms |
+| `ksm stat` | `{run, pagesShared, pagesSharing, pagesUnshared, pagesVolatile, pagesScanned, fullScans, pagesToScan, sleepMillisecs, generalProfit}` |
+| `zram stat` | `{enabled, disksize, algorithm, origDataSize, comprDataSize, memUsedTotal}` |
+
+Le gel passe par `POST /containers/{id}/pause|unpause` de l'API Docker (freezer cgroup v2), si bien que l'état « Paused » reste cohérent pour Docker, la CLI et l'app. `scripts/try-fold-memory.sh` vérifie l'ensemble sur la vraie VM.
 
 ### Sécurité de la VM
 
