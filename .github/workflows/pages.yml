@@ -1,16 +1,16 @@
-# Publie le site (site/), la documentation brute pour les agents et llms.txt sur GitHub Pages.
+# Construit le site de documentation (website/, VitePress) et le publie sur GitHub Pages.
 name: Pages
 
 on:
   push:
     branches: [main]
-    paths: ["site/**", "docs/**", "llms.txt", ".github/workflows/pages.yml"]
+    paths: ["website/**", ".github/workflows/pages.yml"]
   workflow_dispatch:
 
 permissions:
   contents: read
   pages: write
-  id-token: write   # requis par actions/deploy-pages (OIDC)
+  id-token: write   # requis par actions/deploy-pages (jeton OIDC)
 
 concurrency:
   group: pages
@@ -24,19 +24,23 @@ jobs:
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
+    defaults:
+      run:
+        working-directory: website
     steps:
-      - uses: actions/checkout@v4
-      - name: Assembler le site
-        run: |
-          mkdir -p _site/assets
-          cp -R site/. _site/
-          cp docs/assets/*.png _site/assets/
-          cp docs/llm.md docs/e2e.md docs/reference.md docs/architecture.md llms.txt _site/
-          cat llms.txt docs/llm.md docs/e2e.md docs/reference.md docs/architecture.md > _site/llms-full.txt
-          touch _site/.nojekyll
-      - uses: actions/configure-pages@v5
-      - uses: actions/upload-pages-artifact@v3
+      - uses: actions/checkout@v5
         with:
-          path: _site
+          fetch-depth: 0   # historique complet : dates « Mis à jour le » de chaque page
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: website/package-lock.json
+      - run: npm ci
+      - run: npm run build   # vitepress build, puis llms-full.txt
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: website/.vitepress/dist
       - id: deployment
         uses: actions/deploy-pages@v4

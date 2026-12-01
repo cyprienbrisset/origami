@@ -1,0 +1,111 @@
+---
+description: Configuration de la VM d'Origami dans ~/.origami/engine.json — CPU, mémoire, disque, partage, mémoire dense.
+---
+
+# Réglages
+
+La VM du moteur se règle dans un seul fichier JSON, `~/.origami/engine.json`. Il est créé avec des valeurs par défaut au premier lancement du moteur. Les réglages s'appliquent au **prochain démarrage** du moteur.
+
+## Afficher la configuration
+
+```bash
+origami-engine config
+```
+
+```text
+{
+  "commandLine" : "console=hvc0 quiet origami.home=/Users/me",
+  "consoleLogPath" : "/Users/me/.origami/logs/console.log",
+  "cpus" : 4,
+  "dataDiskGiB" : 64,
+  "dataDiskPath" : "/Users/me/.origami/data/disk.img",
+  "denseMemory" : true,
+  "initialRamdiskPath" : "/Users/me/.origami/guest/initramfs",
+  "kernelPath" : "/Users/me/.origami/guest/vmlinuz",
+  "macAddress" : "ca:01:ed:51:84:7d",
+  "memoryMiB" : 4096,
+  "shares" : [
+    {
+      "path" : "/Users/me",
+      "readOnly" : false,
+      "tag" : "home"
+    }
+  ]
+}
+Configuration valide.
+```
+
+`origami-engine config` affiche le fichier puis le **valide**. Il ne le modifie pas : pour changer un réglage, éditez le fichier, puis relancez `origami-engine config` pour vérifier.
+
+```bash
+open -e ~/.origami/engine.json
+origami-engine config | tail -1
+```
+
+L'onboarding de l'app propose aussi de régler CPU, mémoire et mémoire dense (étape « Le moteur »).
+
+## Champs
+
+| Champ | Défaut | Rôle |
+|---|---|---|
+| `cpus` | moitié des cœurs du Mac, entre 2 et 8 | nombre de processeurs virtuels |
+| `memoryMiB` | `4096` | mémoire de la VM, en Mio |
+| `dataDiskGiB` | `64` | taille maximale du disque de données, en Gio |
+| `dataDiskPath` | `~/.origami/data/disk.img` | disque de données (images, conteneurs, volumes) |
+| `denseMemory` | `true` | [mémoire dense](/concepts/dense-memory) |
+| `shares` | `[{"tag": "home", "path": "$HOME"}]` | dossiers partagés en virtiofs ([Partage de fichiers](/engine/file-sharing)) |
+| `kernelPath` | `~/.origami/guest/vmlinuz` | noyau de l'invité |
+| `initialRamdiskPath` | `~/.origami/guest/initramfs` | image de démarrage de l'invité |
+| `commandLine` | `console=hvc0 quiet origami.home=<home>` | ligne de commande du noyau |
+| `macAddress` | tirée au premier lancement | adresse MAC fixe, pour garder la même adresse IP |
+| `consoleLogPath` | `~/.origami/logs/console.log` | console série de la VM |
+
+Avec la mémoire dense, ` origami.dense=1` est ajouté à la ligne de commande transmise au noyau.
+
+### Exemple : 6 CPU, 8 Gio, 128 Gio de disque
+
+```json
+{
+  "cpus": 6,
+  "memoryMiB": 8192,
+  "dataDiskGiB": 128,
+  "denseMemory": true
+}
+```
+
+(Les autres champs restent ceux du fichier ; ne les retirez pas.)
+
+## Validation
+
+Le moteur refuse de démarrer avec une configuration invalide. Les messages commencent par `Manifest invalide :` :
+
+| Règle | Message |
+|---|---|
+| CPU dans les limites de Virtualization.framework | `nombre de processeurs 64 hors limites (1 à …)` |
+| mémoire de 512 Mio au moins, sous le maximum du Mac | `mémoire 256 Mio hors limites (512 Mio à … Mio)` |
+| mémoire multiple de 4 Mio | `la mémoire doit être un multiple de 4 Mio` |
+| disque entre 4 et 2048 Gio | `disque de données 3000 Gio hors limites (4 à 2048)` |
+| adresse MAC valide | `adresse MAC invalide …` |
+| partages valides | voir [Partage de fichiers](/engine/file-sharing#modifier-le-partage) |
+| noyau, image de démarrage et dossiers partagés présents | `Introuvable : <chemin>` |
+
+Si le noyau est introuvable, construisez le système invité : `./scripts/build-guest.sh`.
+
+## Disque de données
+
+Le disque est un fichier **creux** : il n'occupe sur le Mac que l'espace réellement écrit, quelle que soit sa taille déclarée. Augmenter `dataDiskGiB` agrandit le fichier au prochain démarrage ; le système de fichiers ext4 de l'invité, lui, garde la taille fixée à son formatage (au premier démarrage).
+
+```bash
+du -h ~/.origami/data/disk.img      # espace réellement occupé
+ls -lh ~/.origami/data/disk.img     # taille déclarée
+```
+
+Le disque et ses dossiers ne sont accessibles qu'à vous (fichier 600, dossiers 700).
+
+::: danger
+Supprimer `~/.origami/data/disk.img` efface toutes les images, tous les conteneurs et tous les volumes du moteur. Le catalogue Origami (projets, branches, historique) n'est pas touché : il est ailleurs.
+:::
+
+## Réinitialiser
+
+Supprimer `~/.origami/engine.json` (moteur arrêté) fait recréer la configuration par défaut au lancement suivant, avec une nouvelle adresse MAC.

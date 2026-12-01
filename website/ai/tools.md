@@ -1,0 +1,419 @@
+---
+description: Référence des 22 outils du serveur MCP d'Origami, avec leurs arguments, leurs résultats et des exemples d'appels.
+outline: [2, 3]
+---
+
+# Outils MCP
+
+Le serveur `origami mcp` expose 22 outils. Chacun s'appelle par `tools/call` et renvoie un texte JSON dans `content[0].text`. Cette page donne, pour chaque outil, ses arguments, la forme de son résultat et un exemple.
+
+```json
+{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"<outil>","arguments":{ … }}}
+```
+
+Dans les exemples ci-dessous, seul le contenu de `arguments` et le texte du résultat (décodé) sont montrés.
+
+## Vue d'ensemble
+
+| Outil | Arguments | Résultat | Moteur requis |
+|---|---|---|---|
+| [`engine_status`](#engine-status) | — | `{product, version, cpus, memoryBytes, socket}` | oui |
+| [`list_projects`](#list-projects) | — | `[{name, kind}]` | non |
+| [`create_project`](#create-project) | `name`, `kind?` | `{name, activeBranch}` | non |
+| [`list_branches`](#list-branches) | `project` | `[{name, active, protected, running, head}]` | non |
+| [`create_branch`](#create-branch) | `project`, `name`, `from?` | `{name, from}` | non |
+| [`show_config`](#show-config) | `project`, `ref` | `{facets: [...]}` | non |
+| [`commit_config`](#commit-config) | `project`, `branch`, `config`, `message` | `{commit, changes}` | non |
+| [`diff`](#diff) | `project`, `from`, `to` | `[{resource, change, fields}]` | non |
+| [`history`](#history) | `project`, `ref?`, `limit?` | `[{commit, message, author, kind, date}]` | non |
+| [`start_branches`](#start-branches) | `project`, `branches` | `{running, created, removed, containers, sharedServices}` | oui |
+| [`stop_branches`](#stop-branches) | `project`, `branches?` | `{running}` | oui |
+| [`sandbox_create`](#sandbox-create) | `project`, `ref?` | `{id, project, ref, services}` | oui |
+| [`sandbox_list`](#sandbox-list) | — | liste de bacs à sable | oui |
+| [`sandbox_destroy`](#sandbox-destroy) | `id` | `{destroyed}` | oui |
+| [`containers`](#containers) | — | `[{name, image, state, status, urls}]` | oui |
+| [`logs`](#logs) | `container`, `tail?` | `[{stream, text}]` | oui |
+| [`request_open`](#request-open) | `project`, `source`, `target`, `title?`, `body?` | `{number, title}` | non |
+| [`request_list`](#request-list) | `project`, `all?` | `[{number, title, status, source, target}]` | non |
+| [`request_show`](#request-show) | `project`, `number` | détail, `checks`, `changes`, `conflicts`, `notes`, `reviews` | non |
+| [`request_test`](#request-test) | `project`, `number` | `{passed, detail}` | oui |
+| [`request_comment`](#request-comment) | `project`, `number`, `body` | `{commented}` | non |
+| [`request_merge`](#request-merge) | `project`, `number`, `resolutions?` | `{merged, commit}` | non |
+
+Une **référence** (`ref`, `from`, `to`) est un nom de branche, un tag ou un identifiant de commit (préfixe de 8 caractères accepté). `HEAD` n'en est pas une.
+
+## Erreurs
+
+Une erreur ne casse jamais la session : le serveur répond normalement avec `isError: true` et un message lisible.
+
+```json
+{"content":[{"type":"text","text":"paramètre « project » manquant"}],"isError":true}
+```
+
+| Message | Cause |
+|---|---|
+| `paramètre « <nom> » manquant` | Argument obligatoire absent, vide, ou du mauvais type (un nombre attendu doit être un nombre JSON, pas une chaîne) |
+| `outil inconnu : <nom>` | Nom d'outil inexistant |
+| `Introuvable : …` | Projet, branche, référence ou demande inexistants |
+| `Le moteur Origami n'est pas démarré : lancez l'application Origami ou origami-engine run.` | Outil qui demande le moteur alors qu'il est arrêté |
+| `Refusé : un agent ne peut pas …` | Garde-fou, voir [Garde-fous](/ai/guardrails) |
+| `Confirmation requise : …` | Branche protégée ou changements demandés |
+
+## Moteur et projets
+
+### engine_status {#engine-status}
+
+État du moteur Docker d'Origami.
+
+Arguments : aucun.
+
+```json
+{"cpus":4,"memoryBytes":4110323712,"product":"Origami","socket":"/Users/camille/.origami/run/docker.sock","version":"28.3.3"}
+```
+
+### list_projects {#list-projects}
+
+Projets du catalogue.
+
+Arguments : aucun.
+
+```json
+[{"kind":"full","name":"shop"}]
+```
+
+### create_project {#create-project}
+
+Crée un projet avec une branche `main` vide.
+
+| Argument | Type | Obligatoire | Défaut | Rôle |
+|---|---|---|---|---|
+| `name` | chaîne | oui | — | Nom : minuscules, chiffres, `.`, `_`, `-`, 63 caractères au plus |
+| `kind` | chaîne | non | `full` | `full` ou `kubernetes` (les types Kubernetes sont versionnés, pas encore exécutés) |
+
+```json
+{"name":"shop"}
+```
+```json
+{"activeBranch":"main","name":"shop"}
+```
+
+## Branches et configuration
+
+### list_branches {#list-branches}
+
+Branches d'un projet, avec la branche active, les branches protégées et celles en marche.
+
+| Argument | Type | Obligatoire | Rôle |
+|---|---|---|---|
+| `project` | chaîne | oui | Projet |
+
+```json
+[{"active":false,"head":"d61bf9f1","name":"feature/cache","protected":false,"running":false},
+ {"active":true,"head":"d0ad5eed","name":"main","protected":true,"running":true}]
+```
+
+`head` est l'identifiant court du dernier commit. Si le moteur est arrêté, `running` vaut `false` partout, sans erreur.
+
+### create_branch {#create-branch}
+
+| Argument | Type | Obligatoire | Défaut | Rôle |
+|---|---|---|---|---|
+| `project` | chaîne | oui | — | Projet |
+| `name` | chaîne | oui | — | Nom de la branche, par exemple `feature/redis` |
+| `from` | chaîne | non | branche active | Référence de départ |
+
+```json
+{"project":"shop","name":"feature/redis","from":"main"}
+```
+```json
+{"from":"1ea46198","name":"feature/redis"}
+```
+
+`from` dans le résultat est le commit de départ. La branche active ne change pas.
+
+### show_config {#show-config}
+
+Configuration d'une référence, au format éditable : le même que `origami show` et que `commit_config` accepte.
+
+| Argument | Type | Obligatoire | Rôle |
+|---|---|---|---|
+| `project` | chaîne | oui | Projet |
+| `ref` | chaîne | oui | Branche, tag ou commit |
+
+```json
+{"facets":[
+  {"dependsOn":["container/db","network/backend"],"id":"D8319313-DC78-4928-A90A-1AC38F35C776",
+   "kind":"container","name":"api",
+   "spec":{"env":{"LOG_LEVEL":"info"},"image":"ghcr.io/acme/api:1.5","ports":["8080:80/tcp"]}},
+  {"id":"39573684-3259-417A-A353-75A3BC695039","kind":"network","name":"backend","spec":{}}
+]}
+```
+
+Conservez les `id` : ils garantissent qu'une ressource renommée reste la même ressource dans l'historique.
+
+### commit_config {#commit-config}
+
+Enregistre une nouvelle version **complète** de la configuration d'une branche. Une ressource absente de `config` est supprimée : partez toujours de `show_config`.
+
+| Argument | Type | Obligatoire | Rôle |
+|---|---|---|---|
+| `project` | chaîne | oui | Projet |
+| `branch` | chaîne | oui | Branche (non protégée) |
+| `config` | objet | oui | `{"facets": [...]}`, voir [Format de configuration](/concepts/configuration) |
+| `message` | chaîne | oui | Ce qui change |
+
+```json
+{"project":"shop","branch":"feature/redis","message":"Ajout de Redis",
+ "config":{"facets":[ …, {"kind":"container","name":"redis","spec":{"image":"redis:7-alpine"},"dependsOn":["backend"]}]}}
+```
+```json
+{"changes":[{"change":"added","fields":[],"resource":"container/redis"}],"commit":"4b9e02a1"}
+```
+
+Refus possibles : branche protégée (`La branche « main » est protégée`), configuration inchangée (`Aucune modification à commiter`), configuration invalide (`Manifest invalide : …`), garde-fous sur les montages du Mac et les secrets.
+
+### diff {#diff}
+
+Différences entre deux références, ressource par ressource et champ par champ.
+
+| Argument | Type | Obligatoire | Rôle |
+|---|---|---|---|
+| `project` | chaîne | oui | Projet |
+| `from` | chaîne | oui | Référence de départ |
+| `to` | chaîne | oui | Référence d'arrivée |
+
+```json
+{"project":"shop","from":"v1.0","to":"feature/logs"}
+```
+```json
+[{"change":"modified","fields":[{"after":"ghcr.io/acme/api:2.0","before":"ghcr.io/acme/api:1.5","path":"spec.image"}],"resource":"container/api"}]
+```
+
+`change` vaut `added`, `removed` ou `modified`. `before` ou `after` vaut `null` quand le champ n'existe que d'un côté.
+
+### history {#history}
+
+| Argument | Type | Obligatoire | Défaut | Rôle |
+|---|---|---|---|---|
+| `project` | chaîne | oui | — | Projet |
+| `ref` | chaîne | non | branche active | Référence |
+| `limit` | entier | non | 20 | Nombre maximal de commits |
+
+```json
+[{"author":"Cyprien","commit":"d0ad5eed","date":"2026-12-01T15:36:46Z","kind":"revert","message":"Revert de 0fed9464 « API 2.0 »"},
+ {"author":"Cyprien","commit":"a217967e","date":"2026-12-01T15:36:46Z","kind":"merge","message":"Merge de feature/logs dans main"}]
+```
+
+`kind` vaut `root`, `normal`, `merge`, `revert` ou `restore`. Les commits sont du plus récent au plus ancien.
+
+## Exécution
+
+### start_branches {#start-branches}
+
+Démarre des branches en plus de celles déjà en marche. Les services identiques entre branches ne tournent qu'une fois (voir [Plis et mutualisation](/concepts/plies)).
+
+| Argument | Type | Obligatoire | Rôle |
+|---|---|---|---|
+| `project` | chaîne | oui | Projet |
+| `branches` | tableau de chaînes | oui | Branches à démarrer |
+
+```json
+{"project":"shop","branches":["main","feature/cache"]}
+```
+```json
+{"containers":4,"created":["origami-shop-feature-cache-api","origami-shop-feature-cache-redis"],
+ "removed":["origami-shop-main-api"],"running":["feature/cache","main"],"sharedServices":2}
+```
+
+`sharedServices` compte les instances économisées par le partage. Échoue avec `Secrets à renseigner avant de démarrer : …` si une valeur manque au trousseau.
+
+### stop_branches {#stop-branches}
+
+| Argument | Type | Obligatoire | Défaut | Rôle |
+|---|---|---|---|---|
+| `project` | chaîne | oui | — | Projet |
+| `branches` | tableau de chaînes | non | toutes | Branches à arrêter ; vide ou absent : toutes |
+
+```json
+{"running":["main"]}
+```
+
+### containers {#containers}
+
+Tous les conteneurs du moteur, y compris ceux lancés hors d'Origami.
+
+Arguments : aucun.
+
+```json
+[{"image":"postgres:17-alpine","name":"origami-shop-pli-3f2a9c1e-db","state":"running","status":"Up 3 minutes","urls":[]},
+ {"image":"ghcr.io/acme/api:1.5","name":"origami-shop-main-api","state":"running","status":"Up 3 minutes","urls":["http://localhost:8080"]}]
+```
+
+Ici `urls` est un **tableau** d'adresses joignables depuis le Mac.
+
+### logs {#logs}
+
+Dernières lignes du journal d'un conteneur, expurgées des valeurs secrètes connues.
+
+| Argument | Type | Obligatoire | Défaut | Rôle |
+|---|---|---|---|---|
+| `container` | chaîne | oui | — | Nom exact, ou début de l'identifiant |
+| `tail` | entier | non | 100 | Nombre de lignes |
+
+```json
+{"container":"origami-shop-sandbox-f32c9c-api","tail":20}
+```
+```json
+[{"stream":"stdout","text":"listening on :80"},
+ {"stream":"stderr","text":"connexion à postgres://postgres:•••@db:5432 refusée"}]
+```
+
+Si une valeur secrète ne peut pas être lue (trousseau verrouillé), l'outil échoue plutôt que de renvoyer un journal non expurgé : `Journaux non affichés : impossible de lire les secrets de shop pour les masquer (…)`.
+
+## Bacs à sable
+
+### sandbox_create {#sandbox-create}
+
+Démarre une copie isolée d'une référence : réseau propre, volumes neufs, ports libres. Attend que tous les services tournent (240 s au plus) ; en cas d'échec, supprime tout ce qui a été créé.
+
+| Argument | Type | Obligatoire | Défaut | Rôle |
+|---|---|---|---|---|
+| `project` | chaîne | oui | — | Projet |
+| `ref` | chaîne | non | branche active | Branche, tag ou commit |
+
+```json
+{"project":"shop","ref":"feature/checkout"}
+```
+```json
+{"id":"F32C9C9B-DA2D-493F-A685-908B5ED32C80","project":"shop","ref":"feature/checkout",
+ "services":[
+   {"container":"origami-shop-sandbox-f32c9c-api","name":"api","state":"running","urls":{"80/tcp":"http://localhost:32768"}},
+   {"container":"origami-shop-sandbox-f32c9c-db","name":"db","state":"running","urls":{}}]}
+```
+
+Ici `urls` est un **objet** indexé par port du conteneur. Voir [Bacs à sable](/ai/sandboxes).
+
+### sandbox_list {#sandbox-list}
+
+Arguments : aucun. Renvoie un tableau de bacs à sable, chacun au format de `sandbox_create`.
+
+### sandbox_destroy {#sandbox-destroy}
+
+Supprime un bac à sable : conteneurs, réseau et volumes.
+
+| Argument | Type | Obligatoire | Rôle |
+|---|---|---|---|
+| `id` | chaîne | oui | Identifiant renvoyé par `sandbox_create` |
+
+```json
+{"destroyed":"F32C9C9B-DA2D-493F-A685-908B5ED32C80"}
+```
+
+## Demandes de fusion
+
+### request_open {#request-open}
+
+| Argument | Type | Obligatoire | Défaut | Rôle |
+|---|---|---|---|---|
+| `project` | chaîne | oui | — | Projet |
+| `source` | chaîne | oui | — | Branche source |
+| `target` | chaîne | oui | — | Branche cible |
+| `title` | chaîne | non | `Fusionner <source> dans <cible>` | Titre |
+| `body` | chaîne | non | vide | Description |
+
+```json
+{"project":"shop","source":"feature/redis","target":"main","title":"Cache Redis","body":"Sessions en cache."}
+```
+```json
+{"number":2,"title":"Cache Redis"}
+```
+
+### request_list {#request-list}
+
+| Argument | Type | Obligatoire | Défaut | Rôle |
+|---|---|---|---|---|
+| `project` | chaîne | oui | — | Projet |
+| `all` | booléen | non | `false` | Inclure les demandes fusionnées et fermées |
+
+```json
+[{"number":2,"source":"feature/redis","status":"open","target":"main","title":"Cache Redis"}]
+```
+
+`status` vaut `open`, `merged` ou `closed`.
+
+### request_show {#request-show}
+
+| Argument | Type | Obligatoire | Rôle |
+|---|---|---|---|
+| `project` | chaîne | oui | Projet |
+| `number` | entier | oui | Numéro de la demande |
+
+```json
+{"number":2,"title":"Cache Redis","body":"Sessions en cache.","status":"open",
+ "checks":[
+   {"check":"Aucun conflit","detail":"Les deux branches s'emboîtent sans conflit.","status":"passed"},
+   {"check":"Configuration fusionnée valide","detail":"Noms, dépendances et références de secrets cohérents.","status":"passed"},
+   {"check":"Essai d'exécution","detail":"À lancer : démarre l'environnement fusionné à part pour vérifier qu'il fonctionne.","status":"pending"},
+   {"check":"Revue","detail":"Aucune demande de changements en attente.","status":"passed"}],
+ "changes":[{"change":"added","fields":[],"resource":"container/redis"}],
+ "conflicts":[],
+ "notes":[{"author":"Camille","body":"Fixer la version de Redis."}],
+ "reviews":[]}
+```
+
+`changes` et `conflicts` ne sont présents que pour une demande ouverte. Chaque conflit a la forme `{id, kind, base, source, target}` ; `id` sert de clé dans `resolutions`. Les vérifications sont décrites dans [Vérifications et essais d'exécution](/collaboration/checks).
+
+### request_test {#request-test}
+
+Essai d'exécution : démarre l'environnement fusionné à part, sans port publié, vérifie que tous les services restent en marche 10 s, puis supprime tout. Le résultat devient la vérification « Essai d'exécution » de la demande.
+
+| Argument | Type | Obligatoire | Rôle |
+|---|---|---|---|
+| `project` | chaîne | oui | Projet |
+| `number` | entier | oui | Numéro de la demande |
+
+```json
+{"detail":"3 services stables pendant 10 s.","passed":true}
+```
+
+Refusé si la demande a des conflits (`la demande a des conflits : résolvez-les avant l'essai`). Un essai qui ajoute un montage du Mac ou un secret absent de la cible renvoie `passed: false` avec la raison.
+
+### request_comment {#request-comment}
+
+| Argument | Type | Obligatoire | Rôle |
+|---|---|---|---|
+| `project` | chaîne | oui | Projet |
+| `number` | entier | oui | Numéro de la demande |
+| `body` | chaîne | oui | Message |
+
+```json
+{"commented":true}
+```
+
+### request_merge {#request-merge}
+
+Fusionne la demande dans sa cible.
+
+| Argument | Type | Obligatoire | Rôle |
+|---|---|---|---|
+| `project` | chaîne | oui | Projet |
+| `number` | entier | oui | Numéro de la demande |
+| `resolutions` | objet | non | Identifiant de conflit vers `"source"`, `"target"`, `"delete"` ou une valeur JSON |
+
+```json
+{"project":"shop","number":3,"resolutions":{"container/api:spec.image":"source","container/api:spec.env.LOG_LEVEL":"debug"}}
+```
+```json
+{"commit":"5e1c77ab","merged":true}
+```
+
+Une valeur qui n'est ni `"source"`, ni `"target"`, ni `"delete"` est prise telle quelle comme valeur JSON (ici la chaîne `"debug"`).
+
+Refus volontaires :
+
+| Message | Cause |
+|---|---|
+| `Confirmation requise : merge sur la branche protégée « main »` | Cible protégée : un humain doit fusionner |
+| `Confirmation requise : des changements ont été demandés par …` | Revue bloquante |
+| `conflits à résoudre : container/api:spec.image, …` | Conflits sans résolution |
+| `Refusé : un agent ne peut pas …` | Le résultat ajouterait un montage du Mac ou un secret, ou modifierait un service sensible |

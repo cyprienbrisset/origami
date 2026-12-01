@@ -10,14 +10,34 @@ Points essentiels pour un agent :
 - Garde-fous : aucune fusion dans une branche protégée, aucun ajout de montage du Mac ni de référence de secret par un agent. Les actions sont signées `agent:<nom>`.
 - Les secrets sont référencés par nom (`secret:db-password`) et leurs valeurs sont dans le trousseau macOS.
 
-## Documentation
+## Pour les agents IA
 
-- [Guide pour agents IA](https://cyprienbrisset.github.io/origami/llm.md) : modèle mental, outils MCP, format de configuration, recettes, garde-fous, erreurs
-- [Tests e2e](https://cyprienbrisset.github.io/origami/e2e.md) : bacs à sable, scripts, essais d'exécution
-- [Référence](https://cyprienbrisset.github.io/origami/reference.md) : CLI, moteur, format de configuration, fichiers
+- [Vue d'ensemble](https://cyprienbrisset.github.io/origami/ai/overview) : modèle mental, ce qu'un agent peut faire et ne pas faire
+- [Serveur MCP](https://cyprienbrisset.github.io/origami/ai/mcp) : configuration de Claude Code et des autres clients, `ORIGAMI_ACTOR`, signature `agent:<nom>`
+- [Outils MCP](https://cyprienbrisset.github.io/origami/ai/tools) : les 22 outils, arguments, résultats, erreurs
+- [Bacs à sable](https://cyprienbrisset.github.io/origami/ai/sandboxes) : copies isolées et jetables d'une référence, URL des services
+- [Tests e2e en script et en CI](https://cyprienbrisset.github.io/origami/ai/e2e) : script shell avec `jq`, Playwright, nettoyage
+- [Garde-fous](https://cyprienbrisset.github.io/origami/ai/guardrails) : branches protégées, montages du Mac, secrets, journaux expurgés
+
+## Concepts
+
+- [Format de configuration](https://cyprienbrisset.github.io/origami/concepts/configuration) : ressources, champs `spec`, montages, dépendances, identités
+- [Branches et commits](https://cyprienbrisset.github.io/origami/concepts/branches-commits) : historique en ajout seul, références
+- [Plis et mutualisation](https://cyprienbrisset.github.io/origami/concepts/plies) : services partagés entre branches en marche
+- [Secrets](https://cyprienbrisset.github.io/origami/concepts/secrets) : trousseau macOS, `secret:<nom>`
+- [Demandes de fusion](https://cyprienbrisset.github.io/origami/collaboration/requests) et [vérifications](https://cyprienbrisset.github.io/origami/collaboration/checks)
+- [Fusion et conflits](https://cyprienbrisset.github.io/origami/collaboration/merge) : résolutions `source`, `target`, `delete` ou valeur JSON
+
+## Référence
+
+- [CLI origami](https://cyprienbrisset.github.io/origami/reference/cli) : toutes les commandes et options
+- [origami-engine](https://cyprienbrisset.github.io/origami/reference/engine) : moteur, VM, API Docker
+- [Fichiers et emplacements](https://cyprienbrisset.github.io/origami/reference/files)
+- [Dépannage](https://cyprienbrisset.github.io/origami/help/troubleshooting) : messages d'erreur et corrections
 
 ## Optional
 
-- [Architecture technique](https://cyprienbrisset.github.io/origami/architecture.md) : modules, versionnement, plis, mémoire dense, VM
-- [Tout en un fichier](https://cyprienbrisset.github.io/origami/llms-full.txt)
+- [Architecture technique](https://cyprienbrisset.github.io/origami/help/architecture) : modules, versionnement, plis, mémoire dense, VM
+- [Sécurité](https://cyprienbrisset.github.io/origami/help/security) : modèle de menace et protections
+- [Tout en un fichier](https://cyprienbrisset.github.io/origami/llms-full.txt) : toutes les pages du site concaténées
 - [Dépôt](https://github.com/cyprienbrisset/origami)

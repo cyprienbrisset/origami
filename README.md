@@ -8,12 +8,12 @@ Conteneurs sur Mac, branches, diff, demandes de fusion et bacs à sable pour les
 [![macOS 15+](https://img.shields.io/badge/macOS-15%2B-1E2126?style=flat-square&logo=apple&logoColor=white)](#installation)
 [![Swift 6](https://img.shields.io/badge/Swift-6-DE7A2E?style=flat-square&logo=swift&logoColor=white)](Package.swift)
 [![Intel & Apple Silicon](https://img.shields.io/badge/Intel%20%26%20Apple%20Silicon-oui-2C8FC9?style=flat-square)](#installation)
-[![Docker API](https://img.shields.io/badge/Docker%20API-1.51-2A4D9E?style=flat-square&logo=docker&logoColor=white)](docs/reference.md#moteur-origami-engine)
-[![MCP](https://img.shields.io/badge/MCP-22%20outils-7A4E9E?style=flat-square)](docs/llm.md)
+[![Docker API](https://img.shields.io/badge/Docker%20API-1.51-2A4D9E?style=flat-square&logo=docker&logoColor=white)](https://cyprienbrisset.github.io/origami/engine/docker)
+[![MCP](https://img.shields.io/badge/MCP-22%20outils-7A4E9E?style=flat-square)](https://cyprienbrisset.github.io/origami/ai/tools)
 [![Tests](https://img.shields.io/badge/tests-114%20réussis-3F8F4E?style=flat-square)](scripts/test.sh)
-[![Statut](https://img.shields.io/badge/statut-alpha-D39A12?style=flat-square)](docs/PRD.md#14-roadmap-de-développement)
+[![Statut](https://img.shields.io/badge/statut-alpha-D39A12?style=flat-square)](https://cyprienbrisset.github.io/origami/help/roadmap)
 
-[Site](https://cyprienbrisset.github.io/origami/) · [Architecture](docs/architecture.md) · [Référence](docs/reference.md) · [Tests e2e](docs/e2e.md) · [Pour les IA](docs/llm.md) · [PRD](docs/PRD.md)
+[Documentation](https://cyprienbrisset.github.io/origami/) · [Prise en main](https://cyprienbrisset.github.io/origami/guide/quick-start) · [Référence](https://cyprienbrisset.github.io/origami/reference/cli) · [Tests e2e](https://cyprienbrisset.github.io/origami/ai/e2e) · [Pour les IA](https://cyprienbrisset.github.io/origami/ai/overview) · [Architecture](https://cyprienbrisset.github.io/origami/help/architecture) · [PRD](docs/PRD.md)
 
 <img src="docs/assets/history-light.png" alt="Historique des branches d'un projet dans Origami" width="820">
 
@@ -45,7 +45,7 @@ Docker Desktop et OrbStack font tourner des conteneurs. Origami fait la même ch
 
 ## Installation
 
-Prérequis : macOS 15 ou plus récent, Swift 6 (Xcode ou Command Line Tools), Go (pour le système invité). Fonctionne sur Intel et Apple Silicon.
+Prérequis : macOS 15 ou plus récent, Swift 6 (Xcode ou Command Line Tools), Go (pour le système invité). Fonctionne sur Intel et Apple Silicon. Détails dans le [guide d'installation](https://cyprienbrisset.github.io/origami/guide/installation).
 
 ```bash
 git clone git@github.com:cyprienbrisset/origami.git && cd origami
@@ -64,7 +64,7 @@ Sans l'app : `.build/debug/origami-engine run`.
 alias origami=.build/debug/origami
 
 origami project create shop
-origami commit -f stack.json -m "Stack initiale"          # configuration : voir docs/reference.md
+origami commit -f stack.json -m "Stack initiale"          # format : voir « Format de configuration » sur le site
 origami secret set db-password                           # rangé dans le trousseau
 origami up                                               # main démarre, ports sur localhost
 
@@ -97,7 +97,7 @@ origami sandbox up --project shop feature/checkout --json
 origami sandbox down F32C…
 ```
 
-Garde-fous : un agent ne fusionne jamais dans une branche protégée et ne peut pas ajouter de montage du Mac ni de référence de secret. Tout ce qu'il fait est signé `agent:<nom>` dans l'historique et l'audit. Voir [docs/e2e.md](docs/e2e.md) et [docs/llm.md](docs/llm.md) ; un index pour les LLM est disponible dans [llms.txt](llms.txt).
+Garde-fous : un agent ne fusionne jamais dans une branche protégée et ne peut pas ajouter de montage du Mac ni de référence de secret. Tout ce qu'il fait est signé `agent:<nom>` dans l'historique et l'audit. Voir [Serveur MCP](https://cyprienbrisset.github.io/origami/ai/mcp), [Outils MCP](https://cyprienbrisset.github.io/origami/ai/tools), [Tests e2e](https://cyprienbrisset.github.io/origami/ai/e2e) et [Garde-fous](https://cyprienbrisset.github.io/origami/ai/guardrails) ; un index pour les LLM est disponible dans [llms.txt](https://cyprienbrisset.github.io/origami/llms.txt).
 
 ## Architecture
 
@@ -111,7 +111,7 @@ OrigamiApp · origami (CLI) · origami mcp
         origami-engine ── vsock ──► VM Alpine : dockerd, origami-runc, KSM
 ```
 
-Neuf modules Swift, chacun avec ses tests. Le détail est dans [docs/architecture.md](docs/architecture.md).
+Neuf modules Swift, chacun avec ses tests. Le détail est dans [Architecture](https://cyprienbrisset.github.io/origami/help/architecture).
 
 ## Développement
 

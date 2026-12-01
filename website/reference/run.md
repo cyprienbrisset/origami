@@ -1,0 +1,124 @@
+---
+description: Référence des commandes origami up, down, plies et secret set.
+---
+
+# up, down, plies, secret
+
+Ces commandes font tourner les branches d'un projet sur le moteur et gèrent leurs secrets. `up`, `down` et `plies` exigent que le moteur soit démarré. Les options communes `--portfolio` et `-p, --project` sont décrites dans [CLI origami](/reference/cli).
+
+## origami up
+
+Démarre des branches, en plus de celles déjà en marche, en mutualisant les services identiques.
+
+```text
+USAGE: origami up [--portfolio <portfolio>] [--project <project>] [<branches> ...]
+```
+
+| Argument | Rôle | Défaut |
+|---|---|---|
+| `<branches>` | Branches à démarrer | la branche active |
+
+```bash
+origami up
+origami up main feature/cache
+```
+
+Origami calcule le plan de toutes les branches en marche (celles déjà démarrées plus celles demandées), puis ne crée, déplace ou supprime que ce qui a changé. La sortie liste les conteneurs créés (`+`) et supprimés (`-`), les volumes clonés, puis le bilan de mutualisation (exemple illustratif) :
+
+```text
++ origami-shop-main-api
++ origami-shop-pli-3f9a1c2e-redis
+  données copiées : origami-shop-main-pgdata → origami-shop-feature-cache-pgdata
+5 conteneurs pour 6 services de branche (1 mutualisé)
+```
+
+Seule la branche active publie ses ports canoniques sur `localhost`. Relancer `origami up` après un commit ou un `checkout` applique la nouvelle configuration.
+
+Si un secret référencé manque dans le trousseau, rien ne démarre et la commande sort avec le code `1` :
+
+```text
+Secrets à renseigner avant de démarrer : db-password
+Renseignez-les avec : origami secret set <nom>
+```
+
+Voir [Plis et mutualisation](/concepts/plies).
+
+## origami down
+
+Arrête des branches.
+
+```text
+USAGE: origami down [--portfolio <portfolio>] [--project <project>] [<branches> ...]
+```
+
+| Argument | Rôle | Défaut |
+|---|---|---|
+| `<branches>` | Branches à arrêter | toutes les branches du projet |
+
+```bash
+origami down feature/cache     # main continue de tourner
+origami down                   # tout le projet
+```
+
+```text
+Plus aucune branche en marche pour shop.
+```
+
+Les services communs restent en marche tant qu'une branche qui les utilise tourne encore.
+
+## origami plies
+
+Affiche, pour les branches en marche, les services communs et ceux propres à chaque branche, puis la mémoire de la VM.
+
+```text
+USAGE: origami plies [--portfolio <portfolio>] [--project <project>]
+```
+
+Exemple illustratif, pour `main` et `feature/cache` en marche :
+
+```text
+commun  redis  feature/cache, main
+propre  api  main
+propre  api  feature/cache
+propre  db  main
+propre  db  feature/cache
+5 conteneurs pour 6 services de branche (1 mutualisé)
+Mémoire de la VM : 1,2 Go utilisés sur 4 Go, 96 Mo économisés par la fusion des pages identiques.
+```
+
+La ligne de mémoire n'apparaît que si le moteur a publié un relevé de moins de 30 secondes (`~/.origami/run/memory.json`). Sans branche en marche :
+
+```text
+Aucune branche en marche. Démarrer avec : origami up [branches]
+```
+
+Voir [Mémoire et relevé](/engine/memory).
+
+## origami secret set
+
+Enregistre la valeur d'un secret du projet dans le trousseau macOS.
+
+```text
+USAGE: origami secret set [--portfolio <portfolio>] [--project <project>] <name>
+```
+
+| Argument | Rôle |
+|---|---|
+| `<name>` | Nom du secret, tel qu'il est référencé dans la configuration (`secret:<nom>`) |
+
+Dans un terminal, la valeur est demandée sans écho ; sinon elle est lue sur la première ligne de l'entrée standard.
+
+```bash
+origami secret set db-password
+```
+
+```text
+Valeur de « db-password » : 
+Secret « db-password » enregistré dans le Keychain.
+```
+
+```bash
+printf '%s\n' "$DB_PASSWORD" | origami secret set db-password -p shop
+```
+
+Une valeur vide est refusée. La valeur est rangée sous le service `dev.origami.secrets.<projet>`, compte `<nom>` ; elle n'apparaît jamais dans le catalogue, les diffs ni l'audit. Voir [Secrets](/concepts/secrets).
