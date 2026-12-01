@@ -31,13 +31,17 @@ public struct Ream: Codable, Hashable, Sendable {
     /// Adresse distante sans identifiants (`https://jeton@github.com/a/b` → `https://github.com/a/b`) :
     /// seule forme conservée dans le catalogue, les messages de commit et l'affichage.
     public static func redactedRemote(_ remote: String) -> String {
-        guard var components = URLComponents(string: remote), components.scheme != nil, components.host != nil else {
-            // Forme scp (`git@github.com:a/b`) : l'utilisateur n'est pas un secret, on la garde.
-            return remote
+        // Forme URL (`schéma://[identifiants@]hôte/…`) : tout ce qui précède le dernier `@` de
+        // l'autorité est retiré, même quand l'adresse n'est pas une URL bien formée.
+        if let scheme = remote.range(of: "://") {
+            let afterScheme = remote[scheme.upperBound...]
+            let authorityEnd = afterScheme.firstIndex(where: { $0 == "/" || $0 == "?" || $0 == "#" }) ?? afterScheme.endIndex
+            let authority = afterScheme[..<authorityEnd]
+            guard let at = authority.lastIndex(of: "@") else { return remote }
+            return String(remote[..<scheme.upperBound]) + String(afterScheme[afterScheme.index(after: at)...])
         }
-        components.user = nil
-        components.password = nil
-        return components.string ?? remote
+        // Forme scp (`git@github.com:a/b`) : l'utilisateur n'est pas un secret, on la garde.
+        return remote
     }
 
     public static func isValidRef(_ ref: String) -> Bool {

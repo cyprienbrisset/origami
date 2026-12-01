@@ -353,7 +353,12 @@ struct ComposeReader {
                     ignore("\(path).volumes", "montage hors du dépôt refusé : \(Self.printable(source))")
                     continue
                 }
-                blank.bindMounts[target] = (stock.absolute(relative), readOnly)
+                let real = stock.realPath(relative)
+                guard stock.contains(real) else {
+                    ignore("\(path).volumes", "montage hors du dépôt refusé : \(Self.printable(source))")
+                    continue
+                }
+                blank.bindMounts[target] = (real, readOnly)
             } else if source.hasPrefix("/") || source.hasPrefix("~") || source.contains("/") {
                 ignore("\(path).volumes", "montage d'un dossier de l'hôte hors du dépôt refusé : \(Self.printable(source))")
             } else {

@@ -94,4 +94,8 @@ private func container(_ spec: [String: JSONValue]) -> CreasePattern {
     #expect(Ream.redactedRemote("https://ghp_secret@github.com/acme/api.git") == "https://github.com/acme/api.git")
     #expect(Ream.redactedRemote("https://user:pass@gitlab.example.com/a/b") == "https://gitlab.example.com/a/b")
     #expect(Ream.redactedRemote("git@github.com:acme/api.git") == "git@github.com:acme/api.git")
+    // Adresses mal formées : les identifiants sont retirés quand même.
+    #expect(Ream.redactedRemote("https://to ken@github.com/a/b") == "https://github.com/a/b")
+    #expect(Ream.redactedRemote("https://a:b@c@github.com/x") == "https://github.com/x")
+    #expect(Ream.redactedRemote("ssh://git@host:22/repo") == "ssh://host:22/repo")
 }

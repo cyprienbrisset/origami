@@ -47,6 +47,14 @@ enum PrecreaseOutput {
                 Swift.print("  \(command)  \(Style.dim(Style.cleanLine(secret.usedBy.joined(separator: ", "))))")
             }
         }
+        if !report.hostMounts.isEmpty {
+            Swift.print("")
+            Swift.print(Style.bold("Dossiers du Mac montés") + Style.dim("  (à accepter : --allow-host-mounts)"))
+            for mount in report.hostMounts {
+                let mode = mount.readOnly ? "lecture seule" : "lecture et écriture"
+                Swift.print("  \(Style.cleanLine(mount.service))  \(Style.cleanLine(mount.source)) → \(Style.cleanLine(mount.target))  \(Style.dim(mode))")
+            }
+        }
         if !report.inferred.isEmpty {
             Swift.print("")
             Swift.print(Style.bold("Déduit"))
@@ -126,6 +134,7 @@ struct ImportCommand: AsyncParsableCommand {
     @Option(name: .long, help: "Dossier de travail (par défaut ~/Origami/<projet>).") var dir: String?
     @Option(name: .long, parsing: .singleValue, help: "Référence construite pour un dépôt : <dépôt>=<branche|tag|sha> (répétable).") var ref: [String] = []
     @Flag(name: .long, help: "Construire et démarrer si tous les secrets sont présents.") var up = false
+    @Flag(name: .long, help: "Accepter que des services montent des dossiers du dépôt (listés par l'analyse).") var allowHostMounts = false
     @Flag(help: "Sortie JSON.") var json = false
 
     func run() async throws {
@@ -152,7 +161,8 @@ struct ImportCommand: AsyncParsableCommand {
         let engine = up ? await EngineLocator.locate() : nil
         if up && engine == nil && !quiet { print(Style.yellow("Le moteur Origami n'est pas démarré : import sans démarrage.")) }
         let outcome = try await Prefolder(origamist: origamist, sourceCache: cache).apply(
-            result, stocks: stocks, project: project, secretStore: KeychainSecretStore(), start: up && engine != nil, engine: engine
+            result, stocks: stocks, project: project, secretStore: KeychainSecretStore(), start: up && engine != nil,
+            allowHostMounts: allowHostMounts, engine: engine
         ) { step in
             if !quiet { print(Style.dim(Style.cleanLine(step.description))) }
         }

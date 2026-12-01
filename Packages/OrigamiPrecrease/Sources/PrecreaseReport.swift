@@ -40,6 +40,15 @@ public struct PrecreaseReport: Codable, Hashable, Sendable {
         public static func < (lhs: Ignored, rhs: Ignored) -> Bool { (lhs.file, lhs.key) < (rhs.file, rhs.key) }
     }
 
+    /// Dossier du Mac monté dans un conteneur (toujours à l'intérieur d'un dépôt importé).
+    public struct HostMount: Codable, Hashable, Sendable {
+        public var service: String
+        /// Chemin réel sur le Mac, liens symboliques résolus.
+        public var source: String
+        public var target: String
+        public var readOnly: Bool
+    }
+
     public var repositories: [Repository] = []
     public var services: [Service] = []
     public var secrets: [Secret] = []
@@ -47,6 +56,8 @@ public struct PrecreaseReport: Codable, Hashable, Sendable {
     public var inferred: [String] = []
     public var ignored: [Ignored] = []
     public var warnings: [String] = []
+    /// Dossiers du Mac que les services monteraient : à accepter explicitement avant de créer le projet.
+    public var hostMounts: [HostMount] = []
 
     public init() {}
 }

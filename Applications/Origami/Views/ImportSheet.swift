@@ -34,6 +34,8 @@ final class ImportSession {
     private(set) var outcome: ImportOutcome?
     var edits = PrecreaseEdits()
     var secrets: [String: String] = [:]
+    /// Accord explicite pour les dossiers du Mac montés par les services importés.
+    var allowHostMounts = false
 
     var canAnalyze: Bool {
         !addresses.isEmpty && Naming.isValidResourceName(project) && phase != .analyzing
@@ -62,6 +64,7 @@ final class ImportSession {
             precrease = try Precreaser.analyze(stocks)
             edits = PrecreaseEdits()
             secrets = [:]
+            allowHostMounts = false
             phase = .review
         } catch {
             phase = .failed(error.localizedDescription)
@@ -79,7 +82,7 @@ final class ImportSession {
             outcome = try await prefolder.apply(
                 precrease, stocks: stocks, edits: edits, project: project,
                 secrets: secrets.filter { !$0.value.isEmpty }, secretStore: KeychainSecretStore(),
-                start: start && engine != nil, engine: engine
+                start: start && engine != nil, allowHostMounts: allowHostMounts, engine: engine
             ) { step in
                 Task { @MainActor in self.log.append(step.description) }
             }
@@ -351,6 +354,30 @@ private struct ReviewView: View {
                         }
                     }
 
+                    // Dossiers du Mac montés : un dépôt importé n'est pas fiable, l'accord est explicite.
+                    let mounts = (try? precrease.editing(session.edits).report.hostMounts) ?? report.hostMounts
+                    if !mounts.isEmpty {
+                        VStack(alignment: .leading, spacing: 8) {
+                            sectionTitle("Dossiers du Mac montés")
+                            ForEach(Array(mounts.enumerated()), id: \.offset) { _, mount in
+                                HStack(spacing: 8) {
+                                    Text(mount.service).font(.system(size: 12, weight: .semibold)).frame(width: 110, alignment: .leading)
+                                    Text("\(mount.source) → \(mount.target)").font(Kami.mono(11)).foregroundStyle(Kami.inkSoft)
+                                        .lineLimit(1).truncationMode(.head)
+                                    Spacer()
+                                    Text(mount.readOnly ? "lecture seule" : "écriture").font(.system(size: 11))
+                                        .foregroundStyle(mount.readOnly ? Kami.inkFaint : Kami.kin)
+                                }
+                            }
+                            Toggle("J'accepte que ces services accèdent à ces dossiers du dépôt sur mon Mac", isOn: $session.allowHostMounts)
+                                .toggleStyle(.checkbox)
+                                .font(.system(size: 12.5))
+                        }
+                        .padding(12)
+                        .background(Kami.kin.opacity(0.07), in: RoundedRectangle(cornerRadius: 8))
+                        .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Kami.kin.opacity(0.3)))
+                    }
+
                     if !report.inferred.isEmpty || !report.ignored.isEmpty || !report.warnings.isEmpty {
                         VStack(alignment: .leading, spacing: 6) {
                             sectionTitle("À vérifier")
@@ -374,7 +401,8 @@ private struct ReviewView: View {
                     Task { await session.apply(origamist: origamist, engine: desk.engine) }
                 }
                 .buttonStyle(PaperButtonStyle(prominence: .filled(Kami.kinPaper)))
-                .disabled(kept == 0)
+                .disabled(kept == 0 || (!((try? precrease.editing(session.edits).report.hostMounts) ?? report.hostMounts).isEmpty && !session.allowHostMounts))
+                .help("Les dossiers du Mac montés doivent être acceptés avant de créer le projet")
                 .keyboardShortcut(.defaultAction)
             }
             .padding(.horizontal, 26)

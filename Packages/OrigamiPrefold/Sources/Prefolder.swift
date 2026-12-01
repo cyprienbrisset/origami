@@ -126,9 +126,16 @@ public struct Prefolder {
     public func apply(
         _ precrease: Precrease, stocks: [PaperStock], edits: PrecreaseEdits = PrecreaseEdits(), project: String,
         secrets values: [String: String] = [:], secretStore: SecretStore, start: Bool = false,
+        allowHostMounts: Bool = false,
         engine: (any ContainerEngine)? = nil, progress: @Sendable (PrefoldProgress) -> Void = { _ in }
     ) async throws -> ImportOutcome {
         let edited = try precrease.editing(edits)
+        // Un dépôt importé est du contenu non fiable : monter un dossier du Mac dans un conteneur
+        // doit être accepté explicitement par l'utilisateur, jamais implicitement.
+        if !edited.report.hostMounts.isEmpty, !allowHostMounts {
+            let list = edited.report.hostMounts.map { "\($0.service) : \($0.source) → \($0.target)" }.joined(separator: ", ")
+            throw OrigamiError.confirmationRequired("dossiers du Mac montés par l'import (\(list)) ; acceptez-les explicitement")
+        }
         guard try origamist.portfolio.sheet(named: project) == nil else { throw OrigamiError.alreadyExists("projet \(project)") }
         let wanted = Set(edited.report.secrets.map(\.name))
         for name in values.keys where !wanted.contains(name) { throw OrigamiError.notFound("secret \(name) (non utilisé par la configuration)") }

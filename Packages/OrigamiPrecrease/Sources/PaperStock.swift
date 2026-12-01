@@ -50,6 +50,12 @@ public struct PaperStock: Sendable, Hashable {
         return relative
     }
 
+    /// Chemin réel (liens symboliques résolus) d'un chemin relatif déjà validé par `normalize`.
+    /// C'est cette forme qui est montée : un lien remplacé plus tard ne peut plus la détourner.
+    public func realPath(_ relative: String) -> String {
+        URL(fileURLWithPath: absolute(relative)).resolvingSymlinksInPath().standardizedFileURL.path
+    }
+
     public func absolute(_ relative: String) -> String {
         relative == "." ? root : (root as NSString).appendingPathComponent(relative)
     }

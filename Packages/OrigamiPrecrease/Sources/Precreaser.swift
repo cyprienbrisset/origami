@@ -205,8 +205,9 @@ struct Assembly {
                 mounts[target] = Mount.volume(volume).jsonValue
                 dependsOn.insert("volume/\(volume)")
             }
-            for (target, bind) in blank.bindMounts {
+            for (target, bind) in blank.bindMounts.sorted(by: { $0.key < $1.key }) {
                 mounts[target] = Mount.bind(path: bind.path, readOnly: bind.readOnly).jsonValue
+                report.hostMounts.append(.init(service: name, source: bind.path, target: target, readOnly: bind.readOnly))
             }
             if !mounts.isEmpty { spec["mounts"] = .object(mounts) }
 

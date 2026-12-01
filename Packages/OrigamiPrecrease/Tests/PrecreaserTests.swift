@@ -615,3 +615,28 @@ extension JSONValue: ExpressibleByStringLiteral, ExpressibleByBooleanLiteral {
     public init(stringLiteral value: String) { self = .string(value) }
     public init(booleanLiteral value: Bool) { self = .bool(value) }
 }
+
+@Test func bindMountsAreResolvedReportedAndNeverEscapeThroughSymlinks() throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent("origami-bind-\(UUID().uuidString)").path
+    let outside = FileManager.default.temporaryDirectory.appendingPathComponent("origami-outside-\(UUID().uuidString)").path
+    defer { try? FileManager.default.removeItem(atPath: root); try? FileManager.default.removeItem(atPath: outside) }
+    try FileManager.default.createDirectory(atPath: root + "/conf", withIntermediateDirectories: true)
+    try FileManager.default.createDirectory(atPath: outside, withIntermediateDirectories: true)
+    // Un lien vers un dossier hors du dépôt (par ex. ~/.ssh) ne doit jamais devenir un montage.
+    try FileManager.default.createSymbolicLink(atPath: root + "/keys", withDestinationPath: outside)
+    try """
+    services:
+      web:
+        image: nginx:alpine
+        volumes:
+          - ./conf:/etc/nginx/conf.d:ro
+          - ./keys:/root/.ssh
+    """.write(toFile: root + "/compose.yaml", atomically: true, encoding: .utf8)
+    let result = try Precreaser.analyze([PaperStock(name: "site", root: root)])
+    let mounts = result.report.hostMounts
+    #expect(mounts.count == 1)
+    #expect(mounts.first?.target == "/etc/nginx/conf.d")
+    #expect(mounts.first?.source == URL(fileURLWithPath: root + "/conf").resolvingSymlinksInPath().path)
+    #expect(mounts.first?.readOnly == true)
+    #expect(result.report.ignored.contains { $0.reason.contains("hors du dépôt") })
+}
