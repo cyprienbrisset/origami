@@ -92,6 +92,18 @@ struct MCPSnapshotToolsTests {
         #expect(try restores(origamist, "blog") == 0)
     }
 
+    @Test func restoreRefusesASnapshotTakenOnAnotherBranch() async throws {
+        // L'instantané de main (protégée) ne doit pas passer dans la branche e2e, que l'agent configure.
+        let (origamist, shop, _) = try catalog()
+        let server = MCPServer(origamist: origamist)
+        await #expect {
+            _ = try await server.call("snapshot_restore", .init(["project": "shop", "snapshot": .string(shop.shortID), "branch": "e2e"]))
+        } throws: { error in
+            (error as? ToolError)?.message.contains("n'a pas été pris sur « e2e »") == true
+        }
+        #expect(try restores(origamist, "shop") == 0)
+    }
+
     @Test func ownSnapshotIsResolvedInsideTheProject() throws {
         let (origamist, shop, _) = try catalog()
         let server = MCPServer(origamist: origamist)

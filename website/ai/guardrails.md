@@ -70,11 +70,12 @@ Un bac à sable ne publie rien sur les ports canoniques et n'utilise que des vol
 
 ## Instantanés de données
 
-Un agent peut figer les données d'une branche en marche (`snapshot_create`) et les y remettre (`snapshot_restore`), typiquement pour repartir d'une base connue entre deux tests e2e. Trois limites :
+Un agent peut figer les données d'une branche en marche (`snapshot_create`) et les y remettre (`snapshot_restore`), typiquement pour repartir d'une base connue entre deux tests e2e. Quatre limites :
 
 1. **Jamais sur une branche protégée**, même avec `confirmed` (voir plus haut) ;
 2. **seulement les instantanés du projet visé** : un identifiant d'instantané d'un autre projet est refusé (`Refusé : l'instantané 3f9a1c2e appartient au projet blog, pas à shop.`) ;
-3. **jamais un volume partagé** avec d'autres branches : il est laissé de côté et signalé dans `skipped`.
+3. **seulement un instantané pris sur la branche elle-même** : celui d'une autre branche est refusé (`Refusé : l'instantané 3f9a1c2e n'a pas été pris sur « e2e »…`), sinon un agent pourrait faire passer les données d'une branche protégée dans une branche dont il règle la configuration ;
+4. **jamais un volume partagé** avec d'autres branches : il est laissé de côté et signalé dans `skipped`.
 
 Chaque prise et chaque restauration est inscrite à l'audit (`imprint`, `imprint.restore`) au nom de l'agent. Il n'existe **pas** d'outil `snapshot_delete` : supprimer un instantané détruit des données sans retour, c'est à l'humain de le faire (`origami snapshot delete` ou l'app).
 

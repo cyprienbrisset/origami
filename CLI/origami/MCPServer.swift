@@ -476,6 +476,11 @@ final class MCPServer {
                 throw ToolError("Refusé : la branche « \(flap.name) » est protégée ; un agent ne peut pas y restaurer de données. Restaurez sur une autre branche, ou demandez à l'utilisateur.")
             }
             let imprint = try ownImprint(try arguments.string("snapshot"), in: sheet)
+            // Seulement un instantané pris sur cette même branche : sinon un agent pourrait faire passer
+            // les données d'une autre branche (protégée, par exemple) dans une branche qu'il configure.
+            guard imprint.flapID == flap.id else {
+                throw ToolError("Refusé : l'instantané \(imprint.shortID) n'a pas été pris sur « \(flap.name) » ; un agent ne restaure que les instantanés de la branche elle-même. Demandez à l'utilisateur (origami restore <réf> --with-data).")
+            }
             let room = try pressroom(sheet)
             let outcome = try await room.restoreData(imprint, on: flap)
             return .object([

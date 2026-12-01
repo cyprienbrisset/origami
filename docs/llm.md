@@ -229,7 +229,7 @@ Laissez l'instantané en place : sa suppression est réservée à l'utilisateur.
 - Une demande avec des **changements demandés** par un relecteur ne peut pas être fusionnée par l'agent.
 - **Essai d'exécution** : il refuse les montages de l'hôte et les secrets que la branche cible n'utilise pas déjà. Les journaux conservés sont expurgés des valeurs secrètes.
 - **Bacs à sable** : rien n'est publié sur les ports canoniques ; vos tests ne gênent pas la branche active de l'utilisateur. Ils partent toujours de volumes neufs par MCP : la copie des données réelles (`--with-data`) est réservée à la CLI, et seulement pour une configuration identique à celle de la branche copiée.
-- **Données** : `snapshot_restore` est toujours refusé sur une branche protégée (même avec `confirmed`), refuse un instantané d'un autre projet et ne touche jamais un volume partagé avec d'autres branches ; chaque prise et chaque restauration est inscrite au journal d'audit au nom de l'agent. Il n'y a pas d'outil de suppression d'instantané : c'est à l'utilisateur (`origami snapshot delete`). `restore --with-data` (configuration et données) reste dans la CLI.
+- **Données** : `snapshot_restore` est toujours refusé sur une branche protégée (même avec `confirmed`), refuse un instantané d'un autre projet ou pris sur une autre branche, et ne touche jamais un volume partagé avec d'autres branches ; chaque prise et chaque restauration est inscrite au journal d'audit au nom de l'agent. Il n'y a pas d'outil de suppression d'instantané : c'est à l'utilisateur (`origami snapshot delete`). `restore --with-data` (configuration et données) reste dans la CLI.
 - L'historique est en ajout seul : `revert` et `restore` créent de nouveaux commits, rien n'est réécrit.
 - Chaque action est inscrite dans un journal d'audit chaîné (`origami audit`).
 
@@ -241,6 +241,7 @@ Laissez l'instantané en place : sa suppression est réservée à l'utilisateur.
 | `Secrets à renseigner avant de démarrer : …` | Valeur absente du trousseau | Demander à l'utilisateur `origami secret set <nom> -p <projet>` |
 | `Confirmation requise : …` | Branche protégée ou changements demandés | Laisser un humain décider |
 | `Refusé : la branche « … » est protégée ; un agent ne peut pas y restaurer de données` | `snapshot_restore` sur une branche protégée | Restaurer sur une branche de travail, ou demander à l'utilisateur |
+| `Refusé : l'instantané … n'a pas été pris sur « … »` | `snapshot_restore` d'un instantané d'une autre branche | Prendre l'instantané sur la branche de test elle-même (`snapshot_create`), ou demander à l'utilisateur |
 | `conflits à résoudre : …` | Fusion à trois voies en conflit | `request_show`, puis `request_merge` avec `resolutions` |
 | `Essai refusé : nouveau(x) montage(s) de l'hôte` | La source ajoute un montage du Mac | Retirer le montage, ou laisser l'humain démarrer la branche |
 | `Refusé : un agent ne peut pas ajouter …` | Montage du Mac ou référence de secret nouveaux | Demander à l'utilisateur de faire ce changement |
