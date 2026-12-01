@@ -114,6 +114,19 @@ public enum Flattener {
         }
     }
 
+    /// Branches qui dorment : tous leurs conteneurs propres (ou, à défaut, tous leurs conteneurs)
+    /// gelés, que ce soit par le moteur ou par `origami sleep`.
+    public static func asleep(_ instances: [PlyInstance]) -> Set<UUID> {
+        var asleep = Set<UUID>()
+        for flap in Set(instances.flatMap(\.flaps)) {
+            let serving = instances.filter { $0.flaps.contains(flap) }
+            let own = serving.filter { !$0.isShared }
+            let considered = own.isEmpty ? serving : own
+            if !considered.isEmpty, considered.allSatisfy(\.paused) { asleep.insert(flap) }
+        }
+        return asleep
+    }
+
     public static func plan(
         _ instances: [PlyInstance],
         activity: ActivityLedger,
@@ -126,15 +139,7 @@ public enum Flattener {
         let exemptFlaps = Set(instances.filter(\.exempt).flatMap(\.flaps))
         let allFlaps = Set(instances.flatMap(\.flaps))
 
-        // Branches qui dorment déjà : tous leurs conteneurs propres (ou, à défaut, tous leurs conteneurs)
-        // gelés, que ce soit par le moteur ou par `origami sleep`.
-        var asleep = Set<UUID>()
-        for flap in allFlaps {
-            let serving = instances.filter { $0.flaps.contains(flap) }
-            let own = serving.filter { !$0.isShared }
-            let considered = own.isEmpty ? serving : own
-            if !considered.isEmpty, considered.allSatisfy(\.paused) { asleep.insert(flap) }
-        }
+        var asleep = Self.asleep(instances)
         // Branches à endormir : inactives depuis assez longtemps, sans conteneur exempté.
         if let idleAfter, idleAfter > 0 {
             for flap in allFlaps.subtracting(exemptFlaps) {

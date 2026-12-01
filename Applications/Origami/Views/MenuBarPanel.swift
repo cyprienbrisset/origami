@@ -98,7 +98,8 @@ struct MenuBarPanel: View {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(sheet.name).font(.system(size: 11.5, weight: .semibold)).foregroundStyle(Kami.inkFaint)
                     ForEach(flaps) { flap in
-                        BranchLine(sheet: sheet, flap: flap, running: running.contains(flap.id))
+                        BranchLine(sheet: sheet, flap: flap, running: running.contains(flap.id),
+                                           asleep: desk.asleepFlaps(sheet: sheet.id).contains(flap.id))
                     }
                 }
             }
@@ -149,16 +150,24 @@ private struct BranchLine: View {
     let sheet: Sheet
     let flap: Flap
     let running: Bool
+    var asleep = false
 
     var body: some View {
         HStack(spacing: 8) {
             RoundedRectangle(cornerRadius: 1.5)
                 .fill(table.paper(of: flap).face)
                 .frame(width: 8, height: 8)
-                .shadow(color: table.paper(of: flap).face.opacity(0.7), radius: 3)
+                .shadow(color: table.paper(of: flap).face.opacity(asleep ? 0 : 0.7), radius: 3)
+                .opacity(asleep ? 0.4 : 1)
             Text(flap.name).font(.system(size: 12.5, weight: running ? .semibold : .regular)).lineLimit(1)
             if flap.id == sheet.activeFlapID {
                 Text("active").font(.system(size: 10)).foregroundStyle(Kami.kin)
+            }
+            if asleep {
+                Text("endormie").font(.system(size: 10)).foregroundStyle(Kami.inkFaint)
+            } else if running, let cost = desk.cost(of: flap.id) {
+                Text(verbatim: cost.ownBytes.byteSize).font(.system(size: 10)).foregroundStyle(Kami.inkFaint).monospacedDigit()
+                    .help("Mémoire propre de la branche")
             }
             Spacer(minLength: 6)
             ForEach(ports, id: \.self) { port in

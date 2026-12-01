@@ -65,6 +65,30 @@ final class PressDesk {
         await desk.refreshContainers()
     }
 
+    /// Endort une branche : ses conteneurs propres sont gelés, sa mémoire part vers zram ; une connexion
+    /// sur un port publié la réveille.
+    func sleep(_ flap: Flap, in sheet: Sheet, desk: EngineDesk) async {
+        await rest(flap, in: sheet, desk: desk, wake: false)
+    }
+
+    func wake(_ flap: Flap, in sheet: Sheet, desk: EngineDesk) async {
+        await rest(flap, in: sheet, desk: desk, wake: true)
+    }
+
+    private func rest(_ flap: Flap, in sheet: Sheet, desk: EngineDesk, wake: Bool) async {
+        guard let engine = desk.engine, !busy.contains(sheet.id) else { return }
+        busy.insert(sheet.id)
+        defer { busy.remove(sheet.id) }
+        let press = Press(engine: engine)
+        do {
+            if wake { try await press.wake(flaps: [flap.id], sheetID: sheet.id) }
+            else { try await press.sleep(flaps: [flap.id], sheetID: sheet.id) }
+        } catch {
+            failure = Failure(title: wake ? "Réveil impossible" : "Mise en veille impossible", message: error.localizedDescription)
+        }
+        await desk.refreshContainers()
+    }
+
     /// Enregistre les secrets saisis dans le Keychain puis relance le démarrage demandé.
     func provide(_ values: [String: String], for request: SecretRequest, table: FoldingTable, desk: EngineDesk) async {
         do {

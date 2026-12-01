@@ -34,6 +34,8 @@ final class EngineDesk {
     private(set) var busy: Set<String> = []
     /// Mémoire de la VM Origami (nil avec un autre moteur, ou si le relevé est trop ancien).
     private(set) var memory: WorkshopMemory?
+    /// Coût de chaque branche en marche (`~/.origami/run/branches.json`, publié par le moteur).
+    private(set) var ledger: FlapLedger?
     var failure: Failure?
 
     var selectedContainerID: String? {
@@ -97,16 +99,26 @@ final class EngineDesk {
         return false
     }
 
-    /// Branches d'une feuille dont des conteneurs tournent, d'après les étiquettes posées par la presse.
+    /// Branches d'une feuille dont des conteneurs tournent ou sont gelés (endormies), d'après les
+    /// étiquettes posées par la presse. Une branche endormie reste en marche : la presse la dégèle.
     func runningFlaps(sheet: UUID) -> Set<UUID> {
         var flaps = Set<UUID>()
-        for container in containers where container.labels["dev.origami.sheet"] == sheet.uuidString && container.isRunning {
+        for container in containers where container.labels["dev.origami.sheet"] == sheet.uuidString
+            && (container.isRunning || container.state == .paused) {
             for id in (container.labels["dev.origami.flaps"] ?? "").split(separator: ",") {
                 if let uuid = UUID(uuidString: String(id)) { flaps.insert(uuid) }
             }
         }
         return flaps
     }
+
+    /// Branches endormies d'une feuille (pliage profond) : conteneurs propres gelés.
+    func asleepFlaps(sheet: UUID) -> Set<UUID> {
+        Flattener.asleep(containers.compactMap(PlyInstance.init).filter { $0.sheet == sheet })
+    }
+
+    /// Coût d'une branche publié par le moteur (absent si le relevé est trop ancien).
+    func cost(of flap: UUID) -> FlapCost? { ledger?.cost(of: flap) }
 
     func refreshAll() async {
         await refreshContainers()
@@ -118,6 +130,7 @@ final class EngineDesk {
     func refreshContainers() async {
         guard let engine else { return }
         memory = WorkshopMemory.current()
+        ledger = FlapLedger.current()
         do {
             containers = try await engine.containers()
         } catch {

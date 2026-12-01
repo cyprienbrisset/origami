@@ -89,6 +89,19 @@ private func instance(_ seed: Character, _ flaps: [UUID], paused: Bool = false, 
     #expect(Flattener.flatten(flaps: [feature], mainAsleep) == [hex("b"), hex("c")])
 }
 
+@Test func branchIsAsleepWhenItsOwnContainersAreFrozen() {
+    // feature : conteneur propre gelé, pli commun éveillé (main en a besoin) → endormie.
+    // other : seulement un pli commun, gelé → endormie. main : éveillée.
+    let instances = [
+        instance("a", [main]),
+        instance("b", [feature], paused: true),
+        instance("c", [main, feature]),
+        instance("d", [other, feature], paused: true),
+    ]
+    #expect(Flattener.asleep(instances) == [feature, other])
+    #expect(Flattener.asleep([instance("e", [main], paused: true), instance("f", [main])]).isEmpty)
+}
+
 @Test func instancesAreReadFromLabels() {
     let container = Container(id: hex("a"), name: "origami-shop-main-api", image: "api", state: .paused, status: "Up (Paused)",
                               ports: [PublishedPort(privatePort: 80, publicPort: 8080, proto: "tcp", hostIP: "0.0.0.0")],

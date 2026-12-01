@@ -15,19 +15,22 @@ struct PressStrip: View {
             let paper = table.paper(of: flap)
             let running = desk.runningFlaps(sheet: sheet.id)
             let isRunning = running.contains(flap.id)
+            let isAsleep = isRunning && desk.asleepFlaps(sheet: sheet.id).contains(flap.id)
             let plan = press.plies(for: sheet, running: running, table: table)
 
             VStack(alignment: .leading, spacing: 10) {
                 HStack(spacing: 10) {
-                    StateSquare(paper: paper, running: isRunning)
+                    StateSquare(paper: paper, running: isRunning, asleep: isAsleep)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(flap.name).font(Kami.font(14, .bold))
-                        Text(status(isRunning: isRunning, plan: plan, running: running))
+                        Text(isAsleep ? "Endormie — se réveille à la première connexion sur un de ses ports"
+                                      : status(isRunning: isRunning, plan: plan, running: running))
                             .font(Kami.font(11.5))
                             .foregroundStyle(Kami.inkSoft)
+                        if isRunning, let cost = desk.cost(of: flap.id) { CostLine(cost: cost) }
                     }
                     Spacer()
-                    action(sheet: sheet, flap: flap, paper: paper, isRunning: isRunning)
+                    action(sheet: sheet, flap: flap, paper: paper, isRunning: isRunning, isAsleep: isAsleep)
                 }
                 if isRunning, let plan {
                     PlyChips(plies: plan.plies(for: flap.id).filter { $0.kind == .container }, flap: flap, names: names(sheet))
@@ -44,14 +47,25 @@ struct PressStrip: View {
     }
 
     @ViewBuilder
-    private func action(sheet: Sheet, flap: Flap, paper: Kami.Paper, isRunning: Bool) -> some View {
+    private func action(sheet: Sheet, flap: Flap, paper: Kami.Paper, isRunning: Bool, isAsleep: Bool) -> some View {
         if case .connected = desk.connection {
             if press.isBusy(sheet) {
                 ProgressView().controlSize(.small)
             } else if isRunning {
-                Button("Arrêter la branche") { Task { await press.stop(flap, in: sheet, table: table, desk: desk) } }
-                    .buttonStyle(PaperButtonStyle())
-                    .fixedSize()
+                HStack(spacing: 8) {
+                    if isAsleep {
+                        Button("Réveiller") { Task { await press.wake(flap, in: sheet, desk: desk) } }
+                            .buttonStyle(PaperButtonStyle(prominence: .filled(paper)))
+                            .help("Dégèle les conteneurs de la branche.")
+                    } else {
+                        Button("Endormir") { Task { await press.sleep(flap, in: sheet, desk: desk) } }
+                            .buttonStyle(PaperButtonStyle())
+                            .help("Gèle les conteneurs propres de la branche et rend leur mémoire ; les services communs à une branche éveillée continuent. Une connexion sur un port publié la réveille.")
+                    }
+                    Button("Arrêter la branche") { Task { await press.stop(flap, in: sheet, table: table, desk: desk) } }
+                        .buttonStyle(PaperButtonStyle())
+                }
+                .fixedSize()
             } else {
                 Button("Démarrer la branche") { Task { await press.start(flap, in: sheet, table: table, desk: desk) } }
                     .buttonStyle(PaperButtonStyle(prominence: .filled(paper)))
@@ -85,20 +99,51 @@ struct PressStrip: View {
     }
 }
 
-/// Carré d'état : plié si la branche tourne, à plat sinon.
+/// Carré d'état : plié si la branche tourne (estompé si elle dort), à plat sinon.
 private struct StateSquare: View {
     let paper: Kami.Paper
     let running: Bool
+    var asleep = false
 
     var body: some View {
         Group {
             if running {
-                FoldedSquare(paper: paper, size: 16)
+                FoldedSquare(paper: paper, size: 16).opacity(asleep ? 0.4 : 1)
             } else {
                 Rectangle().strokeBorder(paper.face, lineWidth: 1.5).frame(width: 16, height: 16)
             }
         }
-        .accessibilityLabel(running ? "En marche" : "Arrêtée")
+        .accessibilityLabel(asleep ? "Endormie" : running ? "En marche" : "Arrêtée")
+    }
+}
+
+/// Coût d'une branche (pliage profond) : mémoire propre, part des services communs, zram, CPU.
+struct CostLine: View {
+    let cost: FlapCost
+
+    var body: some View {
+        HStack(spacing: 10) {
+            item("propre", cost.ownBytes.byteSize, help: "Mémoire rendue si la branche s'arrête (coût marginal).")
+            if cost.sharedBytes > 0 {
+                item("commun", cost.sharedBytes.byteSize, help: "Part des services communs avec d'autres branches.")
+            }
+            if cost.swappedBytes > 0 {
+                item("compressé", cost.swappedBytes.byteSize, help: "Mémoire confiée à zram, compressée en RAM.")
+            }
+            if cost.ksmMergedBytes > 0 {
+                item("fusionné", cost.ksmMergedBytes.byteSize, help: "Pages identiques fusionnées entre conteneurs (KSM).")
+            }
+            item("CPU", "\(Int(cost.cpuPercent.rounded())) %", help: "En pourcentage d'un cœur.")
+        }
+        .font(Kami.font(11))
+    }
+
+    private func item(_ label: String, _ value: String, help: String) -> some View {
+        HStack(spacing: 4) {
+            Text(label).foregroundStyle(Kami.inkFaint)
+            Text(verbatim: value).foregroundStyle(Kami.inkSoft).monospacedDigit()
+        }
+        .help(help)
     }
 }
 
