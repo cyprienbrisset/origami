@@ -274,47 +274,78 @@ struct TearsView: View {
     @Binding var choices: [String: MendChoice]
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            HStack(spacing: 8) {
-                TearMark()
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(spacing: 10) {
+                Hanko(glyph: "裂", size: 26, tilt: -7)
                 Text(tears.count == 1 ? "1 conflit à résoudre" : "\(tears.count) conflits à résoudre")
-                    .font(Kami.font(13, .bold))
+                    .font(Kami.mincho(15, bold: true))
             }
             ForEach(tears) { tear in
-                VStack(alignment: .leading, spacing: 8) {
-                    Text(title(tear)).font(Kami.font(13, .semibold))
-                    if tear.kind == .valueConflict {
-                        Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 12, verticalSpacing: 4) {
-                            GridRow { Text("Avant").foregroundStyle(Kami.inkSoft); ValueText(value: tear.base) }
-                            GridRow { Text("Source").foregroundStyle(Kami.inkSoft); ValueText(value: tear.source) }
-                            GridRow { Text("Cible").foregroundStyle(Kami.inkSoft); ValueText(value: tear.target) }
-                        }
-                        .font(Kami.font(12))
+                VStack(alignment: .leading, spacing: 12) {
+                    HStack(alignment: .firstTextBaseline, spacing: 10) {
+                        Text(tear.facetName).font(.system(size: 14, weight: .bold))
+                        if let path = tear.path { Text(path.displayName).font(Kami.mono(11.5)).foregroundStyle(Kami.inkFaint) }
+                        Spacer()
+                        Text(summary(tear)).font(.system(size: 11.5)).foregroundStyle(Kami.removed)
                     }
-                    HStack(spacing: 6) {
-                        ChoiceButton(title: "Garder la source", isOn: choices[tear.id]?.side == .source) {
-                            choices[tear.id] = MendChoice(side: .source)
-                        }
-                        ChoiceButton(title: "Garder la cible", isOn: choices[tear.id]?.side == .target) {
-                            choices[tear.id] = MendChoice(side: .target)
-                        }
+                    // Les trois versions côte à côte : on choisit en cliquant sur celle à garder.
+                    HStack(alignment: .top, spacing: 10) {
                         if tear.kind == .valueConflict {
+                            side("Ancêtre commun", value: tear.base, accent: Kami.inkFaint, chosen: false, action: nil)
+                        }
+                        side("Garder la source", value: tear.kind == .valueConflict ? tear.source : nil, accent: Kami.paper(3).face,
+                             chosen: choices[tear.id]?.side == .source) { choices[tear.id] = MendChoice(side: .source) }
+                        side("Garder la cible", value: tear.kind == .valueConflict ? tear.target : nil, accent: Kami.kin,
+                             chosen: choices[tear.id]?.side == .target) { choices[tear.id] = MendChoice(side: .target) }
+                    }
+                    if tear.kind == .valueConflict {
+                        HStack(spacing: 8) {
                             ChoiceButton(title: "Autre valeur", isOn: choices[tear.id]?.side == .manual) {
                                 choices[tear.id] = MendChoice(side: .manual)
                             }
+                            if choices[tear.id]?.side == .manual {
+                                TextField("", text: Binding(
+                                    get: { choices[tear.id]?.manualText ?? "" },
+                                    set: { choices[tear.id]?.manualText = $0 }
+                                ), prompt: Text("valeur JSON, ex. \"api:1.5.1\""))
+                                .textFieldStyle(PaperFieldStyle())
+                                .frame(maxWidth: 320)
+                            }
                         }
                     }
-                    if choices[tear.id]?.side == .manual {
-                        TextField("", text: Binding(
-                            get: { choices[tear.id]?.manualText ?? "" },
-                            set: { choices[tear.id]?.manualText = $0 }
-                        ), prompt: Text("4Gi"))
-                        .textFieldStyle(PaperFieldStyle())
-                        .frame(maxWidth: 320)
-                    }
                 }
-                .padding(.leading, 22)
+                .padding(16)
+                .background(Kami.board, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
             }
+        }
+    }
+
+    /// Une version du champ en conflit ; cliquable quand on peut la garder.
+    @ViewBuilder
+    private func side(_ title: String, value: JSONValue?, accent: Color, chosen: Bool, action: (() -> Void)?) -> some View {
+        let content = VStack(alignment: .leading, spacing: 6) {
+            Text(chosen ? "\(title) ✓" : title).font(.system(size: 11.5, weight: chosen ? .bold : .regular)).foregroundStyle(accent)
+            if let value { ValueText(value: value) } else if action != nil { Text("garder ce côté").font(.system(size: 12)).foregroundStyle(Kami.inkSoft) }
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .topLeading)
+        .background(chosen ? accent.opacity(0.12) : Color.clear, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(chosen ? accent : (action == nil ? Kami.crease : accent.opacity(0.45)), lineWidth: chosen ? 1.5 : 1))
+        if let action {
+            Button(action: action) { content.contentShape(Rectangle()) }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(chosen ? .isSelected : [])
+        } else {
+            content
+        }
+    }
+
+    private func summary(_ tear: Tear) -> String {
+        switch tear.kind {
+        case .valueConflict: "modifiée des deux côtés"
+        case .deleteModify: "supprimée d'un côté, modifiée de l'autre"
+        case .duplicateName: "créée des deux côtés"
+        case .brokenDependency: "dépend d'une ressource supprimée"
         }
     }
 
@@ -328,28 +359,6 @@ struct TearsView: View {
     }
 }
 
-/// Marque de déchirure : un carré de papier fendu en deux.
-private struct TearMark: View {
-    var body: some View {
-        Canvas { context, size in
-            let w = size.width, h = size.height
-            let left = Path { path in
-                path.addLines([CGPoint(x: 0, y: 0), CGPoint(x: w * 0.55, y: 0), CGPoint(x: w * 0.4, y: h * 0.45),
-                               CGPoint(x: w * 0.55, y: h * 0.6), CGPoint(x: w * 0.42, y: h), CGPoint(x: 0, y: h)])
-                path.closeSubpath()
-            }
-            let right = Path { path in
-                path.addLines([CGPoint(x: w * 0.65, y: 0), CGPoint(x: w, y: 0), CGPoint(x: w, y: h),
-                               CGPoint(x: w * 0.52, y: h), CGPoint(x: w * 0.65, y: h * 0.6), CGPoint(x: w * 0.5, y: h * 0.45)])
-                path.closeSubpath()
-            }
-            context.fill(left, with: .color(Kami.modified))
-            context.fill(right, with: .color(Kami.paper(2).shade))
-        }
-        .frame(width: 14, height: 14)
-        .accessibilityHidden(true)
-    }
-}
 
 // MARK: - Contrôles
 

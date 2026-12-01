@@ -30,9 +30,12 @@ enum Presentation: Identifiable {
     case interlock(source: String?)
     case compare
     case newRequest(source: String?)
+    /// Import de dépôts GitHub (monorepo ou multi-dépôts).
+    case importRepositories
 
     var id: String {
         switch self {
+        case .importRepositories: "importRepositories"
         case .newProject: "newProject"
         case .newFlap(let from): "newFlap-\(from ?? "")"
         case .editor(let flap): "editor-\(flap.id)"

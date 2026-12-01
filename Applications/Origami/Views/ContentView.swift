@@ -112,6 +112,7 @@ struct ContentView: View {
                 case .interlock(let source): InterlockSheet(initialSource: source)
                 case .compare: CompareSheet()
                 case .newRequest(let source): NewRequestSheet(initialSource: source)
+                case .importRepositories: ImportSheet().environment(desk)
                 }
             }
             .environment(table)
@@ -353,15 +354,18 @@ private struct EnginePlace: View {
         case .connected:
             switch place {
             case .containers:
-                ContainersView()
-                    .frame(minWidth: 520, maxWidth: .infinity)
-                if let container = desk.selectedContainer {
-                    ContainerDetail(container: container)
-                        .id(container.id)
-                        .padding(.top, 16)
-                        .padding(.trailing, 18)
-                        .padding(.bottom, 18)
-                        .frame(minWidth: 360, idealWidth: 440, maxWidth: 520)
+                // Même règle que l'historique : pas de largeur minimale, le détail se rétrécit puis se masque.
+                GeometryReader { proxy in
+                    HStack(spacing: 0) {
+                        ContainersView()
+                            .frame(maxWidth: .infinity)
+                        if let container = desk.selectedContainer, proxy.size.width >= 680 {
+                            Divider()
+                            ContainerDetail(container: container)
+                                .id(container.id)
+                                .frame(width: min(440, max(300, proxy.size.width * 0.4)))
+                        }
+                    }
                 }
             case .images: ImagesView()
             case .volumes: VolumesView()

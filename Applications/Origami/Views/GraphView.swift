@@ -108,11 +108,48 @@ struct ConnectionMap {
 
     func node(_ id: String) -> Node? { nodes.first { $0.id == id } }
 
+    /// Ports joignables depuis le Mac. Seule une publication sur toutes les interfaces de la VM
+    /// (`8080:80`, `0.0.0.0:8080:80`, `[::]:8080:80`…) est relayée sur `localhost` ; une adresse
+    /// précise (`127.0.0.1:8080:80`) reste interne à la VM. En cas de doute, le port est montré :
+    /// mieux vaut signaler un port peut-être exposé que le cacher.
     static func publishedPorts(_ spec: [String: JSONValue]) -> [String] {
-        (spec["ports"]?.arrayValue ?? []).compactMap(\.stringValue).compactMap { port in
-            let parts = port.split(separator: ":")
-            return parts.count >= 2 ? String(parts[parts.count - 2]) : nil
+        (spec["ports"]?.arrayValue ?? []).compactMap { value -> String? in
+            let text = (value.stringValue ?? value.description).trimmingCharacters(in: .whitespaces)
+            let body = String(text.split(separator: "/", maxSplits: 1, omittingEmptySubsequences: false).first ?? "")
+            var address: String?
+            var rest = body
+            if body.hasPrefix("["), let close = body.firstIndex(of: "]") {
+                address = String(body[body.index(after: body.startIndex)..<close])
+                rest = String(body[body.index(after: close)...].drop { $0 == ":" })
+            }
+            let parts = rest.split(separator: ":", omittingEmptySubsequences: false).map(String.init)
+            if address == nil, parts.count >= 3 { address = parts[0] }
+            let numbers = address == nil ? parts : (parts.count >= 3 && body.first != "[" ? Array(parts.dropFirst()) : parts)
+            // Port de l'hôte : l'avant-dernier élément ; seul, le port du conteneur est publié sur un port libre.
+            let hostPort = numbers.count >= 2 ? numbers[numbers.count - 2] : "libre"
+            guard let address else { return hostPort.isEmpty ? "libre" : hostPort }
+            return isWildcard(address) || !isAddress(address) ? (hostPort.isEmpty ? "libre" : hostPort) : nil
         }
+    }
+
+    /// Adresse « toutes interfaces » : vide, `*`, ou adresse IPv4/IPv6 entièrement nulle (`::`, `::0`,
+    /// `0:0:0:0:0:0:0:0`, `::ffff:0.0.0.0`…).
+    static func isWildcard(_ address: String) -> Bool {
+        if address.isEmpty || address == "*" { return true }
+        var v4 = in_addr()
+        if inet_pton(AF_INET, address, &v4) == 1 { return v4.s_addr == 0 }
+        var v6 = in6_addr()
+        if inet_pton(AF_INET6, address, &v6) == 1 {
+            let bytes = withUnsafeBytes(of: v6) { Array($0) }
+            return bytes.allSatisfy { $0 == 0 } || (bytes[0..<10].allSatisfy { $0 == 0 } && bytes[10] == 0xFF && bytes[11] == 0xFF && bytes[12...].allSatisfy { $0 == 0 })
+        }
+        return false
+    }
+
+    /// L'élément est-il une adresse IP lisible ? Sinon (syntaxe inconnue), on ne cache pas le port.
+    static func isAddress(_ text: String) -> Bool {
+        var v4 = in_addr(), v6 = in6_addr()
+        return inet_pton(AF_INET, text, &v4) == 1 || inet_pton(AF_INET6, text, &v6) == 1
     }
 
     /// Hôtes cités dans une valeur : `scheme://[user[:pass]@]hôte[:port]` ou `hôte:port`.

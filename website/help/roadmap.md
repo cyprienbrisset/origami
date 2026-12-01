@@ -16,7 +16,7 @@ Origami est en **alpha**. Cette page distingue ce qui fonctionne aujourd'hui de 
 | Logique GitHub | Demandes de fusion avec vérifications, essai d'exécution, commentaires sur une ressource, approbations et changements demandés |
 | Lien Git | `origami.json` versionné avec le code, `git status`, `pull`, `write`, `sync`, hooks |
 | Accès IA | Serveur MCP à 22 outils, bacs à sable e2e avec URL, garde-fous, actions signées `agent:<nom>`, `llms.txt` |
-| Interface | App SwiftUI, onboarding, conteneurs, images, volumes, réseaux, historique, demandes de fusion |
+| Interface | App SwiftUI (direction Sumi-e), onboarding, historique, schéma de connexion des services, demandes de fusion, conteneurs, images, volumes, réseaux, barre des menus (moteur, mémoire, branches en marche) |
 | Secrets | Trousseau macOS, références `secret:<nom>` dans la configuration |
 
 ## Prévu
@@ -28,7 +28,7 @@ Origami est en **alpha**. Cette page distingue ce qui fonctionne aujourd'hui de 
 - **Lecture de `compose.yaml`** comme source de configuration versionnée.
 - **Machines Linux** complètes (Ubuntu, Debian…) avec shell et dossier personnel partagé.
 - **Domaines locaux** `<conteneur>.origami.internal`.
-- **Barre des menus** et arrêt automatique de la VM au repos.
+- **Arrêt automatique de la VM au repos**.
 - **Mémoire dense pour d'autres runtimes** : archives CDS pour la JVM, Ruby, et une option explicite par service pour les réglages à effet de bord (comme `--random-seed` de Node.js).
 
 ## Assistance Apple Intelligence (envisagée)

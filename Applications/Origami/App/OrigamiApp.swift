@@ -111,6 +111,21 @@ struct OrigamiApp: App {
         .windowToolbarStyle(.unified)
         .defaultSize(width: 1280, height: 780)
         .commands { OrigamiCommands(table: table) }
+
+        // Barre des menus : moteur, mémoire et branches en marche, à portée de clic.
+        MenuBarExtra {
+            MenuBarPanel()
+                .environment(table)
+                .environment(desk)
+                .environment(press)
+                .environment(controller)
+                .foregroundStyle(Kami.ink)
+                .tint(Kami.kin)
+        } label: {
+            Image(nsImage: MenuBarIcon.image)
+                .accessibilityLabel("Origami")
+        }
+        .menuBarExtraStyle(.window)
     }
 }
 
@@ -121,6 +136,8 @@ struct OrigamiCommands: Commands {
         CommandGroup(replacing: .newItem) {
             Button("Nouveau projet…") { table.presentation = .newProject }
                 .keyboardShortcut("n")
+            Button("Importer depuis GitHub…") { table.presentation = .importRepositories }
+                .keyboardShortcut("i", modifiers: [.command, .shift])
             Button("Nouvelle branche…") { table.presentation = .newFlap(from: nil) }
                 .keyboardShortcut("b", modifiers: [.command, .shift])
                 .disabled(table.selectedSheet == nil)
