@@ -32,6 +32,8 @@ public struct WorkshopConfiguration: Sendable, Codable, Equatable {
 
     /// Port vsock sur lequel l'invité expose l'API Docker.
     public static let dockerPort: UInt32 = 2375
+    /// Port vsock de contrôle : une connexion demande l'arrêt propre de l'invité.
+    public static let controlPort: UInt32 = 2377
 
     public init(
         cpus: Int,

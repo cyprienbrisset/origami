@@ -87,6 +87,11 @@ public enum PatternTracer {
             if argument.contains(where: \.isWhitespace) {
                 // Script (`sh -c "…"`) : on masque à l'intérieur de la chaîne.
                 result.append(redactInline(argument, secret: { secret("\($0)-\(index)") }))
+            } else if dashes == 0, let equals = argument.firstIndex(of: "="),
+                      isSensitive(String(argument[..<equals]), value: String(argument[argument.index(after: equals)...])) {
+                // PGPASSWORD=valeur (affectation d'environnement dans une commande)
+                let name = String(argument[..<equals])
+                result.append("\(name)=\(secret(name))")
             } else if dashes > 0, let equals = flag.firstIndex(of: "=") {
                 // --password=valeur
                 let name = String(flag[..<equals])
@@ -101,8 +106,8 @@ public enum PatternTracer {
                 let attached = String(flag.dropFirst())
                 if !attached.isEmpty {
                     // -pSECRET
-                    result.append(attached.allSatisfy(\.isNumber) ? argument : "-\(letter)\(secret("\(letter)-\(index)"))")
-                } else if index + 1 < arguments.count, !arguments[index + 1].allSatisfy(\.isNumber) {
+                    result.append(isPortNumber(attached) ? argument : "-\(letter)\(secret("\(letter)-\(index)"))")
+                } else if index + 1 < arguments.count, !isPortNumber(arguments[index + 1]) {
                     // -a valeur
                     result.append(argument)
                     result.append(secret("\(letter)-\(index)"))
@@ -120,30 +125,16 @@ public enum PatternTracer {
         return result
     }
 
-    /// Masque les secrets à l'intérieur d'une chaîne de script : `--password=x`, `--token x`,
-    /// `PASSWORD=x`, URL avec mot de passe, jeton long.
+    /// Masque les secrets à l'intérieur d'une chaîne de script (`sh -c "…"`) : découpe sur tout
+    /// blanc puis applique exactement les règles de `redactArguments`.
     static func redactInline(_ text: String, secret: (String) -> String) -> String {
-        var tokens = text.split(separator: " ", omittingEmptySubsequences: false).map(String.init)
-        var index = 0
-        while index < tokens.count {
-            let token = tokens[index]
-            let dashes = token.prefix { $0 == "-" }.count
-            let body = token.dropFirst(dashes)
-            if let equals = body.firstIndex(of: "=") {
-                let name = String(body[..<equals])
-                let value = String(body[body.index(after: equals)...])
-                if isSensitive(name, value: value) {
-                    tokens[index] = "\(token.prefix(dashes))\(name)=\(secret(name))"
-                }
-            } else if dashes > 0, isSensitive(String(body)), index + 1 < tokens.count {
-                tokens[index + 1] = secret(String(body))
-                index += 1
-            } else if looksSecret(token.trimmingCharacters(in: CharacterSet(charactersIn: "\"'"))) {
-                tokens[index] = secret("arg")
-            }
-            index += 1
-        }
-        return tokens.joined(separator: " ")
+        let tokens = text.split(whereSeparator: \.isWhitespace).map { $0.trimmingCharacters(in: CharacterSet(charactersIn: "\"'")) }
+        return redactArguments(tokens, secret: secret).joined(separator: " ")
+    }
+
+    /// Valeur qui ne peut être qu'un numéro de port (1 à 65535).
+    static func isPortNumber(_ value: String) -> Bool {
+        value.count <= 5 && value.allSatisfy(\.isNumber) && (Int(value).map { (1...65535).contains($0) } ?? false)
     }
 
     public static func trace(project: String, specimens: [Specimen]) -> Tracing {

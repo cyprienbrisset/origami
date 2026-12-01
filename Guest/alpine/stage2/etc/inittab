@@ -2,5 +2,6 @@
 ::sysinit:/etc/origami/boot.sh
 ::respawn:/etc/origami/dockerd.sh
 ::respawn:/etc/origami/relay.sh
+::respawn:/etc/origami/control.sh
 ::ctrlaltdel:/sbin/poweroff
 ::shutdown:/etc/origami/shutdown.sh

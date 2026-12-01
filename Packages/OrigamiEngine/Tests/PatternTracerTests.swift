@@ -109,9 +109,14 @@ private func specimens() throws -> [PatternTracer.Specimen] {
     #expect(redact(["mysql", "-pS3cret", "-h", "db"]) == ["mysql", "-psecret:p-1", "-h", "db"])
     #expect(redact(["redis-cli", "-a", "hunter2"]) == ["redis-cli", "-a", "secret:a-1"])
     #expect(redact(["psql", "-p", "5432"]) == ["psql", "-p", "5432"])
-    // Script sh -c.
-    let script = redact(["sh", "-c", "app --password=hunter2 --token abc && PGPASSWORD=pw psql"])
-    #expect(!script[2].contains("hunter2") && !script[2].contains("abc") && !script[2].contains("=pw "))
+    // Script sh -c, avec tabulations et options courtes.
+    let script = redact(["sh", "-c", "app --password=hunter2 --token\tabc && PGPASSWORD=pw psql && mysql -pS3cret && redis-cli -a x9"])
+    for leaked in ["hunter2", "abc", "=pw", "S3cret", " x9"] {
+        #expect(!script[2].contains(leaked), "fuite : \(leaked)")
+    }
+    // Un long mot de passe numérique n'est pas un port.
+    #expect(redact(["mysql", "-p", "123456789"]) == ["mysql", "-p", "secret:p-1"])
+    #expect(redact(["env", "PGPASSWORD=pw", "psql"]) == ["env", "PGPASSWORD=secret:PGPASSWORD", "psql"])
 }
 
 @Test func secretNamesNeverCollide() throws {

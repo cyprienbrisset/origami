@@ -129,11 +129,17 @@ public enum PlyPlanner {
         return Digest.sha256("\(facet.kind.rawValue)/\(facet.name)/\(spec)")
     }
 
-    /// Une face a un état si elle monte un volume, ou si c'est elle-même un volume.
+    /// Une face a un état si c'est un volume, ou si elle monte un volume ou un dossier de l'hôte
+    /// en écriture (`bind:` sans `:ro`).
     static func isStateful(_ facet: Facet) -> Bool {
         if facet.kind == .volume || facet.kind == .persistentVolumeClaim || facet.kind == .statefulSet { return true }
         let mounts = facet.spec.objectValue?["mounts"]?.objectValue ?? [:]
-        return mounts.values.contains { $0.stringValue?.hasPrefix("volume:") == true }
+        return mounts.values.contains { value in
+            guard let mount = value.stringValue else { return true }
+            if mount.hasPrefix("volume:") { return true }
+            if mount.hasPrefix("bind:") { return !mount.hasSuffix(":ro") }
+            return true
+        }
     }
 
     /// `spec.sharing` : `shared` (données communes assumées), `isolated` (jamais partagée) ou absent.
@@ -141,14 +147,28 @@ public enum PlyPlanner {
         facet.spec.objectValue?["sharing"]?.stringValue
     }
 
-    /// Pour chaque branche : face → faces qui en dépendent (directement).
+    /// Pour chaque branche : face → toutes les faces qui en dépendent, directement ou non.
+    /// Un service avec état doit tenir compte de tous ses consommateurs, même indirects.
+    /// Une face déclarée `sharing: shared` fait frontière : elle accepte le partage pour ses
+    /// propres consommateurs, on ne remonte pas au-delà.
     private static func reverseDependencies(_ patterns: [UUID: CreasePattern]) -> [UUID: [UUID: Set<UUID>]] {
         var result: [UUID: [UUID: Set<UUID>]] = [:]
         for (flap, pattern) in patterns {
+            var direct: [UUID: Set<UUID>] = [:]
             for facet in pattern.facets {
-                for dependency in facet.dependencies {
-                    result[flap, default: [:]][dependency, default: []].insert(facet.id)
+                for dependency in facet.dependencies { direct[dependency, default: []].insert(facet.id) }
+            }
+            let byID = pattern.facetsByID
+            for facet in pattern.facets {
+                var seen = Set<UUID>()
+                var queue = Array(direct[facet.id] ?? [])
+                while let next = queue.popLast() {
+                    guard seen.insert(next).inserted else { continue }
+                    if let consumer = byID[next], sharingPolicy(consumer) == "shared" { continue }
+                    queue += direct[next] ?? []
                 }
+                seen.remove(facet.id)
+                result[flap, default: [:]][facet.id] = seen
             }
         }
         return result

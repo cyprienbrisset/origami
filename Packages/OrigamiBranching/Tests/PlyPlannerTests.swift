@@ -96,9 +96,34 @@ private func instances(_ plan: PlyPlan, _ facet: UUID) -> Int {
     ])
     let workers = plan.plies.filter { $0.facetID == stack.worker }.map(\.flaps.count).sorted()
     #expect(workers == [1, 2])
-    // L'API ne change pas, mais elle a un consommateur différent : sans état, elle reste commune.
-    #expect(shared(plan, stack.api))
+    // Le worker de feature écrit dans Postgres à travers l'API : la base est dupliquée pour feature,
+    // donc l'API qui lui parle aussi. main et qa restent communs.
+    #expect(plan.plies.filter { $0.facetID == stack.postgres }.map(\.flaps.count).sorted() == [1, 2])
+    #expect(plan.plies.filter { $0.facetID == stack.api }.map(\.flaps.count).sorted() == [1, 2])
+    #expect(shared(plan, stack.redis))
     #expect(plan.plies(for: feature).count == 6)
+}
+
+@Test func indirectConsumersPreventSharingData() {
+    // db ← api (identique) ← worker (différent) : la base ne doit pas être partagée,
+    // sinon le worker de la branche de travail écrirait dans les données de main via l'API.
+    let db = UUID(), api = UUID(), worker = UUID()
+    func pattern(_ image: String) -> CreasePattern {
+        CreasePattern(kind: .full, facets: [
+            Facet(id: db, kind: .container, name: "db", spec: .object(["mounts": .object(["/data": .string("volume:x")])])),
+            Facet(id: api, kind: .container, name: "api", spec: .object(["image": .string("api")]), dependencies: [db]),
+            Facet(id: worker, kind: .container, name: "worker", spec: .object(["image": .string(image)]), dependencies: [api]),
+        ])
+    }
+    let plan = PlyPlanner.plan([main: pattern("w1"), feature: pattern("w2")])
+    #expect(instances(plan, db) == 2)
+}
+
+@Test func writableHostMountsAreStateful() {
+    let site = Facet(kind: .container, name: "web", spec: .object(["mounts": .object(["/srv": .string("bind:/Users/dev/site")])]))
+    let readOnly = Facet(kind: .container, name: "web", spec: .object(["mounts": .object(["/srv": .string("bind:/Users/dev/site:ro")])]))
+    #expect(PlyPlanner.isStateful(site))
+    #expect(!PlyPlanner.isStateful(readOnly))
 }
 
 @Test func plannerTerminatesWithStatefulCycles() {

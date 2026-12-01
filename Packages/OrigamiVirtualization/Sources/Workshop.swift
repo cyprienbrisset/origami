@@ -70,13 +70,18 @@ public final class Workshop: NSObject, @unchecked Sendable, VZVirtualMachineDele
         }
     }
 
-    /// Demande un arrêt propre à l'invité, puis force l'arrêt après `timeout` secondes.
-    public func stop(timeout: TimeInterval = 15) async {
+    /// Demande un arrêt propre à l'invité (Docker arrête les conteneurs, le disque est démonté),
+    /// puis force l'arrêt après `timeout` secondes.
+    public func stop(timeout: TimeInterval = 30) async {
         guard state == .running || state == .starting else { return }
         set(.stopping)
-        queue.async {
-            guard let machine = self.machine else { return }
-            if machine.canRequestStop { try? machine.requestStop() }
+        if let control = try? await connect(toGuestPort: WorkshopConfiguration.controlPort) {
+            control.close()
+        } else {
+            queue.async {
+                guard let machine = self.machine else { return }
+                if machine.canRequestStop { try? machine.requestStop() }
+            }
         }
         let deadline = Date().addingTimeInterval(timeout)
         while state == .stopping, Date() < deadline {
