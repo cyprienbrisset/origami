@@ -104,7 +104,7 @@ Origami fait en sorte qu'une branche de plus ne coûte presque rien (page dédi�
 | Poids CPU | la branche active passe devant les branches de fond |
 | Mémoire juste suffisante | le plafond `memory.high` des branches de fond descend tant que la pression mémoire reste nulle : leurs pages froides partent dans zram |
 | KSM guidé | balayage rapide juste après le démarrage d'une branche, ralenti quand il ne fusionne plus rien |
-| Ballon mémoire | (optionnel, `memoryBalloon`) la mémoire libre de la VM au-delà d'une réserve est rendue à macOS |
+| Ballon mémoire | (optionnel, `memoryBalloon`) la mémoire libre de la VM au-delà d'une réserve est cédée par l'invité ; sur Mac Intel, l'empreinte macOS de la VM ne baisse pas pour autant (voir [Pliage profond](/concepts/deep-folding#ballon-memoire)) |
 
 Le coût de chaque branche est publié dans `~/.origami/run/branches.json` (droits 600) :
 

@@ -111,7 +111,7 @@ struct SettingsView: View {
                    in: 1...Double(EngineSettings.hostCores), step: 1)
         }
         Setting("Mémoire de la VM", value: gib(settings.memoryMiB),
-                help: "Plafond : le moteur rend à macOS la mémoire inutilisée si le ballon est activé (Pliage profond).") {
+                help: "Plafond de la mémoire que la VM peut prendre au Mac : elle la garde une fois touchée.") {
             Slider(value: Binding(get: { Double(settings.memoryMiB) }, set: { settings.memoryMiB = UInt64($0) / 512 * 512 }),
                    in: 2048...Double(max(2048, EngineSettings.hostMemoryMiB * 3 / 4)), step: 512)
         }
@@ -150,7 +150,7 @@ struct SettingsView: View {
             .frame(width: 140)
         }
         Check("Ballon mémoire", isOn: $settings.deepFolding.memoryBalloon,
-              help: "Rend à macOS la mémoire libre de la VM au-delà d'une réserve. Sans lui, la mémoire touchée une fois par la VM reste prise côté Mac.")
+              help: "L'invité cède sa mémoire libre au-delà d'une réserve. Mesuré sur Mac Intel : l'empreinte macOS de la VM ne baisse pas pour autant ; pour borner la mémoire prise au Mac, réglez plutôt la mémoire de la VM.")
         if settings.deepFolding.memoryBalloon {
             Setting("Réserve gardée dans la VM", value: "\(settings.deepFolding.balloonReserveMiB) Mio") {
                 Slider(value: Binding(get: { Double(settings.deepFolding.balloonReserveMiB) },

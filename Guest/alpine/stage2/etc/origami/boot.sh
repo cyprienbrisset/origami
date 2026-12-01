@@ -75,7 +75,14 @@ PACKAGES="docker socat e2fsprogs btrfs-progs iptables ip6tables ca-certificates"
 # Une autre liste de paquets ou une autre version d'Alpine invalide l'archive.
 STAMP=$(echo "$PACKAGES $(cat /etc/alpine-release 2>/dev/null)" | md5sum | cut -c1-12)
 CACHE=/var/lib/origami/packages-$STAMP.tar
-if [ -f "$CACHE" ] && tar -xf "$CACHE" -C / 2>/dev/null; then
+# Seul root (dans la VM) peut écrire sur ce disque : qui le peut a déjà d'autres moyens de persister
+# (conteneurs redémarrés, images). Garde-fous peu coûteux quand même : archive en 0600, aucune
+# entrée absolue ni remontante (..), sinon elle est refaite.
+safe_cache() {
+    [ -f "$CACHE" ] && [ "$(stat -c %a "$CACHE")" = 600 ] && [ "$(stat -c %u "$CACHE")" = 0 ] \
+        && ! tar -tf "$CACHE" 2>/dev/null | grep -qE '^/|(^|/)\.\.(/|$)'
+}
+if safe_cache && tar -xf "$CACHE" -C / 2>/dev/null; then
     log "paquets restaurés depuis le cache"
 else
     rm -f /var/lib/origami/packages-*.tar /var/lib/origami/packages-*.tmp
@@ -88,7 +95,7 @@ else
         # shellcheck disable=SC2086
         apk info -L $ADDED 2>/dev/null | grep -v ' contains:$' | grep -v '^$' > /tmp/apk-files
         echo lib/apk/db/installed >> /tmp/apk-files
-        (cd / && tar -cf "$CACHE.tmp" -T /tmp/apk-files 2>/dev/null) && mv "$CACHE.tmp" "$CACHE" \
+        (umask 077 && cd / && tar -cf "$CACHE.tmp" -T /tmp/apk-files 2>/dev/null) && chmod 600 "$CACHE.tmp" && mv "$CACHE.tmp" "$CACHE" \
             || { rm -f "$CACHE.tmp"; log "cache des paquets impossible"; }
     fi
 fi
