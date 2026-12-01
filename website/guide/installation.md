@@ -50,11 +50,11 @@ open build/Origami.app         # l'onboarding démarre le moteur
 | `swift build` | `.build/debug/origami`, `.build/debug/origami-engine`, `.build/debug/OrigamiApp` | Les neuf modules Swift et leurs exécutables. |
 | `scripts/build-guest.sh` | `~/.origami/guest/vmlinuz` et `~/.origami/guest/initramfs` | Télécharge le noyau `virt` et le mini rootfs d'Alpine 3.22.8 (mis en cache dans `.vm/cache`, empreintes vérifiées), compile `origami-ksm-exec` et `origami-runc` en Go pour l'architecture de l'invité, puis ajoute le tout à l'image de démarrage. La variable `ORIGAMI_GUEST_DIR` change le dossier de sortie. |
 | `scripts/build-engine.sh [debug\|release]` | `.build/debug/origami-engine` signé | Signature ad hoc avec l'entitlement `com.apple.security.virtualization`, sans lequel macOS refuse de créer la VM. |
-| `scripts/bundle-app.sh [debug\|release]` | `build/Origami.app` | Assemble l'app, y embarque `origami-engine` signé et la CLI `origami` dans `Contents/MacOS`, le système invité de `~/.origami/guest` dans `Contents/Resources/guest`, puis signe l'ensemble. |
+| `scripts/bundle-app.sh [debug\|release]` | `build/Origami.app` | Assemble l'app, y embarque `origami-engine` signé dans `Contents/MacOS`, la CLI `origami` dans `Contents/Helpers`, le système invité de `~/.origami/guest` dans `Contents/Resources/guest`, puis signe l'ensemble. |
 | `scripts/release.sh [version]` | `build/release/Origami-<version>.dmg`, `.zip`, `SHA256SUMS` | Construit l'app, y inscrit la version, vérifie signature, entitlement, CLI et invité, puis crée le DMG (avec le raccourci Applications) et le zip. `SIGN_IDENTITY=…` signe avec un certificat Developer ID (runtime renforcé). |
 
-::: info Mode debug
-Tout se compile en `debug`. Le mode `release` bloque actuellement le compilateur Swift sur Intel ; les scripts acceptent `release` en argument pour le jour où ce sera corrigé.
+::: info Debug ou release
+Les scripts de développement compilent en `debug` (plus rapide). `scripts/release.sh` compile en `release` (optimisé, environ 4 minutes sur un Mac Intel) ; `bundle-app.sh release` et `build-engine.sh release` aussi.
 :::
 
 Au premier démarrage, le moteur crée `~/.origami/engine.json`, un disque de données creux de 64 Gio et installe Docker dans la VM : comptez une à deux minutes. Les démarrages suivants prennent quelques secondes.

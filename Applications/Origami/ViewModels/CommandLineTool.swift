@@ -1,11 +1,11 @@
 import Foundation
 
-/// La CLI `origami` embarquée dans l'application (`Contents/MacOS/origami`), mise à disposition du
+/// La CLI `origami` embarquée dans l'application (`Contents/Helpers/origami`), mise à disposition du
 /// terminal par un lien symbolique : `/usr/local/bin` s'il est inscriptible, sinon `~/.local/bin`.
 enum CommandLineTool {
     static var bundled: URL? {
         guard let executable = Bundle.main.executableURL else { return nil }
-        let tool = executable.deletingLastPathComponent().appendingPathComponent("origami")
+        let tool = executable.deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("Helpers/origami")
         return FileManager.default.isExecutableFile(atPath: tool.path) ? tool : nil
     }
 

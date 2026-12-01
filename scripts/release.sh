@@ -1,13 +1,13 @@
 #!/bin/sh
 # Construit une version distribuable d'Origami : build/release/Origami-<version>.dmg et .zip.
 #
-#   ./scripts/release.sh [version]          version par défaut : git describe (ou 0.1.0-dev)
-#   CONFIG=release ./scripts/release.sh     mode optimisé (bloque encore le compilateur avec les CLT)
+#   ./scripts/release.sh [version]          version par défaut : OrigamiVersion.current
+#   CONFIG=debug ./scripts/release.sh       sans optimisation (plus rapide à construire)
 #
 # L'application embarque :
 #   - Contents/MacOS/Origami         l'app ;
 #   - Contents/MacOS/origami-engine  le moteur (entitlement de virtualisation) ;
-#   - Contents/MacOS/origami         la CLI (menu Origami › Installer la commande origami…) ;
+#   - Contents/Helpers/origami       la CLI (menu Origami › Installer la commande origami…) ;
 #   - Contents/Resources/guest       le système invité (noyau + image de démarrage), installé par le
 #                                    moteur dans ~/.origami/guest au premier démarrage.
 # Signature ad hoc : sur un autre Mac, ouvrir l'app par clic droit › Ouvrir la première fois (ou
@@ -16,8 +16,8 @@
 set -eu
 cd "$(dirname "$0")/.."
 
-VERSION=${1:-$(git describe --tags --always 2>/dev/null || echo 0.1.0-dev)}
-CONFIG=${CONFIG:-debug}
+VERSION=${1:-$(sed -n 's/.*current = "\(.*\)"/\1/p' Packages/OrigamiCore/Sources/OrigamiVersion.swift)}
+CONFIG=${CONFIG:-release}
 OUT=build/release
 GUEST=${ORIGAMI_GUEST_DIR:-$HOME/.origami/guest}
 
@@ -35,7 +35,7 @@ plutil -replace CFBundleVersion -string "$(git rev-list --count HEAD 2>/dev/null
 if [ -n "${SIGN_IDENTITY:-}" ]; then
     codesign --force --options runtime --sign "$SIGN_IDENTITY" --entitlements scripts/origami-engine.entitlements \
         "$APP/Contents/MacOS/origami-engine"
-    codesign --force --options runtime --sign "$SIGN_IDENTITY" "$APP/Contents/MacOS/origami"
+    codesign --force --options runtime --sign "$SIGN_IDENTITY" "$APP/Contents/Helpers/origami"
     codesign --force --options runtime --sign "$SIGN_IDENTITY" "$APP"
 else
     codesign --force --sign - "$APP"
@@ -44,7 +44,10 @@ fi
 # Contrôles : signature valide, moteur avec l'entitlement de virtualisation, invité et CLI présents.
 codesign --verify --deep --strict "$APP"
 codesign -d --entitlements - "$APP/Contents/MacOS/origami-engine" 2>&1 | grep -q com.apple.security.virtualization
-[ -x "$APP/Contents/MacOS/origami" ] && [ -f "$APP/Contents/Resources/guest/initramfs" ]
+[ -x "$APP/Contents/Helpers/origami" ] && [ -f "$APP/Contents/Resources/guest/initramfs" ]
+# L'exécutable de l'app est bien l'app (et non la CLI, homonyme à la casse près).
+[ "$(shasum "$APP/Contents/MacOS/Origami" | cut -c1-40)" != "$(shasum "$APP/Contents/Helpers/origami" | cut -c1-40)" ] \
+    || { echo "Contents/MacOS/Origami est la CLI : bundle invalide" >&2; exit 1; }
 
 rm -rf "$OUT"
 mkdir -p "$OUT/dmg"

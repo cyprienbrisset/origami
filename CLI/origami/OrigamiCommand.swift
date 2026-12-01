@@ -10,6 +10,7 @@ struct OrigamiCommand: AsyncParsableCommand {
     static let configuration = CommandConfiguration(
         commandName: "origami",
         abstract: "Versionnement d'environnements : branches, commits, diff et merge.",
+        version: OrigamiVersion.current,
         subcommands: [
             ProjectCommand.self,
             BranchCommand.self,

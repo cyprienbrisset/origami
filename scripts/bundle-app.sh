@@ -2,7 +2,7 @@
 # Construit Origami.app (signature ad hoc) sans Xcode : build/Origami.app
 set -e
 cd "$(dirname "$0")/.."
-# Le mode release bloque actuellement le compilateur (Swift 6.3, CLT) : debug par défaut.
+# debug par défaut (compilation rapide) ; scripts/release.sh construit en release.
 CONFIG=${1:-debug}
 swift build -c "$CONFIG" --product OrigamiApp
 swift build -c "$CONFIG" --product origami-engine
@@ -12,8 +12,10 @@ rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp ".build/$CONFIG/OrigamiApp" "$APP/Contents/MacOS/Origami"
 # CLI embarquée : « Installer la commande origami… » (menu Origami) la relie dans le PATH.
-cp ".build/$CONFIG/origami" "$APP/Contents/MacOS/origami"
-codesign --force --sign - "$APP/Contents/MacOS/origami"
+# Dans Helpers et non MacOS : le système de fichiers ignore la casse, « origami » y écraserait « Origami ».
+mkdir -p "$APP/Contents/Helpers"
+cp ".build/$CONFIG/origami" "$APP/Contents/Helpers/origami"
+codesign --force --sign - "$APP/Contents/Helpers/origami"
 cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">

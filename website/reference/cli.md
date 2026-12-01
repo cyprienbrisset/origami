@@ -10,6 +10,9 @@ description: Vue d'ensemble de la CLI origami - sous-commandes, options communes
 USAGE: origami <subcommand>
 ```
 
+
+`origami --version` affiche la version (la même pour la CLI, le moteur et l'app).
+
 ## Sous-commandes
 
 | Groupe | Commandes | Page |
