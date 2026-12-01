@@ -35,6 +35,15 @@ public protocol Portfolio: AnyObject {
     func appendAudit(_ event: AuditEvent) throws
     func lastAuditEvent() throws -> AuditEvent?
     func auditEvents(sheetID: UUID?) throws -> [AuditEvent]
+
+    // Demandes de fusion.
+    func insertRequest(_ request: InterlockRequest) throws
+    func updateRequest(_ request: InterlockRequest) throws
+    func requests(sheetID: UUID) throws -> [InterlockRequest]
+    func insertNote(_ note: Note) throws
+    func notes(requestID: UUID) throws -> [Note]
+    func insertReview(_ review: Review) throws
+    func reviews(requestID: UUID) throws -> [Review]
 }
 
 /// Portfolio en mémoire, utilisé par les tests.
@@ -46,6 +55,9 @@ public final class InMemoryPortfolio: Portfolio {
         var patterns: [String: CreasePattern] = [:]
         var tags: [String: Tag] = [:]
         var audit: [AuditEvent] = []
+        var requests: [UUID: InterlockRequest] = [:]
+        var notes: [Note] = []
+        var reviews: [Review] = []
     }
 
     private var state = State()
@@ -99,4 +111,14 @@ public final class InMemoryPortfolio: Portfolio {
     public func auditEvents(sheetID: UUID?) throws -> [AuditEvent] {
         state.audit.filter { sheetID == nil || $0.sheetID == sheetID }
     }
+
+    public func insertRequest(_ request: InterlockRequest) throws { state.requests[request.id] = request }
+    public func updateRequest(_ request: InterlockRequest) throws { state.requests[request.id] = request }
+    public func requests(sheetID: UUID) throws -> [InterlockRequest] {
+        state.requests.values.filter { $0.sheetID == sheetID }.sorted { $0.number > $1.number }
+    }
+    public func insertNote(_ note: Note) throws { state.notes.append(note) }
+    public func notes(requestID: UUID) throws -> [Note] { state.notes.filter { $0.requestID == requestID } }
+    public func insertReview(_ review: Review) throws { state.reviews.append(review) }
+    public func reviews(requestID: UUID) throws -> [Review] { state.reviews.filter { $0.requestID == requestID } }
 }

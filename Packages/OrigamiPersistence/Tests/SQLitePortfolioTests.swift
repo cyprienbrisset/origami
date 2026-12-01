@@ -2,6 +2,7 @@ import Foundation
 import OrigamiBranching
 import OrigamiCore
 import OrigamiDomain
+import SQLite3
 import Testing
 @testable import OrigamiPersistence
 
@@ -65,4 +66,31 @@ private let sketch = Sketch(facets: [
     }
     #expect(try portfolio.flaps(sheetID: sheet.id).map(\.name) == ["main"])
     #expect(try portfolio.auditEvents(sheetID: nil).count == events)
+}
+
+@Test func requestsArePersistedAndOldCataloguesMigrate() throws {
+    let path = temporaryPath()
+    // Catalogue en version 1 : on le crée puis on rétrograde son numéro de schéma.
+    do {
+        let origamist = Origamist(portfolio: try SQLitePortfolio(path: path), actor: "tests")
+        let sheet = try origamist.createSheet(named: "api", kind: .full)
+        try origamist.crease(sketch, on: "main", in: sheet, message: "init")
+        try origamist.createFlap(named: "feature/x", in: sheet)
+    }
+    var handle: OpaquePointer?
+    sqlite3_open(path, &handle)
+    sqlite3_exec(handle, "DROP TABLE reviews; DROP TABLE notes; DROP TABLE requests; PRAGMA user_version = 1;", nil, nil, nil)
+    sqlite3_close(handle)
+
+    let origamist = Origamist(portfolio: try SQLitePortfolio(path: path), actor: "tests")
+    let sheet = try origamist.sheet(named: "api")
+    try origamist.openRequest("feature/x", into: "main", in: sheet, title: "X", body: "Description")
+    try origamist.comment(on: 1, in: sheet, "Bien vu")
+    try origamist.review(1, in: sheet, verdict: .approved)
+
+    let reopened = Origamist(portfolio: try SQLitePortfolio(path: path), actor: "tests")
+    let request = try reopened.request(1, in: sheet)
+    #expect(request.body == "Description")
+    #expect(try reopened.portfolio.notes(requestID: request.id).map(\.body) == ["Bien vu"])
+    #expect(try reopened.portfolio.reviews(requestID: request.id).map(\.verdict) == [.approved])
 }

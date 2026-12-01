@@ -8,7 +8,7 @@ public final class SQLitePortfolio: Portfolio {
     private let db: SQLiteDatabase
     private var transactionDepth = 0
 
-    public static let schemaVersion = 1
+    public static let schemaVersion = 2
 
     /// Ouvre (ou crée) le catalogue. `":memory:"` donne une base éphémère.
     public init(path: String) throws {
@@ -31,8 +31,10 @@ public final class SQLitePortfolio: Portfolio {
     private func migrate() throws {
         let version = try db.query("PRAGMA user_version") { Int($0.integer(0)) }.first ?? 0
         guard version < Self.schemaVersion else { return }
+        // Migrations incrémentales : un catalogue existant ne reçoit que ce qui lui manque.
         try withTransaction {
-            try db.execute(Self.schemaV1)
+            if version < 1 { try db.execute(Self.schemaV1) }
+            if version < 2 { try db.execute(Self.schemaV2) }
             try db.execute("PRAGMA user_version = \(Self.schemaVersion)")
         }
     }
@@ -326,6 +328,99 @@ public final class SQLitePortfolio: Portfolio {
         )
     }
 
+    // MARK: - Demandes de fusion
+
+    public func insertRequest(_ request: InterlockRequest) throws {
+        try db.run(
+            """
+            INSERT INTO requests (id, sheet_id, number, title, body, source_flap_id, target_flap_id, author, status,
+                                  merged_crease_id, created_at, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            [
+                .text(request.id.uuidString), .text(request.sheetID.uuidString), .integer(Int64(request.number)),
+                .text(request.title), .text(request.body), .text(request.sourceFlapID.uuidString),
+                .text(request.targetFlapID.uuidString), .text(request.author), .text(request.status.rawValue),
+                .optional(request.mergedCreaseID?.uuidString),
+                .real(request.createdAt.timeIntervalSinceReferenceDate), .real(request.updatedAt.timeIntervalSinceReferenceDate),
+            ]
+        )
+    }
+
+    public func updateRequest(_ request: InterlockRequest) throws {
+        try db.run(
+            "UPDATE requests SET title = ?, body = ?, status = ?, merged_crease_id = ?, updated_at = ? WHERE id = ?",
+            [
+                .text(request.title), .text(request.body), .text(request.status.rawValue),
+                .optional(request.mergedCreaseID?.uuidString), .real(request.updatedAt.timeIntervalSinceReferenceDate),
+                .text(request.id.uuidString),
+            ]
+        )
+    }
+
+    public func requests(sheetID: UUID) throws -> [InterlockRequest] {
+        try db.query(
+            """
+            SELECT id, sheet_id, number, title, body, source_flap_id, target_flap_id, author, status, merged_crease_id,
+                   created_at, updated_at
+            FROM requests WHERE sheet_id = ? ORDER BY number DESC
+            """,
+            [.text(sheetID.uuidString)]
+        ) { row in
+            InterlockRequest(
+                id: try Self.uuid(row.text(0)),
+                sheetID: try Self.uuid(row.text(1)),
+                number: Int(row.integer(2)),
+                title: row.text(3),
+                body: row.text(4),
+                sourceFlapID: try Self.uuid(row.text(5)),
+                targetFlapID: try Self.uuid(row.text(6)),
+                author: row.text(7),
+                status: try Self.enumValue(row.text(8)),
+                mergedCreaseID: try row.optionalText(9).map(Self.uuid),
+                createdAt: Date(timeIntervalSinceReferenceDate: row.real(10)),
+                updatedAt: Date(timeIntervalSinceReferenceDate: row.real(11))
+            )
+        }
+    }
+
+    public func insertNote(_ note: Note) throws {
+        try db.run(
+            "INSERT INTO notes (id, request_id, author, body, facet, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+            [.text(note.id.uuidString), .text(note.requestID.uuidString), .text(note.author), .text(note.body),
+             .optional(note.facet), .real(note.createdAt.timeIntervalSinceReferenceDate)]
+        )
+    }
+
+    public func notes(requestID: UUID) throws -> [Note] {
+        try db.query(
+            "SELECT id, request_id, author, body, facet, created_at FROM notes WHERE request_id = ? ORDER BY created_at",
+            [.text(requestID.uuidString)]
+        ) { row in
+            Note(id: try Self.uuid(row.text(0)), requestID: try Self.uuid(row.text(1)), author: row.text(2), body: row.text(3),
+                 facet: row.optionalText(4), createdAt: Date(timeIntervalSinceReferenceDate: row.real(5)))
+        }
+    }
+
+    public func insertReview(_ review: Review) throws {
+        try db.run(
+            "INSERT INTO reviews (id, request_id, author, verdict, body, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+            [.text(review.id.uuidString), .text(review.requestID.uuidString), .text(review.author),
+             .text(review.verdict.rawValue), .text(review.body), .real(review.createdAt.timeIntervalSinceReferenceDate)]
+        )
+    }
+
+    public func reviews(requestID: UUID) throws -> [Review] {
+        try db.query(
+            "SELECT id, request_id, author, verdict, body, created_at FROM reviews WHERE request_id = ? ORDER BY created_at",
+            [.text(requestID.uuidString)]
+        ) { row in
+            Review(id: try Self.uuid(row.text(0)), requestID: try Self.uuid(row.text(1)), author: row.text(2),
+                   verdict: try Self.enumValue(row.text(3)), body: row.text(4),
+                   createdAt: Date(timeIntervalSinceReferenceDate: row.real(5)))
+        }
+    }
+
     // MARK: - Décodage
 
     private static func uuid(_ text: String) throws -> UUID {
@@ -339,6 +434,42 @@ public final class SQLitePortfolio: Portfolio {
     }
 
     // MARK: - Schéma
+
+    private static let schemaV2 = """
+        CREATE TABLE requests (
+            id TEXT PRIMARY KEY,
+            sheet_id TEXT NOT NULL REFERENCES sheets(id) ON DELETE CASCADE,
+            number INTEGER NOT NULL,
+            title TEXT NOT NULL,
+            body TEXT NOT NULL,
+            source_flap_id TEXT NOT NULL,
+            target_flap_id TEXT NOT NULL,
+            author TEXT NOT NULL,
+            status TEXT NOT NULL,
+            merged_crease_id TEXT REFERENCES creases(id),
+            created_at REAL NOT NULL,
+            updated_at REAL NOT NULL,
+            UNIQUE (sheet_id, number)
+        );
+
+        CREATE TABLE notes (
+            id TEXT PRIMARY KEY,
+            request_id TEXT NOT NULL REFERENCES requests(id) ON DELETE CASCADE,
+            author TEXT NOT NULL,
+            body TEXT NOT NULL,
+            facet TEXT,
+            created_at REAL NOT NULL
+        );
+
+        CREATE TABLE reviews (
+            id TEXT PRIMARY KEY,
+            request_id TEXT NOT NULL REFERENCES requests(id) ON DELETE CASCADE,
+            author TEXT NOT NULL,
+            verdict TEXT NOT NULL,
+            body TEXT NOT NULL,
+            created_at REAL NOT NULL
+        );
+        """
 
     private static let schemaV1 = """
         CREATE TABLE sheets (

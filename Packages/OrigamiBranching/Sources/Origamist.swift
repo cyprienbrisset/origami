@@ -26,7 +26,7 @@ public struct InterlockPlan: Sendable {
 public final class Origamist {
     public let portfolio: Portfolio
     public let actor: String
-    private let clock: () -> Date
+    let clock: () -> Date
 
     public static let defaultFlapName = "main"
 
@@ -404,13 +404,13 @@ public final class Origamist {
         return crease
     }
 
-    private func requireConfirmation(for flap: Flap, confirmed: Bool, action: String) throws {
+    func requireConfirmation(for flap: Flap, confirmed: Bool, action: String) throws {
         if flap.protected && !confirmed {
             throw OrigamiError.confirmationRequired("\(action) sur la branche protégée « \(flap.name) »")
         }
     }
 
-    private func audit(_ action: String, sheet: Sheet?, _ details: [String: String]) throws {
+    func audit(_ action: String, sheet: Sheet?, _ details: [String: String]) throws {
         let previous = try portfolio.lastAuditEvent()
         let draft = AuditEvent(
             sequence: (previous?.sequence ?? 0) + 1,
