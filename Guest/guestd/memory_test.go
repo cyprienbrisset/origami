@@ -22,25 +22,28 @@ func fakeFoldSystem(t *testing.T) (container string) {
 	zramRoot = filepath.Join(root, "zram0")
 	container = filepath.Join(cgroupRoot, "docker", testID)
 	files := map[string]string{
-		filepath.Join(container, "memory.current"):      "104857600\n",
-		filepath.Join(container, "memory.high"):         "max\n",
-		filepath.Join(container, "memory.max"):          "536870912\n",
-		filepath.Join(container, "memory.reclaim"):      "",
-		filepath.Join(container, "memory.swap.current"): "4096\n",
-		filepath.Join(container, "memory.swap.max"):     "max\n",
-		filepath.Join(container, "memory.stat"):         "anon 62914560\nfile 41943040\ninactive_file 20971520\nactive_file 20971520\nshmem 0\nzswap 0\n",
-		filepath.Join(container, "memory.pressure"):     "some avg10=1.50 avg60=0.20 avg300=0.00 total=12345\nfull avg10=0.00 avg60=0.00 avg300=0.00 total=10\n",
-		filepath.Join(container, "cgroup.freeze"):       "0\n",
-		filepath.Join(container, "cpu.weight"):          "100\n",
-		filepath.Join(container, "cpu.stat"):            "usage_usec 5000\nuser_usec 3000\nsystem_usec 2000\n",
-		filepath.Join(ksmRoot, "run"):                   "1\n",
-		filepath.Join(ksmRoot, "pages_to_scan"):         "200\n",
-		filepath.Join(ksmRoot, "sleep_millisecs"):       "100\n",
-		filepath.Join(ksmRoot, "pages_sharing"):         "2500\n",
-		filepath.Join(ksmRoot, "pages_shared"):          "300\n",
-		filepath.Join(zramRoot, "disksize"):             "2147483648\n",
-		filepath.Join(zramRoot, "comp_algorithm"):       "lzo lzo-rle lz4 [zstd]\n",
-		filepath.Join(zramRoot, "mm_stat"):              "300000000 90000000 95000000 0 95000000 0 0 0 0\n",
+		filepath.Join(container, "memory.current"):        "104857600\n",
+		filepath.Join(container, "memory.high"):           "max\n",
+		filepath.Join(container, "memory.max"):            "536870912\n",
+		filepath.Join(container, "memory.reclaim"):        "",
+		filepath.Join(container, "memory.swap.current"):   "4096\n",
+		filepath.Join(container, "memory.swap.max"):       "max\n",
+		filepath.Join(container, "memory.stat"):           "anon 62914560\nfile 41943040\ninactive_file 20971520\nactive_file 20971520\nshmem 0\nzswap 0\n",
+		filepath.Join(container, "memory.pressure"):       "some avg10=1.50 avg60=0.20 avg300=0.00 total=12345\nfull avg10=0.00 avg60=0.00 avg300=0.00 total=10\n",
+		filepath.Join(container, "cgroup.freeze"):         "0\n",
+		filepath.Join(container, "cpu.weight"):            "100\n",
+		filepath.Join(container, "cpu.stat"):              "usage_usec 5000\nuser_usec 3000\nsystem_usec 2000\n",
+		filepath.Join(container, "cgroup.procs"):          "7\n8\n",
+		filepath.Join(procRoot, "7", "ksm_merging_pages"): "100\n",
+		filepath.Join(procRoot, "8", "ksm_merging_pages"): "23\n",
+		filepath.Join(ksmRoot, "run"):                     "1\n",
+		filepath.Join(ksmRoot, "pages_to_scan"):           "200\n",
+		filepath.Join(ksmRoot, "sleep_millisecs"):         "100\n",
+		filepath.Join(ksmRoot, "pages_sharing"):           "2500\n",
+		filepath.Join(ksmRoot, "pages_shared"):            "300\n",
+		filepath.Join(zramRoot, "disksize"):               "2147483648\n",
+		filepath.Join(zramRoot, "comp_algorithm"):         "lzo lzo-rle lz4 [zstd]\n",
+		filepath.Join(zramRoot, "mm_stat"):                "300000000 90000000 95000000 0 95000000 0 0 0 0\n",
 	}
 	for path, content := range files {
 		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
@@ -109,6 +112,9 @@ func TestMemoryStatComputesWorkingSet(t *testing.T) {
 	got := okResult(t, ask(t, "memory stat "+testID))
 	if got["anon"].(float64) != 62914560 || got["workingSet"].(float64) != 104857600-20971520 {
 		t.Fatalf("composition inattendue : %v", got)
+	}
+	if got["ksmMerging"].(float64) != 123 {
+		t.Fatalf("pages fusionnées inattendues : %v", got)
 	}
 	if got["high"].(float64) != -1 || got["swapMax"].(float64) != -1 {
 		t.Fatalf("« max » doit valoir -1 : %v", got)

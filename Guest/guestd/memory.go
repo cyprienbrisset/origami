@@ -241,7 +241,27 @@ func memoryStat(args []string) (any, error) {
 		"zswapped":     stat["zswapped"],
 		"workingSet":   working,
 		"frozen":       frozen(path),
+		"ksmMerging":   ksmMergingPages(path),
 	}, nil
+}
+
+// ksmMergingPages : pages des processus du conteneur fusionnées par KSM (/proc/<pid>/ksm_merging_pages),
+// pour imputer à chaque branche la mémoire que la fusion lui fait économiser (M6).
+func ksmMergingPages(path string) int64 {
+	data, err := os.ReadFile(filepath.Join(path, "cgroup.procs"))
+	if err != nil {
+		return 0
+	}
+	var total int64
+	for _, field := range strings.Fields(string(data)) {
+		if _, err := strconv.Atoi(field); err != nil {
+			continue
+		}
+		if pages, ok := readInt(filepath.Join(procRoot, field, "ksm_merging_pages")); ok && pages > 0 {
+			total += pages
+		}
+	}
+	return total
 }
 
 func frozen(path string) bool {
