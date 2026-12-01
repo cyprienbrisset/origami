@@ -40,6 +40,8 @@ final class EngineDesk {
     /// Mémoire de la VM Origami (nil avec un autre moteur, ou si le relevé est trop ancien).
     private(set) var memory: WorkshopMemory?
     @ObservationIgnored private let notifier = Notifier()
+    /// Projets du catalogue ouvert (posés par la vue) : les notifications ne portent que sur eux.
+    @ObservationIgnored var knownSheets: Set<UUID> = []
     /// Coût de chaque branche en marche (`~/.origami/run/branches.json`, publié par le moteur).
     private(set) var ledger: FlapLedger?
     var failure: Failure?
@@ -139,7 +141,7 @@ final class EngineDesk {
         ledger = FlapLedger.current()
         do {
             containers = try await engine.containers()
-            notifier.observe(containers)
+            notifier.observe(containers, sheets: knownSheets)
         } catch {
             await lostConnection(error)
         }

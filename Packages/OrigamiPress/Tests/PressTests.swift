@@ -777,6 +777,8 @@ final class FakeDesk: WorkshopDesk, @unchecked Sendable {
 }
 
 @Test func displayLabelsDropControlCharactersAndStayShort() {
-    #expect(PressPlan.displayLabel("api\nFaux titre\u{7}") == "apiFaux titre")
+    #expect(PressPlan.displayLabel("api\nFaux titre\u{7}") == "api Faux titre")
+    #expect(PressPlan.displayLabel("api\u{2028}Faux\u{200B}titre") == "api Faux titre")
+    #expect(PressPlan.displayLabel("main, feature/auth") == "main, feature/auth")
     #expect(PressPlan.displayLabel(String(repeating: "x", count: 200)).count == 64)
 }

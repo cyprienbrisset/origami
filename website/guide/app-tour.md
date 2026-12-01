@@ -141,13 +141,13 @@ Voir [Bacs à sable](/ai/sandboxes).
 
 ## Réglages
 
-**Origami › Réglages…** (⌘,) : machine virtuelle (processeurs, mémoire, zram, disques, mémoire dense), pliage profond (veille automatique des branches, ballon mémoire, priorité CPU), dossiers du Mac partagés avec la VM et contexte `docker`. Détail : [Réglages du moteur](/engine/settings#dans-l-app).
+**Origami › Réglages…** (⌘,) : apparence (sombre par défaut, claire ou comme le système) et notifications, machine virtuelle (processeurs, mémoire, zram, disques, mémoire dense), pliage profond (veille automatique des branches, ballon mémoire, priorité CPU), dossiers du Mac partagés avec la VM et contexte `docker`. Détail : [Réglages du moteur](/engine/settings#dans-l-app).
 
 ![Réglages, onglet Pliage profond](/assets/settings-folding.png)
 
 ## Notifications
 
-L'app prévient par une notification macOS quand un service d'une branche se met à échouer (« redémarre en boucle (code 1) », « sorti en erreur », « malade » selon son healthcheck) et quand le moteur endort une branche inactive. Rien n'est notifié au lancement : seuls les changements comptent. Désactivables dans **Réglages › Machine › Notifications**.
+L'app prévient par une notification macOS quand un service d'une branche se met à échouer (« redémarre en boucle (code 1) », « sorti en erreur », « malade » selon son healthcheck) et quand le moteur endort une branche inactive. Rien n'est notifié au lancement : seuls les changements comptent. Désactivables dans **Réglages › Général › Notifications**.
 
 ## Barre des menus
 

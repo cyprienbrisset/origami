@@ -16,13 +16,9 @@ struct OrigamiApp: App {
         UserDefaults.standard.set(2, forKey: "AppleAccentColor")
         UserDefaults.standard.set("1.000000 0.874510 0.701961 Yellow", forKey: "AppleHighlightColor")
 
-        // Outil de développement : forcer l'apparence (ORIGAMI_APPEARANCE=dark|light).
-        switch ProcessInfo.processInfo.environment["ORIGAMI_APPEARANCE"] {
-        case "dark": NSApplication.shared.appearance = NSAppearance(named: .darkAqua)
-        case "light": NSApplication.shared.appearance = NSAppearance(named: .aqua)
-        // Direction Sumi-e : l'encre de nuit par défaut ; le réglage « Apparence » de l'app permettra le clair.
-        default: NSApplication.shared.appearance = NSAppearance(named: .darkAqua)
-        }
+        // ORIGAMI_APPEARANCE=dark|light (outil de développement) l'emporte sur le réglage Apparence.
+        Appearance.apply(ProcessInfo.processInfo.environment["ORIGAMI_APPEARANCE"].flatMap(Appearance.init(rawValue:))
+                         ?? Appearance.stored)
     }
 
     var body: some Scene {
@@ -210,6 +206,34 @@ private struct SettingsOpener: View {
             guard ProcessInfo.processInfo.environment["ORIGAMI_SETTINGS_PANE"] != nil else { return }
             try? await Task.sleep(for: .milliseconds(800))
             openSettings()
+        }
+    }
+}
+
+/// Apparence de l'app (Réglages › Général). Direction Sumi-e : l'encre de nuit par défaut.
+enum Appearance: String, CaseIterable, Identifiable {
+    case dark, light, system
+    static let key = "appearance"
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .dark: "Encre de nuit (sombre)"
+        case .light: "Papier (clair)"
+        case .system: "Comme le système"
+        }
+    }
+
+    static var stored: Appearance {
+        UserDefaults.standard.string(forKey: key).flatMap(Appearance.init(rawValue:)) ?? .dark
+    }
+
+    @MainActor
+    static func apply(_ appearance: Appearance) {
+        switch appearance {
+        case .dark: NSApplication.shared.appearance = NSAppearance(named: .darkAqua)
+        case .light: NSApplication.shared.appearance = NSAppearance(named: .aqua)
+        case .system: NSApplication.shared.appearance = nil
         }
     }
 }

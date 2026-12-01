@@ -99,6 +99,7 @@ struct ContentView: View {
         .task {
             if !LaunchState.skip { await unfold() }
         }
+        .modifier(KnownSheets())
         .overlay {
             if revealed, !onboardingCompleted || table.showOnboarding {
                 OnboardingView {
@@ -433,5 +434,16 @@ private struct EngineUnavailable: View {
         }
         .padding(32)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
+/// Tient le pupitre du moteur informé des projets du catalogue (notifications limitées à ceux-ci).
+private struct KnownSheets: ViewModifier {
+    @Environment(FoldingTable.self) private var table
+    @Environment(EngineDesk.self) private var desk
+
+    func body(content: Content) -> some View {
+        let ids = table.sheets.map(\.id)
+        content.onChange(of: ids, initial: true) { desk.knownSheets = Set(ids) }
     }
 }

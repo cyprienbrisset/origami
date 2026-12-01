@@ -9,6 +9,7 @@ struct SettingsView: View {
     @Environment(EngineController.self) private var controller
 
     enum Pane: String, CaseIterable, Identifiable {
+        case general = "Général"
         case machine = "Machine"
         case folding = "Pliage profond"
         case shares = "Dossiers partagés"
@@ -16,6 +17,7 @@ struct SettingsView: View {
         var id: String { rawValue }
         var symbol: String {
             switch self {
+            case .general: "gearshape"
             case .machine: "cpu"
             case .folding: "square.stack.3d.down.right"
             case .shares: "folder"
@@ -28,12 +30,13 @@ struct SettingsView: View {
 
     init(initialPane: Pane? = nil) {
         let requested = ProcessInfo.processInfo.environment["ORIGAMI_SETTINGS_PANE"].flatMap(Pane.init(rawValue:))
-        _pane = State(initialValue: initialPane ?? requested ?? .machine)
+        _pane = State(initialValue: initialPane ?? requested ?? .general)
     }
     @State private var settings = EngineSettings.load()
     @State private var saved = EngineSettings.load()
     @State private var message: (text: String, isError: Bool)?
     @AppStorage(Notifier.enabledKey) private var notifications = true
+    @AppStorage(Appearance.key) private var appearance: Appearance = .dark
 
     private var running: Bool {
         if case .connected = desk.connection { return true }
@@ -64,6 +67,7 @@ struct SettingsView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
                     switch pane {
+                    case .general: general
                     case .machine: machine
                     case .folding: folding
                     case .shares: SharesEditor(shares: $settings.shares)
@@ -76,8 +80,26 @@ struct SettingsView: View {
             Divider()
             footer
         }
-        .frame(width: 620, height: 560)
+        .frame(width: 680, height: 560)
         .background(Kami.board)
+        .onChange(of: appearance) { Appearance.apply(appearance) }
+    }
+
+    // MARK: Général
+
+    @ViewBuilder
+    private var general: some View {
+        Text("Préférences de l'app, appliquées tout de suite (elles ne touchent pas au moteur).")
+            .font(Kami.font(12)).foregroundStyle(Kami.inkSoft)
+        Setting("Apparence", value: appearance.title) {
+            Picker("", selection: $appearance) {
+                ForEach(Appearance.allCases) { Text($0.title).tag($0) }
+            }
+            .pickerStyle(.radioGroup)
+            .labelsHidden()
+        }
+        Check("Notifications", isOn: $notifications,
+              help: "Un service qui se met à échouer (redémarre en boucle, sort en erreur, devient malade) ou une branche endormie par le moteur : une notification macOS.")
     }
 
     // MARK: Machine
@@ -107,8 +129,6 @@ struct SettingsView: View {
             Stepper("", value: Binding(get: { Int(settings.volumesDiskGiB) }, set: { settings.volumesDiskGiB = UInt64(max($0, Int(saved.volumesDiskGiB))) }),
                     in: Int(saved.volumesDiskGiB)...2048, step: 16).labelsHidden()
         }
-        Check("Notifications", isOn: $notifications,
-              help: "Un service qui se met à échouer (redémarre en boucle, sort en erreur, devient malade) ou une branche endormie par le moteur : une notification macOS. Appliqué tout de suite.")
         Check("Mémoire dense", isOn: $settings.denseMemory,
               help: "Les conteneurs semblables partagent leur mémoire de démarrage. Désactive l'ASLR et l'aléa de hachage dans les conteneurs : adapté au développement local.")
     }

@@ -20,10 +20,22 @@ final class Notifier {
 
     /// Compare l'état courant au précédent et notifie les nouveaux échecs et endormissements.
     /// Le premier relevé sert de référence : rien n'est notifié au lancement de l'app.
-    func observe(_ containers: [Container]) {
-        // Seulement les conteneurs posés par la presse (projet identifié, empreinte présente).
+    init() {
+        // Catégorie à aperçu masqué enregistrée avant toute notification : sur l'écran verrouillé,
+        // seul le titre générique apparaît, jamais les noms de services ou de branches.
+        if Bundle.main.bundleIdentifier != nil {
+            UNUserNotificationCenter.current().setNotificationCategories([UNNotificationCategory(
+                identifier: "origami", actions: [], intentIdentifiers: [],
+                hiddenPreviewsBodyPlaceholder: "Origami", options: [.hiddenPreviewsShowTitle])])
+        }
+    }
+
+    /// - Parameter sheets: projets du catalogue de l'app : seuls leurs conteneurs sont observés.
+    func observe(_ containers: [Container], sheets: Set<UUID>) {
+        // Seulement les conteneurs posés par la presse pour un projet connu (empreinte présente).
         let branchContainers = containers.filter {
-            $0.labels["dev.origami.sheet"].flatMap(UUID.init(uuidString:)) != nil && $0.labels["dev.origami.fingerprint"] != nil
+            $0.labels["dev.origami.sheet"].flatMap(UUID.init(uuidString:)).map(sheets.contains) == true
+                && $0.labels["dev.origami.fingerprint"] != nil
         }
         let nowFailing = Set(branchContainers.filter(\.vitality.isFailing).map(\.name))
         let nowAsleep = Set(branchContainers.filter { $0.state == .paused }.map(\.name))
@@ -64,9 +76,6 @@ final class Notifier {
             let center = UNUserNotificationCenter.current()
             if !authorized {
                 authorized = (try? await center.requestAuthorization(options: [.alert, .sound])) ?? false
-                center.setNotificationCategories([UNNotificationCategory(
-                    identifier: "origami", actions: [], intentIdentifiers: [],
-                    hiddenPreviewsBodyPlaceholder: "Origami", options: [.hiddenPreviewsShowTitle])])
             }
             guard authorized else { return }
             let content = UNMutableNotificationContent()

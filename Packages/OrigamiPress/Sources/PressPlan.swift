@@ -79,9 +79,16 @@ public struct PressPlan: Sendable {
     public static let serviceLabel = "dev.origami.service"
     public static let branchNamesLabel = "dev.origami.branch.names"
 
-    /// Valeur d'étiquette destinée à l'affichage : sans caractère de contrôle, 64 caractères au plus.
+    /// Valeur d'étiquette destinée à l'affichage, par liste blanche : lettres, chiffres, ponctuation,
+    /// symboles et espace simple ; tout le reste (contrôles, sauts de ligne, séparateurs Unicode,
+    /// caractères invisibles) devient une espace. 64 caractères au plus.
     public static func displayLabel(_ text: String) -> String {
-        String(String(text.unicodeScalars.filter { !CharacterSet.controlCharacters.contains($0) }).prefix(64))
+        var allowed = CharacterSet.letters.union(.decimalDigits).union(.punctuationCharacters).union(.symbols)
+        allowed.insert(" ")
+        allowed.subtract(.controlCharacters)
+        let cleaned = String(String.UnicodeScalarView(text.unicodeScalars.map { allowed.contains($0) ? $0 : " " }))
+        let collapsed = cleaned.split(separator: " ", omittingEmptySubsequences: true).joined(separator: " ")
+        return String(collapsed.prefix(64))
     }
     public static let sourceRepositoryLabel = "dev.origami.source.repo"
     public static let sourceRefLabel = "dev.origami.source.ref"
