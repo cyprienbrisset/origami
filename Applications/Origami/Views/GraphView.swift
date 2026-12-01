@@ -20,7 +20,8 @@ struct GraphView: View {
         if let flap = table.selectedFlap, let sheet = table.selectedSheet,
            let head = table.rows.first(where: { $0.crease.id == flap.headCreaseID })?.crease,
            let pattern = table.pattern(of: head) {
-            let map = Self.compact(FoldMap.make(pattern, revisions: revisions(sheet)))
+            let full = FoldMap.make(pattern, revisions: revisions(sheet))
+            let map = Self.compact(Self.withoutSecrets(full))
             let current = selected ?? map.nodes.first(where: { $0.kind == .service })?.id
             GeometryReader { proxy in
                 HStack(spacing: 0) {
@@ -28,7 +29,8 @@ struct GraphView: View {
                     if proxy.size.width >= 700, let node = map.nodes.first(where: { $0.id == current }),
                        node.kind == .service || node.kind == .datastore {
                         Divider()
-                        ServicePanel(node: node, map: map, flap: flap, container: container(node.name, pattern: pattern, sheet: sheet))
+                        ServicePanel(node: node, map: map, flap: flap, container: container(node.name, pattern: pattern, sheet: sheet),
+                                     secrets: Self.secrets(of: node, in: full), project: sheet.name)
                             .id("\(node.id)-\(flap.headCreaseID)")
                             .frame(width: 310)
                             .background(Kami.sheet)
@@ -111,6 +113,25 @@ struct GraphView: View {
         }
     }
 
+    /// Le schéma montre l'architecture, pas les secrets : ni leurs cartes, ni leurs liens.
+    static func withoutSecrets(_ map: FoldMap) -> FoldMap {
+        var map = map
+        map.nodes.removeAll { $0.kind == .secret }
+        map.edges.removeAll { $0.kind == .secret }
+        return map
+    }
+
+    /// Secrets utilisés par un service, et les autres services qui partagent chacun d'eux.
+    static func secrets(of node: FoldMap.Node, in map: FoldMap) -> [(name: String, sharedWith: [String])] {
+        let mine = Set(map.edges.filter { $0.kind == .secret && $0.from == node.id }.map(\.to))
+        return mine.sorted().map { id in
+            let users = map.edges.filter { $0.kind == .secret && $0.to == id && $0.from != node.id }
+                .compactMap { edge in map.nodes.first { $0.id == edge.from }?.name }
+            let name = map.nodes.first { $0.id == id }?.name ?? String(id.split(separator: "/").last ?? "")
+            return (name, Array(Set(users)).sorted())
+        }
+    }
+
     /// Disposition des grands projets : une colonne de plus de `rows` cartes est répartie en
     /// sous-colonnes, pour que le schéma reste dans l'écran plutôt que de s'étirer en hauteur.
     static func compact(_ map: FoldMap, rows: Int = 7) -> FoldMap {
@@ -182,7 +203,6 @@ struct GraphView: View {
             legendItem("connexion déduite de l'environnement", .network)
             legendItem("pli vallée : dépend de", .dependsOn)
             legendItem("volume", .volume)
-            legendItem("secret", .secret)
         }
         .fixedSize()
         }
@@ -418,6 +438,9 @@ private struct ServicePanel: View {
     let map: FoldMap
     let flap: Flap
     let container: Container?
+    /// Secrets de ce service : on ne les saisit qu'ici, service par service.
+    var secrets: [(name: String, sharedWith: [String])] = []
+    var project = ""
 
     @State private var ref = ""
     @State private var memory = ""
@@ -476,6 +499,16 @@ private struct ServicePanel: View {
                     }
                 }
 
+                if !secrets.isEmpty {
+                    section("Secrets") {
+                        ForEach(secrets, id: \.name) { secret in
+                            SecretField(name: secret.name, sharedWith: secret.sharedWith, project: project)
+                        }
+                        Text("Rangés dans le trousseau de macOS, jamais affichés ni versionnés.")
+                            .font(.system(size: 11)).foregroundStyle(Kami.inkFaint)
+                    }
+                }
+
                 if let error {
                     Text(error).font(.system(size: 12)).foregroundStyle(Kami.removed).fixedSize(horizontal: false, vertical: true)
                 }
@@ -500,7 +533,7 @@ private struct ServicePanel: View {
                 }
 
                 section("Connexions") {
-                    ForEach(map.edges.filter { ($0.from == node.id || $0.to == node.id) && $0.from != $0.to }) { edge in
+                    ForEach(map.edges.filter { ($0.from == node.id || $0.to == node.id) && $0.from != $0.to && $0.kind != .secret }) { edge in
                         HStack {
                             Text(edge.from == node.id ? "→ \(name(edge.to))" : "← \(name(edge.from))")
                             Spacer()
@@ -554,5 +587,57 @@ private struct ServicePanel: View {
             Text(title).font(.system(size: 11.5)).foregroundStyle(Kami.inkFaint)
             content()
         }
+    }
+}
+
+/// Saisie d'un secret pour un service : la valeur n'est jamais relue à l'écran, seul son état l'est.
+private struct SecretField: View {
+    let name: String
+    let sharedWith: [String]
+    let project: String
+    @State private var value = ""
+    @State private var isSet = false
+    @State private var saved = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 6) {
+                Circle().fill(isSet ? Kami.paper(1).face : Kami.kin).frame(width: 6, height: 6)
+                Text(name).font(Kami.mono(11.5))
+                Spacer()
+                Text(isSet ? (saved ? "enregistré" : "renseigné") : "à renseigner")
+                    .font(.system(size: 11))
+                    .foregroundStyle(isSet ? Kami.inkFaint : Kami.kin)
+            }
+            HStack(spacing: 8) {
+                SecureField("", text: $value, prompt: Text(isSet ? "remplacer la valeur" : "valeur"))
+                    .textFieldStyle(PaperFieldStyle())
+                    .onSubmit(save)
+                Button("Enregistrer", action: save)
+                    .buttonStyle(PaperButtonStyle())
+                    .disabled(value.isEmpty)
+            }
+            if !sharedWith.isEmpty {
+                Text("Partagé avec \(sharedWith.joined(separator: ", "))")
+                    .font(.system(size: 10.5)).foregroundStyle(Kami.inkFaint).lineLimit(2)
+            }
+        }
+        .padding(10)
+        .background(Kami.board, in: RoundedRectangle(cornerRadius: 6))
+        .onAppear(perform: refresh)
+    }
+
+    private var scope: String { PressPlan.dns(project) }
+
+    private func refresh() {
+        isSet = ((try? KeychainSecretStore().value(project: scope, name: name)) ?? nil) != nil
+    }
+
+    private func save() {
+        guard !value.isEmpty else { return }
+        try? KeychainSecretStore().store(value, project: scope, name: name)
+        value = ""
+        refresh()
+        saved = isSet
     }
 }
