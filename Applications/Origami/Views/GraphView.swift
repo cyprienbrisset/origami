@@ -238,7 +238,7 @@ private struct RepositoryFrame: View {
 
     private var display: String {
         let name = group.remote.map { remote in
-            remote.replacingOccurrences(of: "https://github.com/", with: "").replacingOccurrences(of: ".git", with: "")
+            Ream.redactedRemote(remote).replacingOccurrences(of: "https://github.com/", with: "").replacingOccurrences(of: ".git", with: "")
         } ?? group.name
         return group.ref.map { "\(name) · \($0)" } ?? name
     }

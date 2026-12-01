@@ -89,3 +89,9 @@ private func container(_ spec: [String: JSONValue]) -> CreasePattern {
     let fine = ["9000:90", "9001:90", "[::]:7000:70", "0.0.0.0:7001:70"].compactMap { PortTab.parse(.string($0)) }.flatMap { $0 }
     #expect(PortTab.conflict(in: fine) == nil)
 }
+
+@Test func remotesLoseTheirCredentials() {
+    #expect(Ream.redactedRemote("https://ghp_secret@github.com/acme/api.git") == "https://github.com/acme/api.git")
+    #expect(Ream.redactedRemote("https://user:pass@gitlab.example.com/a/b") == "https://gitlab.example.com/a/b")
+    #expect(Ream.redactedRemote("git@github.com:acme/api.git") == "git@github.com:acme/api.git")
+}

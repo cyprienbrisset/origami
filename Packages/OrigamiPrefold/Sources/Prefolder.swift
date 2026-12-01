@@ -106,7 +106,8 @@ public struct Prefolder {
             let repository = try? GitRepository(path: path)
             let tracked = (try? repository?.currentBranch()) ?? nil
             var stock = PaperStock(name: name, root: path, ref: refs[name] ?? (remote != nil ? tracked : nil))
-            stock.remote = remote
+            // Le clone a utilisé l'adresse complète ; on ne garde que sa forme sans identifiants.
+            stock.remote = remote.map(Ream.redactedRemote)
             stock.branch = tracked
             stock.revision = try? repository?.head(of: "HEAD").sha
             stocks.append(stock)

@@ -28,6 +28,18 @@ public struct Ream: Codable, Hashable, Sendable {
 
     /// Référence Git acceptée dans la configuration : nom de branche ou de tag, ou SHA. Refuse ce
     /// qui pourrait être pris pour une option (`-…`) ou une expression de révision (`..`, `@{`, `^`, `~`, `:`).
+    /// Adresse distante sans identifiants (`https://jeton@github.com/a/b` → `https://github.com/a/b`) :
+    /// seule forme conservée dans le catalogue, les messages de commit et l'affichage.
+    public static func redactedRemote(_ remote: String) -> String {
+        guard var components = URLComponents(string: remote), components.scheme != nil, components.host != nil else {
+            // Forme scp (`git@github.com:a/b`) : l'utilisateur n'est pas un secret, on la garde.
+            return remote
+        }
+        components.user = nil
+        components.password = nil
+        return components.string ?? remote
+    }
+
     public static func isValidRef(_ ref: String) -> Bool {
         guard !ref.isEmpty, ref.count <= 200, !ref.hasPrefix("-"), !ref.hasPrefix("/"), !ref.hasSuffix("/"),
               !ref.hasSuffix(".lock"), !ref.contains(".."), !ref.contains("@{"), !ref.contains("//") else { return false }

@@ -226,7 +226,12 @@ final class FoldingTable {
     /// autre (comparable, fusionnable, annulable). Retourne l'erreur à afficher, s'il y en a une.
     func updateService(_ name: String, on flap: Flap, message: String,
                        change: (inout [String: JSONValue]) throws -> Void) -> String? {
-        guard let origamist, let sheet = selectedSheet else { return nil }
+        // Le projet est celui de la branche, jamais la sélection courante (un panneau resté ouvert
+        // ne doit pas écrire dans un autre projet).
+        guard let origamist else { return "Catalogue indisponible" }
+        guard let sheet = sheets.first(where: { $0.id == flap.sheetID }) else {
+            return "Projet introuvable pour la branche « \(flap.name) »"
+        }
         do {
             var sketch = try origamist.pattern(at: flap.name, in: sheet).sketch()
             guard let index = sketch.facets.firstIndex(where: { $0.kind == .container && $0.name == name }) else {
