@@ -26,7 +26,10 @@ struct MCPCommand: AsyncParsableCommand {
     func run() async throws {
         var workspace = Workspace()
         workspace.portfolio = portfolio
-        let server = MCPServer(origamist: try workspace.origamist())
+        // Tout ce que fait l'agent est signé « agent:<nom> » (ORIGAMI_ACTOR, sinon « mcp ») : visible
+        // dans l'historique et l'audit, et jamais confondu avec un relecteur humain.
+        let name = ProcessInfo.processInfo.environment["ORIGAMI_ACTOR"].map(Style.cleanLine)?.trimmingCharacters(in: .whitespaces)
+        let server = MCPServer(origamist: try workspace.origamist(actor: "agent:" + (name.flatMap { $0.isEmpty ? nil : $0 } ?? "mcp")))
         for try await line in FileHandle.standardInput.bytes.lines where !line.isEmpty {
             if let response = await server.handle(line) {
                 FileHandle.standardOutput.write(Data((response + "\n").utf8))
@@ -180,7 +183,7 @@ final class MCPServer {
              properties: ["project": project, "number": integer("Numéro"), "body": string("Message")], required: ["project", "number", "body"]),
         Tool(name: "request_merge", description: "Fusionner une demande (refusé si la cible est protégée ou si des changements ont été demandés).",
              properties: ["project": project, "number": integer("Numéro"),
-                          "resolutions": .object(["type": "object", "description": "Résolution des conflits : id → \"source\", \"target\" ou valeur JSON"])],
+                          "resolutions": .object(["type": "object", "description": "Résolution des conflits : id → \"source\", \"target\", \"delete\" ou valeur JSON"])],
              required: ["project", "number"]),
     ]
 
@@ -229,6 +232,19 @@ final class MCPServer {
         })
     }
 
+    /// Un agent ne peut pas introduire de montage du Mac ni de référence de secret : seul un humain
+    /// le peut. Sans cette règle, un agent (ou une injection de prompt) pourrait commiter un montage de
+    /// `/Users` ou une variable `secret:…`, démarrer un bac à sable et lire le résultat dans les journaux.
+    private func admit(_ pattern: CreasePattern, baselines: [CreasePattern]) throws {
+        let (binds, secrets) = Trial.novelties(pattern, baselines: baselines)
+        if !binds.isEmpty {
+            throw ToolError("Refusé : un agent ne peut pas ajouter de montage du Mac (\(binds.sorted().joined(separator: ", "))). Demandez à l'utilisateur de l'ajouter lui-même.")
+        }
+        if !secrets.isEmpty {
+            throw ToolError("Refusé : un agent ne peut pas ajouter de référence de secret (\(secrets.sorted().joined(separator: ", "))). Demandez à l'utilisateur de l'ajouter lui-même.")
+        }
+    }
+
     func call(_ name: String, _ arguments: Arguments) async throws -> JSONValue {
         switch name {
         case "engine_status":
@@ -268,6 +284,7 @@ final class MCPServer {
             let sketch = try CanonicalJSON.decode(Sketch.self, from: CanonicalJSON.encode(config))
             let branch = try arguments.string("branch")
             let before = try origamist.pattern(at: branch, in: sheet)
+            try admit(try sketch.crease(kind: sheet.kind, previous: before), baselines: [before])
             let crease = try origamist.crease(sketch, on: branch, in: sheet, message: try arguments.string("message"))
             let after = try origamist.pattern(at: crease.id.uuidString, in: sheet)
             return .object(["commit": .string(crease.shortID), "changes": diagram(Diagrammer.diagram(from: before, to: after))])
@@ -405,12 +422,19 @@ final class MCPServer {
                 switch value.stringValue {
                 case "source": mends[id] = .keepSource
                 case "target": mends[id] = .keepTarget
+                case "delete": mends[id] = .manual(nil)
                 default: mends[id] = .manual(value)
                 }
             }
+            let number = try arguments.integer("number")
+            let request = try origamist.request(number, in: sheet)
+            if let (source, target) = try? origamist.flaps(of: request), let source, let target {
+                try admit(try origamist.plan(of: request, in: sheet, mends: mends).result.pattern,
+                          baselines: [try origamist.pattern(at: source.name, in: sheet), try origamist.pattern(at: target.name, in: sheet)])
+            }
             do {
                 // confirmed: false — jamais de confirmation automatique sur une branche protégée.
-                let crease = try origamist.merge(request: try arguments.integer("number"), in: sheet, mends: mends, confirmed: false)
+                let crease = try origamist.merge(request: number, in: sheet, mends: mends, confirmed: false)
                 return .object(["merged": .bool(true), "commit": .string(crease.shortID)])
             } catch let tears as UnmendedTears {
                 throw ToolError("conflits à résoudre : " + tears.tears.map(\.id).joined(separator: ", "))

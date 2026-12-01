@@ -1,0 +1,40 @@
+# Publie le site (site/), la documentation brute pour les agents et llms.txt sur GitHub Pages.
+name: Pages
+
+on:
+  push:
+    branches: [main]
+    paths: ["site/**", "docs/**", "llms.txt", ".github/workflows/pages.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Assembler le site
+        run: |
+          mkdir -p _site/assets
+          cp -R site/. _site/
+          cp docs/assets/*.png _site/assets/
+          cp docs/llm.md docs/e2e.md docs/reference.md docs/architecture.md llms.txt _site/
+          cat llms.txt docs/llm.md docs/e2e.md docs/reference.md docs/architecture.md > _site/llms-full.txt
+          touch _site/.nojekyll
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+      - id: deployment
+        uses: actions/deploy-pages@v4

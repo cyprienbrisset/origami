@@ -1,0 +1,170 @@
+# Origami — documentation pour agents IA
+
+Ce document s'adresse à un modèle de langage ou à un agent qui pilote Origami, que ce soit par MCP ou par la CLI. Il est autonome : tout ce qu'il faut pour travailler s'y trouve, sans avoir à lire le reste du dépôt.
+
+## En une phrase
+
+Origami fait tourner des environnements de conteneurs sur un Mac, dans sa propre VM et sans Docker Desktop ni OrbStack. Il **versionne leur configuration comme du code** : projets, branches, commits, diff, demandes de fusion avec vérifications, et bacs à sable éphémères pour les tests e2e.
+
+## Modèle mental
+
+| Notion | Ce que c'est | Équivalent Git/GitHub |
+|---|---|---|
+| Projet | Un environnement versionné (par exemple `shop`) | dépôt |
+| Branche | Une variante de la configuration (`main`, `feature/auth`) | branche |
+| Commit | Une version complète de la configuration, immuable | commit |
+| Configuration | Liste de ressources (`facets`) : conteneurs, volumes, réseaux, secrets… | arbre de fichiers |
+| Ressource | Un élément identifié par `kind` et `name` (`container/api`) | fichier |
+| Demande de fusion | Proposition de fusionner une branche dans une autre, avec vérifications | pull request |
+| Essai d'exécution | Démarrage à part de l'environnement fusionné, pour vérifier qu'il est stable | check CI |
+| Bac à sable | Copie isolée et jetable d'une référence, avec ports libres | environnement de preview |
+| Référence | Nom de branche, tag ou identifiant de commit (préfixe de 8 caractères accepté) | ref |
+
+Deux branches en marche qui déclarent un service identique le **partagent** : un seul conteneur tourne. Seule la partie qui diffère est dupliquée. Les services avec état, comme une base de données, sont dupliqués, avec copie de leurs données, dès qu'un service qui en dépend diverge.
+
+## Se connecter
+
+### Par MCP (recommandé)
+
+```bash
+origami mcp                      # JSON-RPC 2.0 sur stdin/stdout, une requête par ligne
+```
+
+Configuration d'un client MCP :
+
+```json
+{
+  "mcpServers": {
+    "origami": { "command": "/chemin/vers/origami", "args": ["mcp"] }
+  }
+}
+```
+
+Avec Claude Code : `claude mcp add origami -- /chemin/vers/origami mcp`.
+
+Variables d'environnement utiles : `ORIGAMI_PORTFOLIO` (catalogue SQLite à utiliser) et `ORIGAMI_ACTOR` (nom de l'agent). Tout ce que fait le serveur MCP est signé `agent:<nom>` (par défaut `agent:mcp`) dans l'historique, les commentaires et l'audit. Le moteur doit être démarré, soit par l'application Origami, soit par `origami-engine run`.
+
+### Par la CLI
+
+Toutes les opérations existent aussi en ligne de commande. Pour un agent, préférez les sorties `--json` quand elles existent (`origami sandbox up|list --json`).
+
+## Outils MCP
+
+Chaque outil renvoie un texte JSON dans `content[0].text`. En cas d'erreur, `isError: true` accompagne un message lisible qui dit quoi corriger.
+
+| Outil | Arguments | Résultat |
+|---|---|---|
+| `engine_status` | — | `{product, version, cpus, memoryBytes, socket}` |
+| `list_projects` | — | `[{name, kind}]` |
+| `create_project` | `name`, `kind?` (`full` par défaut, ou `kubernetes`) | `{name, activeBranch}` |
+| `list_branches` | `project` | `[{name, active, protected, running, head}]` |
+| `create_branch` | `project`, `name`, `from?` | `{name, from}` |
+| `show_config` | `project`, `ref` | configuration `{facets: [...]}` |
+| `commit_config` | `project`, `branch`, `config`, `message` | `{commit, changes}` |
+| `diff` | `project`, `from`, `to` | `[{resource, change, fields}]` |
+| `history` | `project`, `ref?`, `limit?` | `[{commit, message, author, kind, date}]` |
+| `start_branches` | `project`, `branches[]` | `{running, created, removed, containers, sharedServices}` |
+| `stop_branches` | `project`, `branches[]?` (vide : toutes) | `{running}` |
+| `sandbox_create` | `project`, `ref?` | `{id, project, ref, services: [{name, container, state, urls}]}` |
+| `sandbox_list` | — | liste des bacs à sable |
+| `sandbox_destroy` | `id` | `{destroyed}` |
+| `containers` | — | `[{name, image, state, status, urls}]` |
+| `logs` | `container`, `tail?` | `[{stream, text}]` |
+| `request_open` | `project`, `source`, `target`, `title?`, `body?` | `{number, title}` |
+| `request_list` | `project`, `all?` | `[{number, title, status, source, target}]` |
+| `request_show` | `project`, `number` | détail, `checks`, `changes`, `conflicts`, `notes`, `reviews` |
+| `request_test` | `project`, `number` | `{passed, detail}` |
+| `request_comment` | `project`, `number`, `body` | `{commented}` |
+| `request_merge` | `project`, `number`, `resolutions?` | `{merged, commit}` |
+
+`urls` est un objet indexé par port du conteneur : `{"80/tcp": "http://localhost:32768"}`.
+
+## Format de configuration
+
+`show_config` renvoie ce format et `commit_config` l'accepte. **Un commit remplace toute la configuration** : partez toujours de `show_config`, modifiez, puis commitez l'ensemble.
+
+```json
+{
+  "facets": [
+    { "kind": "volume", "name": "pgdata" },
+    { "kind": "container", "name": "db",
+      "spec": {
+        "image": "postgres:17-alpine",
+        "env": { "POSTGRES_PASSWORD": "secret:db-password" },
+        "mounts": { "/var/lib/postgresql/data": "volume:pgdata" }
+      },
+      "dependsOn": ["pgdata"] },
+    { "kind": "container", "name": "api",
+      "spec": {
+        "image": "ghcr.io/acme/api:1.5",
+        "ports": ["8080:80/tcp"],
+        "env": { "DATABASE_URL": "postgres://postgres:secret:db-password@db:5432/postgres" },
+        "command": ["serve", "--log=info"],
+        "restart": "unless-stopped"
+      },
+      "dependsOn": ["db"] }
+  ]
+}
+```
+
+Champs de `spec` pour un conteneur :
+
+| Champ | Forme | Notes |
+|---|---|---|
+| `image` | `"nom:tag"` | obligatoire |
+| `ports` | `["hôte:conteneur/proto"]` | publiés sur `localhost` du Mac pour la branche active ; ports libres dans un bac à sable |
+| `env` | `{"CLÉ": "valeur"}` | `secret:<nom>` est remplacé par la valeur du coffre, même au milieu d'une chaîne |
+| `command` | `["arg", …]` | remplace la commande de l'image ; `secret:<nom>` est accepté |
+| `mounts` | `{"/chemin": "volume:<nom>"}` ou `{"/chemin": {"bind": "/Users/…", "readOnly": true}}` | les montages de l'hôte sont refusés par l'essai d'exécution s'ils sont nouveaux |
+| `restart` | `"no"`, `"always"`, `"unless-stopped"`, `"on-failure"` | politique Docker |
+| `sharing` | `"shared"` ou `"isolated"` | force le partage, ou au contraire l'interdit, entre branches |
+
+Les ressources sont reconnues par `kind` + `name`. Renommer une ressource sans changer son `id` (présent dans la sortie de `show_config`) la conserve comme la même ressource dans l'historique. Pour être sûr de ne rien perdre, réutilisez la sortie de `show_config`.
+
+Les secrets ne sont jamais stockés dans la configuration : seuls les noms le sont. Les valeurs vivent dans le trousseau macOS (`origami secret set <nom>`, lu sur l'entrée standard). Le démarrage échoue avec la liste des secrets manquants s'il en manque un.
+
+## Recettes
+
+### Test e2e d'une branche
+
+1. `sandbox_create {project, ref: "feature/x"}` ; notez `id` et les `urls`.
+2. Lancez les tests (Playwright, curl, k6…) contre les URL renvoyées. Un service peut mettre quelques secondes à accepter les connexions : réessayez pendant 30 s environ avant de conclure à un échec.
+3. En cas d'échec, `logs {container}` pour chaque service du bac à sable.
+4. **Toujours** `sandbox_destroy {id}` à la fin, y compris en cas d'échec.
+
+Plusieurs bacs à sable peuvent tourner en parallèle : ports, réseaux et volumes leur sont propres.
+
+### Proposer un changement d'environnement
+
+1. `create_branch {project, name: "feature/redis"}`
+2. `show_config {project, ref: "feature/redis"}`, puis modifier, puis `commit_config {…, branch: "feature/redis", message}`
+3. `request_open {project, source: "feature/redis", target: "main", title, body}`
+4. `request_test {project, number}` : l'essai démarre l'environnement fusionné à part et vérifie que tous les services restent en marche 10 s.
+5. `request_show {project, number}` : toutes les vérifications doivent être `passed`.
+6. Si `main` est protégée, **arrêtez-vous là** et laissez un humain fusionner.
+
+### Résoudre des conflits
+
+`request_show` liste `conflicts` (`id`, `kind`, `base`, `source`, `target`). Passez à `request_merge` un objet `resolutions` qui associe à chaque `id` la valeur `"source"`, `"target"`, `"delete"` ou une valeur JSON.
+
+## Règles et garde-fous
+
+- **Branches protégées** : le serveur MCP ne confirme jamais une opération sur une branche protégée. Un `request_merge` vers `main` protégée échoue avec un message de confirmation requise ; c'est voulu. N'essayez pas de contourner ce blocage.
+- **Montages du Mac et secrets** : un agent ne peut pas en ajouter, ni par `commit_config` ni par une résolution de conflit. Seuls ceux qu'un humain a déjà mis dans la configuration sont utilisables. Si un test en a besoin, demandez à l'utilisateur de les ajouter.
+- Une demande avec des **changements demandés** par un relecteur ne peut pas être fusionnée par l'agent.
+- **Essai d'exécution** : il refuse les montages de l'hôte et les secrets que la branche cible n'utilise pas déjà. Les journaux conservés sont expurgés des valeurs secrètes.
+- **Bacs à sable** : rien n'est publié sur les ports canoniques ; vos tests ne gênent pas la branche active de l'utilisateur.
+- L'historique est en ajout seul : `revert` et `restore` créent de nouveaux commits, rien n'est réécrit.
+- Chaque action est inscrite dans un journal d'audit chaîné (`origami audit`).
+
+## Erreurs fréquentes
+
+| Message | Cause | Que faire |
+|---|---|---|
+| `Le moteur Origami n'est pas démarré` | La VM est arrêtée | Demander à l'utilisateur d'ouvrir Origami, ou lancer `origami-engine run` |
+| `Secrets à renseigner avant de démarrer : …` | Valeur absente du trousseau | Demander à l'utilisateur `origami secret set <nom> -p <projet>` |
+| `Confirmation requise : …` | Branche protégée ou changements demandés | Laisser un humain décider |
+| `conflits à résoudre : …` | Fusion à trois voies en conflit | `request_show`, puis `request_merge` avec `resolutions` |
+| `Essai refusé : nouveau(x) montage(s) de l'hôte` | La source ajoute un montage du Mac | Retirer le montage, ou laisser l'humain démarrer la branche |
+| `Refusé : un agent ne peut pas ajouter …` | Montage du Mac ou référence de secret nouveaux | Demander à l'utilisateur de faire ce changement |
+| `Déjà à jour` | La cible contient déjà la source | Rien à fusionner |

@@ -1,0 +1,23 @@
+# Origami
+
+> Origami fait tourner des environnements de conteneurs sur macOS, dans sa propre VM (Virtualization.framework, Docker dans l'invité), et versionne leur configuration comme du code : projets, branches, commits, diff, fusion à trois voies, demandes de fusion avec vérifications. Un agent IA le pilote par MCP (`origami mcp`, 22 outils) et obtient des bacs à sable éphémères et isolés pour ses tests e2e.
+
+Points essentiels pour un agent :
+
+- Se connecter : `origami mcp` (JSON-RPC 2.0 sur stdio). Le moteur doit être démarré (app Origami ou `origami-engine run`).
+- Test e2e : `sandbox_create {project, ref}` renvoie les URL des services, on lance les tests, puis on appelle **toujours** `sandbox_destroy {id}`.
+- Un commit remplace toute la configuration : lire avec `show_config`, modifier, puis `commit_config`.
+- Garde-fous : aucune fusion dans une branche protégée, aucun ajout de montage du Mac ni de référence de secret par un agent. Les actions sont signées `agent:<nom>`.
+- Les secrets sont référencés par nom (`secret:db-password`) et leurs valeurs sont dans le trousseau macOS.
+
+## Documentation
+
+- [Guide pour agents IA](https://cyprienbrisset.github.io/origami/llm.md) : modèle mental, outils MCP, format de configuration, recettes, garde-fous, erreurs
+- [Tests e2e](https://cyprienbrisset.github.io/origami/e2e.md) : bacs à sable, scripts, essais d'exécution
+- [Référence](https://cyprienbrisset.github.io/origami/reference.md) : CLI, moteur, format de configuration, fichiers
+
+## Optional
+
+- [Architecture technique](https://cyprienbrisset.github.io/origami/architecture.md) : modules, versionnement, plis, mémoire dense, VM
+- [Tout en un fichier](https://cyprienbrisset.github.io/origami/llms-full.txt)
+- [Dépôt](https://github.com/cyprienbrisset/origami)

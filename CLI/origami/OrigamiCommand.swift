@@ -43,9 +43,9 @@ struct Workspace: ParsableArguments {
     @Option(name: [.short, .long], help: "Projet (ou ORIGAMI_PROJECT ; facultatif s'il n'y a qu'un projet).")
     var project: String?
 
-    func origamist() throws -> Origamist {
+    func origamist(actor: String = NSUserName()) throws -> Origamist {
         let path = portfolio ?? ProcessInfo.processInfo.environment["ORIGAMI_PORTFOLIO"] ?? SQLitePortfolio.defaultPath
-        return Origamist(portfolio: try SQLitePortfolio(path: path), actor: NSUserName())
+        return Origamist(portfolio: try SQLitePortfolio(path: path), actor: actor)
     }
 
     /// Ouvre le portfolio et détermine le projet courant.

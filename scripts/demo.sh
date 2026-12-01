@@ -36,4 +36,7 @@ $O branch protect main
 $O merge feature/auth --resolve 'container/api:spec.resources.memory="2Gi"' --yes
 $O branch create qa/regression --from v1.4
 $O commit -b qa/regression -f "$(stack api:1.4.1 512Mi postgres:16)" -m "Correctif de régression"
+# Demande de fusion ouverte, avec discussion.
+$O request open feature/cache --into main --title "Cache Redis devant l'API" --message "Ajoute Redis pour les sessions."
+$O request comment 1 --message "Penser à fixer la version de Redis." --facet container/redis
 rm -rf "$TMP"

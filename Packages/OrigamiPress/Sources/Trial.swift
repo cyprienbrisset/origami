@@ -88,15 +88,20 @@ public struct Trial: Sendable {
 
     /// Montages de l'hôte et secrets nouveaux par rapport à la configuration admise.
     static func refusal(_ pattern: CreasePattern, baseline: CreasePattern?) -> String? {
-        let binds = hostBinds(pattern).subtracting(baseline.map(hostBinds) ?? [])
+        let (binds, names) = novelties(pattern, baselines: baseline.map { [$0] } ?? [])
         if !binds.isEmpty {
             return "Essai refusé : nouveau(x) montage(s) de l'hôte (\(binds.sorted().joined(separator: ", "))). Démarrez la branche vous-même pour l'essayer."
         }
-        let names = secretNames(pattern).subtracting(baseline.map(secretNames) ?? [])
         if !names.isEmpty {
             return "Essai refusé : secret(s) absent(s) de la branche cible (\(names.sorted().joined(separator: ", ")))."
         }
         return nil
+    }
+
+    /// Montages de l'hôte et noms de secrets de `pattern` qu'aucune des configurations admises n'utilise.
+    public static func novelties(_ pattern: CreasePattern, baselines: [CreasePattern]) -> (hostBinds: Set<String>, secrets: Set<String>) {
+        (hostBinds(pattern).subtracting(baselines.flatMap(hostBinds)),
+         secretNames(pattern).subtracting(baselines.flatMap(secretNames)))
     }
 
     static func hostBinds(_ pattern: CreasePattern) -> Set<String> {

@@ -1,0 +1,177 @@
+# Architecture technique
+
+Origami tient en deux parties qui se parlent par un socket :
+
+- un **moteur** (`origami-engine`) qui fait tourner une VM Linux légère, et Docker à l'intérieur, grâce à Virtualization.framework ;
+- un **noyau de versionnement**, qui fait de la configuration des environnements un historique de commits avec branches, fusion à trois voies et demandes de fusion.
+
+L'application SwiftUI, la CLI `origami` et le serveur MCP sont trois façades sur ces deux parties.
+
+```
+ OrigamiApp (SwiftUI)    origami (CLI)    origami mcp (agents IA)
+        │                     │                    │
+        └──────────┬──────────┴──────────┬─────────┘
+                   ▼                     ▼
+          Noyau de versionnement     OrigamiPress (presse)
+          Origamist · Portfolio      PlyPlanner → PressPlan → Press
+          Diagrammer · Interlock     Trial · Sandboxes
+                   │                     │ API Docker (HTTP sur socket Unix)
+                   ▼                     ▼
+            SQLite (catalogue)     ~/.origami/run/docker.sock
+                                         │ SocketRelay
+                                         ▼ vsock 2375 · 2377 · 2378
+                              origami-engine ─ Workshop (VZVirtualMachine)
+                                         │
+                                         ▼
+                        VM Alpine : dockerd · socat · origami-runc · KSM
+```
+
+## Modules
+
+| Module | Rôle | Dépend de |
+|---|---|---|
+| `OrigamiCore` | `JSONValue`, JSON canonique, SHA-256, erreurs | — |
+| `OrigamiDomain` | Modèle : `Sheet`, `Flap`, `Crease`, `CreasePattern`, `Facet`, `Sketch`, `Mount`, `InterlockRequest`, `Note`, `Review`, `Inspection` | Core |
+| `OrigamiDiff` | `Diagrammer` : diff par identité stable, champ par champ (`FoldDiagram`) | Domain |
+| `OrigamiMerge` | `Interlock` : fusion à trois voies, `Tear` (conflit) et `Mend` (résolution) | Diff |
+| `OrigamiBranching` | `Origamist` (façade), `CreaseGraph` (DAG), `Portfolio` (stockage abstrait), `PlyPlanner`, `FoldLayout`, audit chaîné | Merge |
+| `OrigamiPersistence` | `SQLitePortfolio`, migrations incrémentales (schéma v3) | Branching |
+| `OrigamiEngine` | Client de l'API Docker sur socket Unix (`ContainerEngine`, `DockerEngine`), `PatternTracer` (import de conteneurs existants) | Core, Domain |
+| `OrigamiPress` | Matérialisation : `PressPlan`, `Press`, `Trial`, `Sandboxes`, coffre de secrets (Keychain) | Branching, Engine |
+| `OrigamiVirtualization` | `Workshop` (VM), `WorkshopConfiguration`, `SocketRelay`, `PortForwarder` | Core |
+
+Chaque module a sa cible de tests (Swift Testing). `./scripts/test.sh` lance l'ensemble.
+
+### Vocabulaire du code
+
+Le code emprunte son vocabulaire à l'origami ; la CLI et l'interface parlent le langage Git.
+
+| Code | Produit |
+|---|---|
+| `Sheet` | projet |
+| `Flap` | branche |
+| `Crease` | commit |
+| `CreasePattern` | configuration complète (manifest) |
+| `Facet` | ressource |
+| `Sketch` | configuration éditable (sans identités internes) |
+| `Diagrammer` / `FoldDiagram` | diff |
+| `Interlock` / `Tear` / `Mend` | fusion / conflit / résolution |
+| `InterlockRequest` / `Note` / `Review` / `Inspection` | demande de fusion / commentaire / revue / essai |
+| `Portfolio` | catalogue |
+| `Ply` / `PlyPlanner` | pli (service partagé ou propre) / planificateur |
+| `Press` | presse (applique un plan au moteur) |
+| `Workshop` | atelier (la VM) |
+
+## Versionnement
+
+### Commits
+
+Un commit (`Crease`) porte une configuration **complète** (`CreasePattern`), son empreinte SHA-256 sur JSON canonique, ses parents (un, ou deux pour une fusion), son auteur, son message et son type (`normal`, `merge`, `revert`, `restore`). L'historique est en ajout seul : rien n'est réécrit. Les commits forment un DAG (`CreaseGraph`) ; l'ancêtre commun d'une fusion est le plus proche ancêtre commun.
+
+### Identité des ressources
+
+Chaque ressource a un `id` (UUID) stable, distinct de son nom. Le diff et la fusion travaillent par identité : renommer `api` en `backend` est une modification, pas une suppression suivie d'un ajout. À l'import d'une configuration (`Sketch`), les ressources sans `id` sont rapprochées de la version précédente par `kind` + `name`.
+
+### Fusion à trois voies
+
+`Interlock` compare base, source et cible champ par champ (`FieldPath`, par exemple `spec.env.LOG_LEVEL`). Un changement d'un seul côté est repris tel quel. Un même changement des deux côtés est repris une fois. Des changements différents donnent une `Tear` de type `valueConflict`. Supprimer d'un côté ce que l'autre modifie donne une `deleteModify`. Les conflits se résolvent par `Mend` (`keepSource`, `keepTarget`, `manual(valeur)`), adressés par un identifiant lisible (`container/api:spec.image`).
+
+### Demandes de fusion et vérifications
+
+Une `InterlockRequest` relie une branche source et une branche cible. Ses vérifications sont recalculées à chaque lecture :
+
+| Identifiant | Vérification |
+|---|---|
+| `conflicts` | la fusion est possible sans conflit |
+| `pattern` | la configuration fusionnée est valide (noms, dépendances, références) |
+| `runtime` | un essai d'exécution réussi porte sur les têtes **actuelles** des deux branches |
+| `reviews` | aucun relecteur n'a de « changements demandés » non levés |
+
+### Branches protégées et audit
+
+Une branche protégée refuse les commits directs ; ses fusions demandent une confirmation explicite, que le serveur MCP ne donne jamais. Chaque action est inscrite dans un journal d'audit chaîné : chaque entrée contient l'empreinte de la précédente.
+
+### Persistance
+
+`SQLitePortfolio` stocke projets, branches, commits, tags, demandes, notes, revues, essais et audit dans un seul fichier SQLite. Le schéma (v3) est migré pas à pas à l'ouverture. Les dates sont stockées en `timeIntervalSinceReferenceDate` pour être restituées sans perte.
+
+## Exécution
+
+### Plis : ne faire tourner qu'une fois ce qui est commun
+
+`PlyPlanner` reçoit les configurations des branches en marche et les découpe en **plis**. Un pli est une ressource et l'ensemble des branches qui la partagent.
+
+1. Chaque ressource a une empreinte propre (image, environnement, commande, montages…).
+2. On raffine une partition jusqu'à ce qu'elle soit stable. Deux branches partagent un service si son empreinte est identique **et** si ses dépendances sont elles-mêmes partagées par le même groupe.
+3. Un service avec état (volume) n'est partagé que si tous ses consommateurs, y compris transitifs, le sont. Sinon chaque branche reçoit son propre pli, et le volume est cloné depuis la branche d'origine.
+4. `sharing: shared` et `sharing: isolated` imposent la décision.
+
+`PressPlan.make` traduit les plis en ressources Docker : un réseau par branche, un conteneur par pli rattaché aux réseaux des branches membres avec le nom du service comme alias, et un volume par pli de volume. Une empreinte de création est posée en étiquette ; `Press.apply` ne recrée que ce qui a changé, ce qui rend l'opération idempotente.
+
+### Mémoire dense
+
+Partager un conteneur évite de dupliquer un service. Pour des services différents mais bâtis sur la même image de base, Origami fusionne aussi la **mémoire** :
+
+- `origami-runc`, un runtime OCI enveloppant `runc`, lance chaque processus via `origami-ksm-exec` et injecte `PYTHONHASHSEED=0` ;
+- `origami-ksm-exec` active `PR_SET_MEMORY_MERGE` (KSM du noyau) et désactive l'ASLR (`ADDR_NO_RANDOMIZE`), ce qui rend identiques les pages de mêmes binaires et bibliothèques et permet au noyau de les fusionner.
+
+Mesure : six conteneurs Python passent de 130 à 70 Mo, avec 0,2 Mo de mémoire privée chacun. L'option s'active ou se désactive dans `engine.json` (`denseMemory`).
+
+### Secrets
+
+Les configurations ne contiennent que des noms (`secret:db-password`). `PressPlan` résout les valeurs au moment du démarrage depuis le trousseau macOS (service `dev.origami.secrets.<projet>`). Le démarrage échoue en listant toutes les valeurs manquantes. Les valeurs n'apparaissent jamais dans le catalogue, le diff, l'audit ni les sorties de la CLI.
+
+### Essais d'exécution et bacs à sable
+
+`Trial` démarre une configuration sous une étiquette de projet unique, ce qui isole complètement réseau, volumes et noms. Aucun port n'y est publié. L'essai réussit quand tous les services sont en marche et en bonne santé pendant 10 s, puis tout est supprimé. Il refuse les montages du Mac et les secrets absents de la branche cible, et expurge les valeurs secrètes du détail qu'il conserve.
+
+`Sandboxes` reprend le même mécanisme, mais garde l'environnement en marche avec une politique de ports `ephemeral` : chaque port déclaré est publié sur un port libre choisi par Docker, et `SandboxInfo` renvoie les URL. Les étiquettes `dev.origami.sandbox`, `.project` et `.ref` permettent de les lister et de les supprimer.
+
+## Moteur et VM
+
+### Système invité
+
+`scripts/build-guest.sh` télécharge le noyau et le rootfs d'Alpine 3.22, en vérifie les empreintes SHA-256, y ajoute Docker 28, socat et les outils Go d'Origami, puis produit `~/.origami/guest/{vmlinuz,initramfs}`. Un `/init` maison monte un tmpfs, y copie le système, puis lance BusyBox init. Les services (`Guest/alpine/stage2/etc/origami/`) sont :
+
+| Service | Rôle |
+|---|---|
+| `boot.sh` | réseau (DHCP), disque de données ext4 (formaté au premier démarrage), partage virtiofs du dossier personnel, KSM |
+| `dockerd.sh` | Docker, avec `origami-runc` comme runtime par défaut en mémoire dense |
+| `relay.sh` | API Docker exposée sur vsock 2375 |
+| `forward.sh` | relais des ports publiés sur vsock 2378 |
+| `control.sh` | vsock 2377 : une connexion demande l'arrêt propre |
+
+### Hôte
+
+`Workshop` configure une `VZVirtualMachine` : noyau et image de démarrage, disque de données creux, réseau NAT, virtio-vsock, virtiofs (dossier personnel, pour que les montages `-v ~/projet:/app` fonctionnent comme sur Docker Desktop) et console série vers `~/.origami/logs/console.log`. Le binaire est signé avec l'entitlement `com.apple.security.virtualization`.
+
+- `SocketRelay` publie `~/.origami/run/docker.sock` (droits 600). Chaque client reçoit sa propre connexion vsock vers le port 2375.
+- `PortForwarder` surveille les ports publiés par les conteneurs et ouvre, pour chacun, une écoute sur `127.0.0.1` **et** `::1`, jamais sur le réseau local. Chaque connexion traverse vsock (port 2378, en-tête `<port>\n`) vers `127.0.0.1:<port>` dans la VM, ce qui évite toute permission « réseau local » de macOS. Un port déjà occupé sur le Mac n'est pas relayé, et c'est signalé.
+- L'arrêt (Ctrl-C, SIGTERM, ou depuis l'app) passe par vsock 2377 : les conteneurs s'arrêtent proprement et le disque est démonté.
+
+### Sécurité de la VM
+
+Seul le processus hôte peut joindre les ports vsock de l'invité, car le module `vsock_loopback` est interdit dans l'invité et les relais refusent de démarrer s'il est chargé. Les conteneurs ne peuvent donc pas atteindre l'API Docker par vsock. Le socket Docker de l'hôte n'est accessible qu'à l'utilisateur.
+
+## Application
+
+`OrigamiApp` (SwiftUI, macOS 15) suit la direction artistique **Kami**, inspirée du papier japonais :
+
+- palette washi : chaque branche a sa couleur de papier (kon, wakatake, yamabuki, momo…) et la feuille est dessinée avec un coin plié ;
+- graphe des commits en notation de pliage ;
+- typographie Hiragino Sans ;
+- animation de lancement : une grue en origami se déplie pour devenir la fenêtre.
+
+Les vues reposent sur des modèles `@Observable` : `FoldingTable` (catalogue), `EngineDesk` (moteur Docker), `PressDesk` (branches en marche), `EngineController` (démarrage et arrêt du moteur embarqué). L'app embarque `origami-engine`, signé, dans `Contents/MacOS`.
+
+## Construire et tester
+
+```bash
+swift build                      # tout
+./scripts/test.sh                # tests (Swift Testing, y compris avec les seules Command Line Tools)
+./scripts/build-guest.sh         # système invité (nécessite Go)
+./scripts/build-engine.sh        # moteur signé
+./scripts/bundle-app.sh          # build/Origami.app
+```
+
+La compilation se fait en `debug` : le mode `release` bloque actuellement le compilateur Swift sur Intel.
