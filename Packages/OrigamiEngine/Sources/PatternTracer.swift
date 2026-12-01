@@ -71,6 +71,10 @@ public enum PatternTracer {
         return String(name.prefix(63)).isEmpty ? "ressource" : String(name.prefix(63))
     }
 
+    /// Options courtes qui portent un mot de passe dans les outils courants
+    /// (`mysql -pSECRET`, `redis-cli -a x`) ; une valeur purement numérique (un port) est gardée.
+    private static let sensitiveShortFlags: Set<Character> = ["a", "p", "P", "k", "K", "w", "W"]
+
     /// Remplace les valeurs secrètes d'une ligne de commande par la référence renvoyée par `secret`
     /// (appelé avec un nom lisible : `requirepass`, `password`, `arg-3`).
     static func redactArguments(_ arguments: [String], secret: (String) -> String) -> [String] {
@@ -78,17 +82,34 @@ public enum PatternTracer {
         var index = 0
         while index < arguments.count {
             let argument = arguments[index]
-            let flag = argument.drop { $0 == "-" }
-            if argument.hasPrefix("-"), let equals = flag.firstIndex(of: "=") {
+            let dashes = argument.prefix { $0 == "-" }.count
+            let flag = argument.dropFirst(dashes)
+            if argument.contains(where: \.isWhitespace) {
+                // Script (`sh -c "…"`) : on masque à l'intérieur de la chaîne.
+                result.append(redactInline(argument, secret: { secret("\($0)-\(index)") }))
+            } else if dashes > 0, let equals = flag.firstIndex(of: "=") {
                 // --password=valeur
                 let name = String(flag[..<equals])
                 let value = String(flag[flag.index(after: equals)...])
-                result.append(isSensitive(name, value: value) ? "\(argument.prefix(argument.count - flag.count))\(name)=\(secret(name))" : argument)
-            } else if argument.hasPrefix("-"), isSensitive(String(flag)), index + 1 < arguments.count, !arguments[index + 1].hasPrefix("-") {
-                // --requirepass valeur
+                result.append(isSensitive(name, value: value) ? "\(argument.prefix(dashes))\(name)=\(secret(name))" : argument)
+            } else if dashes > 0, isSensitive(String(flag)), index + 1 < arguments.count {
+                // --requirepass valeur : la valeur suivante est masquée sans condition.
                 result.append(argument)
                 result.append(secret(String(flag)))
                 index += 1
+            } else if dashes == 1, let letter = flag.first, sensitiveShortFlags.contains(letter) {
+                let attached = String(flag.dropFirst())
+                if !attached.isEmpty {
+                    // -pSECRET
+                    result.append(attached.allSatisfy(\.isNumber) ? argument : "-\(letter)\(secret("\(letter)-\(index)"))")
+                } else if index + 1 < arguments.count, !arguments[index + 1].allSatisfy(\.isNumber) {
+                    // -a valeur
+                    result.append(argument)
+                    result.append(secret("\(letter)-\(index)"))
+                    index += 1
+                } else {
+                    result.append(argument)
+                }
             } else if looksSecret(argument) {
                 result.append(secret("arg-\(index)"))
             } else {
@@ -99,9 +120,47 @@ public enum PatternTracer {
         return result
     }
 
+    /// Masque les secrets à l'intérieur d'une chaîne de script : `--password=x`, `--token x`,
+    /// `PASSWORD=x`, URL avec mot de passe, jeton long.
+    static func redactInline(_ text: String, secret: (String) -> String) -> String {
+        var tokens = text.split(separator: " ", omittingEmptySubsequences: false).map(String.init)
+        var index = 0
+        while index < tokens.count {
+            let token = tokens[index]
+            let dashes = token.prefix { $0 == "-" }.count
+            let body = token.dropFirst(dashes)
+            if let equals = body.firstIndex(of: "=") {
+                let name = String(body[..<equals])
+                let value = String(body[body.index(after: equals)...])
+                if isSensitive(name, value: value) {
+                    tokens[index] = "\(token.prefix(dashes))\(name)=\(secret(name))"
+                }
+            } else if dashes > 0, isSensitive(String(body)), index + 1 < tokens.count {
+                tokens[index + 1] = secret(String(body))
+                index += 1
+            } else if looksSecret(token.trimmingCharacters(in: CharacterSet(charactersIn: "\"'"))) {
+                tokens[index] = secret("arg")
+            }
+            index += 1
+        }
+        return tokens.joined(separator: " ")
+    }
+
     public static func trace(project: String, specimens: [Specimen]) -> Tracing {
         var facets: [String: FacetSketch] = [:]
         var secrets: [String] = []
+        var secretNames = Set<String>()
+
+        /// Nom de secret unique : deux secrets d'origine différente ne se confondent jamais.
+        func uniqueSecretName(_ base: String) -> String {
+            var candidate = resourceName(base)
+            var suffix = 2
+            while !secretNames.insert(candidate).inserted {
+                candidate = resourceName("\(base)-\(suffix)")
+                suffix += 1
+            }
+            return candidate
+        }
 
         func add(_ facet: FacetSketch) {
             facets["\(facet.kind.rawValue)/\(facet.name)"] = facets["\(facet.kind.rawValue)/\(facet.name)"] ?? facet
@@ -129,7 +188,7 @@ public enum PatternTracer {
                 let key = String(entry[..<equals])
                 let value = String(entry[entry.index(after: equals)...])
                 if isSensitive(key, value: value) {
-                    let secretName = resourceName("\(name)-\(key)")
+                    let secretName = uniqueSecretName("\(name)-\(key)")
                     add(FacetSketch(kind: .secretReference, name: secretName, spec: .object([
                         "ref": .string("keychain://origami/\(resourceName(project))/\(secretName)"),
                     ])))
@@ -147,7 +206,7 @@ public enum PatternTracer {
             if let command = config["Cmd"], command != .null, command != imageConfig["Cmd"] {
                 let arguments = (command.arrayValue ?? []).compactMap(\.stringValue)
                 let redacted = redactArguments(arguments) { flag in
-                    let secretName = resourceName("\(name)-\(flag)")
+                    let secretName = uniqueSecretName("\(name)-\(flag)")
                     add(FacetSketch(kind: .secretReference, name: secretName, spec: .object([
                         "ref": .string("keychain://origami/\(resourceName(project))/\(secretName)"),
                     ])))

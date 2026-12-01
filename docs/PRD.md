@@ -35,6 +35,7 @@
 | A18 | Poste de développement | L'équipe développe aujourd'hui sur Mac Intel | Le produit cible Apple Silicon, mais le développement se fait aussi sur Intel : le cœur (domaine, graphe, diff, merge, persistance, CLI) est indépendant de l'architecture ; seules les briques de virtualisation et de stockage dans la VM seront validées sur Apple Silicon | §12.1 |
 | A20 | Positionnement | Le PRD ne décrivait que la fonction de branching | Origami est une **alternative à OrbStack** : runtime local complet (conteneurs compatibles Docker, machines Linux, Kubernetes) dont l'élément différenciant est le versionnement d'environnements façon GitHub (branches, demandes de fusion, vérifications, lien Git, forks). Socle plateforme et logique GitHub ajoutés | §19, §20 |
 | A21 | Ordre de développement | — | Deux pistes menées en parallèle : interface et client **API Docker**, et **moteur Origami** (VM Virtualization.framework) qui expose cette API | §19.3 |
+| A23 | Mutualisation | — | Les services identiques entre branches tournent une seule fois (pli commun) ; seuls les services divergents sont dupliqués (pli supérieur) | §21 |
 | A22 | Autonomie | Le client pouvait se connecter à OrbStack, Docker Desktop ou Colima | **Origami est 100 % autonome** : aucun moteur tiers, l'application ne parle qu'au moteur Origami | §19.3 |
 | A19 | Vocabulaire du code | — | Les types Swift reprennent le vocabulaire de l'origami ; l'interface et la CLI gardent le vocabulaire de Git | §4.5 |
 
@@ -602,6 +603,7 @@ Les utilisateurs manipulent des notions familières de Git (branche, commit, mer
 | Catalogue (persistance) | `Portfolio`, `SQLitePortfolio` | Le portfolio où l'artiste range ses œuvres |
 | Graphe de commits | `CreaseGraph` | — |
 | Moteur de branching | `Origamist` | Celui qui plie |
+| Couche d'exécution partagée ou propre à une branche | `Ply`, `PlyPlanner` | Le pli de papier : une épaisseur (*ply* : une couche) |
 | Environnement matérialisé (à venir) | `FoldedModel` | Le modèle plié, prêt à être exposé |
 | Snapshot de données (à venir) | `Imprint` | L'empreinte laissée par le modèle |
 
@@ -1591,3 +1593,39 @@ Cycle : **ouverte → (vérifications) → approuvée → fusionnée**, ou **fer
 
 - **Enveloppe :** export d'une branche (historique des versions et patrons, sans secrets ni données par défaut) dans un fichier `.origami`.
 - **Fork :** import d'une enveloppe comme nouveau projet ou nouvelle branche, en conservant les identités de ressources pour permettre un merge ultérieur.
+
+## 21. Plis : mutualisation des ressources locales
+
+Objectif : faire tourner plusieurs branches d'un même projet en consommant le minimum de CPU, de mémoire et de disque. **Ce qui est identique entre branches tourne une seule fois ; seul ce qui diverge est dupliqué.**
+
+### 21.1 Principe
+
+| Couche | Contenu | Instances |
+|--------|---------|-----------|
+| **Pli commun** | Services dont la configuration et les dépendances sont identiques dans plusieurs branches | Une seule instance, partagée par ces branches |
+| **Pli supérieur** | Services qui divergent (configuration modifiée, ou dépendance divergente) | Une instance par branche |
+
+Exemple : `main` et `feature/auth` ne diffèrent que par l'image de l'API. Le réseau et le cache Redis tournent une fois ; l'API et le worker qui en dépend tournent deux fois. Avec trois branches identiques, 6 instances au lieu de 18.
+
+### 21.2 Règles de partage (`PlyPlanner`)
+
+1. Une face est partagée par un groupe de branches si sa configuration est identique **et** si chacune de ses dépendances est partagée par ce même groupe (même instance).
+2. Une face **avec état** (volume monté, volume, PVC, StatefulSet) n'est partagée que si tous ses consommateurs le sont aussi par le même groupe. Sinon une branche de travail écrirait dans les données d'une autre. Elle est alors dupliquée avec un **volume cloné en copie à l'écriture** : seules les écritures consomment du disque.
+3. `spec.sharing: shared` force le partage d'une face avec état (données communes assumées, par exemple une base de référence en lecture) ; `spec.sharing: isolated` interdit tout partage (par exemple un cache qui ne doit pas mélanger les branches).
+4. Le calcul est un raffinement de partition : les groupes ne peuvent que se scinder, il termine toujours, y compris avec des dépendances cycliques.
+
+### 21.3 Matérialisation par le moteur
+
+- Chaque branche a son réseau ; une instance commune est rattachée aux réseaux de toutes les branches qu'elle sert, avec le même nom DNS (`postgres`, `redis`), si bien que chaque branche la voit comme la sienne.
+- Nommage : `origami-<projet>-pli-<empreinte>-<service>` pour un pli commun, `origami-<projet>-<branche>-<service>` pour un pli supérieur.
+- Quand une branche diverge (nouveau commit), le moteur recalcule le plan : seules les instances dont le pli change sont créées, déplacées ou arrêtées.
+- L'interface affiche, pour chaque branche, ce qui est commun et ce qui lui est propre, et l'économie réalisée (instances, mémoire).
+
+### 21.4 Mutualisation à tous les niveaux
+
+| Niveau | Mécanisme | Statut |
+|--------|-----------|--------|
+| Processus | Plis communs (`PlyPlanner`) | Planificateur livré, matérialisation à venir |
+| Images | Couches OCI adressées par contenu, partagées par toutes les branches (overlayfs) | Natif dans le moteur |
+| Volumes | Clones copie à l'écriture des données pour les plis supérieurs | À venir (stockage Btrfs, §5) |
+| Mémoire | Fusion des pages identiques entre instances dupliquées (KSM du noyau invité) | À évaluer |

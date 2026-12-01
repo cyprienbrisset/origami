@@ -1,0 +1,156 @@
+import Foundation
+import OrigamiCore
+import OrigamiDomain
+
+/// Un pli : une instance en marche d'une face, partagée par une ou plusieurs branches.
+/// Un pli commun sert plusieurs branches ; un pli supérieur n'en sert qu'une.
+public struct Ply: Hashable, Sendable, Identifiable {
+    public let facetID: UUID
+    public let facetName: String
+    public let kind: FacetKind
+    /// Empreinte de la version de la face (configuration + dépendances résolues).
+    public let fingerprint: String
+    /// Branches servies par cette instance, triées.
+    public let flaps: [UUID]
+    public let stateful: Bool
+
+    public var id: String { "\(facetID.uuidString)-\(flaps.map(\.uuidString).joined(separator: ","))" }
+    public var isShared: Bool { flaps.count > 1 }
+}
+
+/// Plan d'exécution de plusieurs branches d'une même feuille.
+public struct PlyPlan: Sendable {
+    public let plies: [Ply]
+    /// Nombre d'instances si chaque branche faisait tourner tous ses services.
+    public let naiveInstances: Int
+
+    public var instances: Int { plies.count }
+    public var savedInstances: Int { naiveInstances - instances }
+
+    /// Plis qui servent une branche donnée.
+    public func plies(for flap: UUID) -> [Ply] {
+        plies.filter { $0.flaps.contains(flap) }
+    }
+}
+
+/// Découpe des branches en couches : ce qui est identique tourne une seule fois (pli commun),
+/// seul ce qui diverge est dupliqué (pli supérieur).
+///
+/// Règles :
+/// 1. Deux branches partagent une face si sa configuration est identique **et** si toutes ses
+///    dépendances sont elles-mêmes partagées par ces mêmes branches (même instance).
+/// 2. Une face avec état (volume monté) n'est partagée que si tous les services qui en dépendent
+///    sont partagés par le même groupe de branches, ou si elle est déclarée `sharing: shared`.
+///    Sinon une branche de travail écrirait dans les données d'une autre.
+/// 3. Une face déclarée `sharing: isolated` n'est jamais partagée.
+public enum PlyPlanner {
+    public static func plan(_ patterns: [UUID: CreasePattern]) -> PlyPlan {
+        let flaps = patterns.keys.sorted { $0.uuidString < $1.uuidString }
+        var naive = 0
+        // Faces présentes dans chaque branche.
+        var facets: [UUID: [UUID: Facet]] = [:] // identité → branche → face
+        for flap in flaps {
+            for facet in patterns[flap]!.facets {
+                facets[facet.id, default: [:]][flap] = facet
+                naive += 1
+            }
+        }
+
+        // Partition des branches pour chaque face : l'étiquette d'une branche est l'ensemble des
+        // branches qui partagent la même instance. Départ : même configuration (et pas `isolated`).
+        var label: [UUID: [UUID: String]] = [:] // identité → branche → étiquette
+        func relabel(_ identity: UUID, by key: (UUID) -> String) -> Bool {
+            guard let byFlap = facets[identity] else { return false }
+            let groups = Dictionary(grouping: byFlap.keys, by: key)
+            var changed = false
+            for members in groups.values {
+                let name = members.map(\.uuidString).sorted().joined(separator: ",")
+                for flap in members where label[identity]?[flap] != name {
+                    label[identity, default: [:]][flap] = name
+                    changed = true
+                }
+            }
+            return changed
+        }
+        for (identity, byFlap) in facets {
+            _ = relabel(identity) { flap in
+                let facet = byFlap[flap]!
+                return ownFingerprint(facet) + (sharingPolicy(facet) == "isolated" ? flap.uuidString : "")
+            }
+        }
+
+        // Raffinement jusqu'au point fixe. Les groupes ne peuvent que se scinder (l'étiquette
+        // précédente fait partie de la clé), donc l'algorithme termine, même avec des cycles
+        // entre une base de données et ses consommateurs.
+        let dependents = reverseDependencies(patterns)
+        var changed = true
+        while changed {
+            changed = false
+            for (identity, byFlap) in facets {
+                let refined = relabel(identity) { flap in
+                    let facet = byFlap[flap]!
+                    var key = label[identity]![flap]!
+                    for dependency in facet.dependencies.sorted(by: { $0.uuidString < $1.uuidString }) {
+                        key += "|d:" + (label[dependency]?[flap] ?? "absent")
+                    }
+                    if isStateful(facet), sharingPolicy(facet) != "shared" {
+                        for consumer in (dependents[flap]?[identity] ?? []).sorted(by: { $0.uuidString < $1.uuidString }) {
+                            key += "|c:" + (label[consumer]?[flap] ?? "absent")
+                        }
+                    }
+                    return key
+                }
+                changed = changed || refined
+            }
+        }
+
+        var plies: [Ply] = []
+        for (identity, byFlap) in facets {
+            let grouped = Dictionary(grouping: byFlap.keys, by: { label[identity]![$0]! })
+            for (_, members) in grouped {
+                let sample = byFlap[members[0]]!
+                plies.append(Ply(
+                    facetID: identity,
+                    facetName: sample.name,
+                    kind: sample.kind,
+                    fingerprint: ownFingerprint(sample),
+                    flaps: members.sorted { $0.uuidString < $1.uuidString },
+                    stateful: isStateful(sample)
+                ))
+            }
+        }
+        plies.sort { ($0.kind.rawValue, $0.facetName, $0.flaps.count) < ($1.kind.rawValue, $1.facetName, $1.flaps.count) }
+        return PlyPlan(plies: plies, naiveInstances: naive)
+    }
+
+    /// Empreinte de la face seule (type, nom, spec) — sans ses dépendances.
+    static func ownFingerprint(_ facet: Facet) -> String {
+        let spec = (try? CanonicalJSON.encode(facet.spec)).map { String(decoding: $0, as: UTF8.self) } ?? ""
+        return Digest.sha256("\(facet.kind.rawValue)/\(facet.name)/\(spec)")
+    }
+
+    /// Une face a un état si elle monte un volume, ou si c'est elle-même un volume.
+    static func isStateful(_ facet: Facet) -> Bool {
+        if facet.kind == .volume || facet.kind == .persistentVolumeClaim || facet.kind == .statefulSet { return true }
+        let mounts = facet.spec.objectValue?["mounts"]?.objectValue ?? [:]
+        return mounts.values.contains { $0.stringValue?.hasPrefix("volume:") == true }
+    }
+
+    /// `spec.sharing` : `shared` (données communes assumées), `isolated` (jamais partagée) ou absent.
+    static func sharingPolicy(_ facet: Facet) -> String? {
+        facet.spec.objectValue?["sharing"]?.stringValue
+    }
+
+    /// Pour chaque branche : face → faces qui en dépendent (directement).
+    private static func reverseDependencies(_ patterns: [UUID: CreasePattern]) -> [UUID: [UUID: Set<UUID>]] {
+        var result: [UUID: [UUID: Set<UUID>]] = [:]
+        for (flap, pattern) in patterns {
+            for facet in pattern.facets {
+                for dependency in facet.dependencies {
+                    result[flap, default: [:]][dependency, default: []].insert(facet.id)
+                }
+            }
+        }
+        return result
+    }
+}

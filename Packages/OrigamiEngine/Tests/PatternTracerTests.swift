@@ -99,6 +99,33 @@ private func specimens() throws -> [PatternTracer.Specimen] {
     #expect(names == ["requirepass", "password", "arg-6"])
 }
 
+@Test func evasiveCommandFormsAreRedacted() {
+    func redact(_ arguments: [String]) -> [String] {
+        PatternTracer.redactArguments(arguments) { "secret:\($0)" }
+    }
+    // Valeur commençant par un tiret.
+    #expect(redact(["app", "--password", "-Xy9!"]) == ["app", "--password", "secret:password"])
+    // Option courte collée ou séparée ; un port numérique est conservé.
+    #expect(redact(["mysql", "-pS3cret", "-h", "db"]) == ["mysql", "-psecret:p-1", "-h", "db"])
+    #expect(redact(["redis-cli", "-a", "hunter2"]) == ["redis-cli", "-a", "secret:a-1"])
+    #expect(redact(["psql", "-p", "5432"]) == ["psql", "-p", "5432"])
+    // Script sh -c.
+    let script = redact(["sh", "-c", "app --password=hunter2 --token abc && PGPASSWORD=pw psql"])
+    #expect(!script[2].contains("hunter2") && !script[2].contains("abc") && !script[2].contains("=pw "))
+}
+
+@Test func secretNamesNeverCollide() throws {
+    let container = try json("""
+    {"Name":"/app","Config":{"Image":"app:1","Cmd":["app","--db-password","a","--db_password","b"],
+     "Env":["DB_PASSWORD=c"],"Labels":{}},"HostConfig":{},"Mounts":[],"NetworkSettings":{"Networks":{}}}
+    """)
+    let tracing = PatternTracer.trace(project: "shop", specimens: [.init(container: container, image: nil)])
+    let names = tracing.sketch.facets.filter { $0.kind == .secretReference }.map(\.name)
+    #expect(names.count == 3)
+    #expect(Set(names).count == 3)
+    _ = try tracing.sketch.crease(kind: .full, previous: nil)
+}
+
 @Test func tracedCommandNeverContainsTheSecret() throws {
     let container = try json("""
     {"Name":"/cache","Config":{"Image":"redis:7","Cmd":["redis-server","--requirepass","hunter2"],"Env":[],"Labels":{}},
