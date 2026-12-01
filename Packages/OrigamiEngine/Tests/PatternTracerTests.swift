@@ -49,7 +49,7 @@ private func specimens() throws -> [PatternTracer.Specimen] {
     let web = try #require(byName["container/web"]?.spec?.objectValue)
     #expect(web["ports"] == .array([.string("8088:80/tcp")]))
     #expect(web["env"] == nil)
-    #expect(web["mounts"] == .object(["/usr/share/nginx/html": .string("bind:/Users/dev/site")]))
+    #expect(web["mounts"] == .object(["/usr/share/nginx/html": .object(["bind": .string("/Users/dev/site")])]))
 
     #expect(tracing.secrets == ["POSTGRES_PASSWORD"])
     let pattern = try tracing.sketch.crease(kind: .full, previous: nil)

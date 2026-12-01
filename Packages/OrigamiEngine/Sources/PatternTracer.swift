@@ -234,7 +234,9 @@ public enum PatternTracer {
                     mounts[destination] = .string("volume:\(volumeName)")
                     dependsOn.append("volume/\(volumeName)")
                 case "bind":
-                    if let source = mount["Source"]?.stringValue { mounts[destination] = .string("bind:\(source)") }
+                    if let source = mount["Source"]?.stringValue {
+                        mounts[destination] = Mount.bind(path: source, readOnly: mount["RW"] == .bool(false)).jsonValue
+                    }
                 default:
                     continue
                 }

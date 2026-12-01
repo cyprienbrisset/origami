@@ -130,16 +130,10 @@ public enum PlyPlanner {
     }
 
     /// Une face a un état si c'est un volume, ou si elle monte un volume ou un dossier de l'hôte
-    /// en écriture (`bind:` sans `:ro`).
+    /// en écriture (voir `Mount`).
     static func isStateful(_ facet: Facet) -> Bool {
         if facet.kind == .volume || facet.kind == .persistentVolumeClaim || facet.kind == .statefulSet { return true }
-        let mounts = facet.spec.objectValue?["mounts"]?.objectValue ?? [:]
-        return mounts.values.contains { value in
-            guard let mount = value.stringValue else { return true }
-            if mount.hasPrefix("volume:") { return true }
-            if mount.hasPrefix("bind:") { return !mount.hasSuffix(":ro") }
-            return true
-        }
+        return facet.mounts.values.contains(where: Mount.isWritable)
     }
 
     /// `spec.sharing` : `shared` (données communes assumées), `isolated` (jamais partagée) ou absent.

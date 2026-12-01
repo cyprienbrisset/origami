@@ -120,10 +120,14 @@ private func instances(_ plan: PlyPlan, _ facet: UUID) -> Int {
 }
 
 @Test func writableHostMountsAreStateful() {
-    let site = Facet(kind: .container, name: "web", spec: .object(["mounts": .object(["/srv": .string("bind:/Users/dev/site")])]))
-    let readOnly = Facet(kind: .container, name: "web", spec: .object(["mounts": .object(["/srv": .string("bind:/Users/dev/site:ro")])]))
-    #expect(PlyPlanner.isStateful(site))
-    #expect(!PlyPlanner.isStateful(readOnly))
+    func web(_ mount: JSONValue) -> Facet {
+        Facet(kind: .container, name: "web", spec: .object(["mounts": .object(["/srv": mount])]))
+    }
+    #expect(PlyPlanner.isStateful(web(.string("bind:/Users/dev/site"))))
+    #expect(!PlyPlanner.isStateful(web(Mount.bind(path: "/Users/dev/site", readOnly: true).jsonValue)))
+    // Un chemin qui se termine par « :ro » n'est pas une option : le montage reste modifiable.
+    #expect(PlyPlanner.isStateful(web(.string("bind:/Users/dev/site:ro"))))
+    #expect(PlyPlanner.isStateful(web(.object(["bind": .string("/Users/dev/x:ro")]))))
 }
 
 @Test func plannerTerminatesWithStatefulCycles() {
