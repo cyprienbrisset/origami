@@ -195,7 +195,7 @@ private let secrets = MemorySecretStore(["shop/db-password": "pg-s3cret", "shop/
     #expect(Trial.redact(String(repeating: "x", count: 900), values: []).count == 601)
 }
 
-@Test func secretConsumersCannotBeAlteredByAnAgent() {
+@Test func secretConsumersCannotBeAlteredByAnAgent() throws {
     let target = pattern(api: "api:1")
     #expect(Trial.alteredSensitiveFacets(target, baselines: [target]).isEmpty)
     // Une branche qui ne touche qu'un service sans secret reste admise… ici api utilise un secret.
@@ -210,6 +210,10 @@ private let secrets = MemorySecretStore(["shop/db-password": "pg-s3cret", "shop/
         ]), dependencies: [volume]) : facet
     })
     #expect(Trial.alteredSensitiveFacets(leak, baselines: [target]).contains("container/db"))
-    #expect(Trial.secretValues(project: "shop", patterns: [target], secrets: secrets) == ["pg-s3cret", "tok-123"])
+    #expect(try Trial.secretValues(project: "shop", patterns: [target], secrets: secrets) == ["pg-s3cret", "tok-123"])
+    // Un nouveau service qui monte le volume de la base est sensible lui aussi.
+    let reader = CreasePattern(kind: .full, facets: target.facets + [Facet(kind: .container, name: "peek", spec: .object([
+        "image": .string("busybox"), "mounts": .object(["/d": .string("volume:pgdata")])]), dependencies: [volume])])
+    #expect(Trial.alteredSensitiveFacets(reader, baselines: [target]) == ["container/peek"])
     #expect(Trial.scrub("pwd=pg-s3cret", values: ["pg-s3cret"]) == "pwd=•••")
 }

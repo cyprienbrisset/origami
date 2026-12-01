@@ -110,21 +110,38 @@ public struct Trial: Sendable {
     /// reçoit un secret ou rattacher un montage admis à un autre service suffirait à faire fuir des
     /// données : un tel changement doit venir d'un humain.
     public static func alteredSensitiveFacets(_ pattern: CreasePattern, baselines: [CreasePattern]) -> [String] {
-        pattern.facets.filter { facet in
-            let alone = CreasePattern(kind: pattern.kind, facets: [facet])
-            return !(secretNames(alone).isEmpty && hostBinds(alone).isEmpty)
-                && !baselines.contains { $0.facet(facet.id).map { $0.spec == facet.spec && Set($0.dependencies) == Set(facet.dependencies) && $0.kind == facet.kind } ?? false }
+        // Volumes des services sensibles admis : y accéder, c'est accéder à leurs données.
+        let guarded = Set(baselines.flatMap { baseline in
+            baseline.facets.filter { isSensitive($0, guarded: []) }.flatMap(volumes)
+        })
+        return pattern.facets.filter { facet in
+            isSensitive(facet, guarded: guarded) && !baselines.contains { baseline in
+                baseline.facet(facet.id).map {
+                    $0.kind == facet.kind && $0.name == facet.name && $0.spec == facet.spec
+                        && Set($0.dependencies) == Set(facet.dependencies)
+                } ?? false
+            }
         }.map(\.qualifiedName).sorted()
     }
 
+    static func isSensitive(_ facet: Facet, guarded: Set<String>) -> Bool {
+        let alone = CreasePattern(kind: .full, facets: [facet])
+        return !secretNames(alone).isEmpty || !hostBinds(alone).isEmpty || !guarded.isDisjoint(with: volumes(facet))
+    }
+
+    static func volumes(_ facet: Facet) -> [String] {
+        facet.mounts.values.compactMap { if case .volume(let name)? = Mount($0) { name } else { nil } }
+    }
+
     /// Valeurs des secrets référencés par ces configurations, pour les retirer d'un texte.
-    public static func secretValues(project: String, patterns: [CreasePattern], secrets: SecretStore) -> Set<String> {
-        let recorder = RecordingSecretStore(secrets)
-        var missing = Set<String>()
+    /// Échoue si un secret ne peut pas être lu (trousseau verrouillé…) : mieux vaut ne rien
+    /// montrer que montrer un texte qu'on n'a pas pu expurger.
+    public static func secretValues(project: String, patterns: [CreasePattern], secrets: SecretStore) throws -> Set<String> {
+        var values = Set<String>()
         for name in patterns.reduce(into: Set<String>(), { $0.formUnion(secretNames($1)) }) {
-            _ = PressPlan.resolve("secret:\(name)", project: project, secrets: recorder, missing: &missing)
+            if let value = try secrets.value(project: PressPlan.dns(project), name: name) { values.insert(value) }
         }
-        return recorder.values
+        return values
     }
 
     /// Retire les valeurs secrètes d'un texte, sans le tronquer.

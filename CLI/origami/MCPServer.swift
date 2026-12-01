@@ -249,12 +249,18 @@ final class MCPServer {
         }
     }
 
-    /// Valeurs de tous les secrets utilisés par les branches des projets, à retirer des journaux.
-    private func knownSecretValues() -> Set<String> {
+    /// Valeurs de tous les secrets référencés par n'importe quel commit (un conteneur, un bac à sable
+    /// ou un essai peut tourner sur une version ancienne), à retirer des journaux. Échoue plutôt que
+    /// de renvoyer un journal qu'on n'aurait pas pu expurger.
+    private func knownSecretValues() throws -> Set<String> {
         var values = Set<String>()
-        for sheet in (try? origamist.portfolio.sheets()) ?? [] {
-            let patterns = ((try? origamist.portfolio.flaps(sheetID: sheet.id)) ?? []).compactMap { try? origamist.pattern(at: $0.name, in: sheet) }
-            values.formUnion(Trial.secretValues(project: sheet.name, patterns: patterns, secrets: KeychainSecretStore()))
+        for sheet in try origamist.portfolio.sheets() {
+            let patterns = try origamist.portfolio.creases(sheetID: sheet.id, idPrefix: "").map { try origamist.pattern(at: $0.id.uuidString, in: sheet) }
+            do {
+                values.formUnion(try Trial.secretValues(project: sheet.name, patterns: patterns, secrets: KeychainSecretStore()))
+            } catch {
+                throw ToolError("Journaux non affichés : impossible de lire les secrets de \(sheet.name) pour les masquer (\(error.localizedDescription)).")
+            }
         }
         return values
     }
@@ -370,7 +376,7 @@ final class MCPServer {
                 throw ToolError("conteneur introuvable : \(wanted)")
             }
             let lines = try await engine.logs(container: container.id, tail: (try? arguments.integer("tail")) ?? 100)
-            let secrets = knownSecretValues()
+            let secrets = try knownSecretValues()
             return .array(lines.map {
                 .object(["stream": .string($0.stream == .stderr ? "stderr" : "stdout"), "text": .string(Trial.scrub($0.text, values: secrets))])
             })
