@@ -150,7 +150,7 @@ Plusieurs bacs à sable peuvent tourner en parallèle : ports, réseaux et volum
 ## Règles et garde-fous
 
 - **Branches protégées** : le serveur MCP ne confirme jamais une opération sur une branche protégée. Un `request_merge` vers `main` protégée échoue avec un message de confirmation requise ; c'est voulu. N'essayez pas de contourner ce blocage.
-- **Montages du Mac et secrets** : un agent ne peut pas en ajouter, ni par `commit_config` ni par une résolution de conflit. Seuls ceux qu'un humain a déjà mis dans la configuration sont utilisables. Si un test en a besoin, demandez à l'utilisateur de les ajouter.
+- **Montages du Mac et secrets** : un agent ne peut ni en ajouter, ni créer ou modifier un service qui reçoit un secret ou monte un dossier du Mac, que ce soit par `commit_config` ou par une résolution de conflit. Ces services doivent rester identiques à la version validée par un humain ; les autres services se modifient librement. Si un test en a besoin, demandez à l'utilisateur. Les journaux renvoyés par `logs` sont expurgés des valeurs secrètes connues.
 - Une demande avec des **changements demandés** par un relecteur ne peut pas être fusionnée par l'agent.
 - **Essai d'exécution** : il refuse les montages de l'hôte et les secrets que la branche cible n'utilise pas déjà. Les journaux conservés sont expurgés des valeurs secrètes.
 - **Bacs à sable** : rien n'est publié sur les ports canoniques ; vos tests ne gênent pas la branche active de l'utilisateur.

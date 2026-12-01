@@ -243,6 +243,20 @@ final class MCPServer {
         if !secrets.isEmpty {
             throw ToolError("Refusé : un agent ne peut pas ajouter de référence de secret (\(secrets.sorted().joined(separator: ", "))). Demandez à l'utilisateur de l'ajouter lui-même.")
         }
+        let altered = Trial.alteredSensitiveFacets(pattern, baselines: baselines)
+        if !altered.isEmpty {
+            throw ToolError("Refusé : un agent ne peut pas créer ni modifier un service qui reçoit un secret ou monte un dossier du Mac (\(altered.joined(separator: ", "))). Demandez à l'utilisateur de faire ce changement.")
+        }
+    }
+
+    /// Valeurs de tous les secrets utilisés par les branches des projets, à retirer des journaux.
+    private func knownSecretValues() -> Set<String> {
+        var values = Set<String>()
+        for sheet in (try? origamist.portfolio.sheets()) ?? [] {
+            let patterns = ((try? origamist.portfolio.flaps(sheetID: sheet.id)) ?? []).compactMap { try? origamist.pattern(at: $0.name, in: sheet) }
+            values.formUnion(Trial.secretValues(project: sheet.name, patterns: patterns, secrets: KeychainSecretStore()))
+        }
+        return values
     }
 
     func call(_ name: String, _ arguments: Arguments) async throws -> JSONValue {
@@ -356,7 +370,10 @@ final class MCPServer {
                 throw ToolError("conteneur introuvable : \(wanted)")
             }
             let lines = try await engine.logs(container: container.id, tail: (try? arguments.integer("tail")) ?? 100)
-            return .array(lines.map { .object(["stream": .string($0.stream == .stderr ? "stderr" : "stdout"), "text": .string($0.text)]) })
+            let secrets = knownSecretValues()
+            return .array(lines.map {
+                .object(["stream": .string($0.stream == .stderr ? "stderr" : "stdout"), "text": .string(Trial.scrub($0.text, values: secrets))])
+            })
 
         case "request_open":
             let sheet = try sheet(arguments)
@@ -428,10 +445,10 @@ final class MCPServer {
             }
             let number = try arguments.integer("number")
             let request = try origamist.request(number, in: sheet)
-            if let (source, target) = try? origamist.flaps(of: request), let source, let target {
-                try admit(try origamist.plan(of: request, in: sheet, mends: mends).result.pattern,
-                          baselines: [try origamist.pattern(at: source.name, in: sheet), try origamist.pattern(at: target.name, in: sheet)])
-            }
+            // Seule la cible fait foi : la source peut venir de l'agent lui-même.
+            guard let target = try origamist.flaps(of: request).target else { throw ToolError("la branche cible de la demande a été supprimée") }
+            try admit(try origamist.plan(of: request, in: sheet, mends: mends).result.pattern,
+                      baselines: [try origamist.pattern(at: target.name, in: sheet)])
             do {
                 // confirmed: false — jamais de confirmation automatique sur une branche protégée.
                 let crease = try origamist.merge(request: number, in: sheet, mends: mends, confirmed: false)

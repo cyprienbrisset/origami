@@ -194,3 +194,22 @@ private let secrets = MemorySecretStore(["shop/db-password": "pg-s3cret", "shop/
     #expect(Trial.redact("db: auth pg-s3cret failed", values: ["pg-s3cret"]) == "db: auth ••• failed")
     #expect(Trial.redact(String(repeating: "x", count: 900), values: []).count == 601)
 }
+
+@Test func secretConsumersCannotBeAlteredByAnAgent() {
+    let target = pattern(api: "api:1")
+    #expect(Trial.alteredSensitiveFacets(target, baselines: [target]).isEmpty)
+    // Une branche qui ne touche qu'un service sans secret reste admise… ici api utilise un secret.
+    let bumped = pattern(api: "api:2")
+    #expect(Trial.alteredSensitiveFacets(bumped, baselines: [target]) == ["container/api"])
+    // Recopier une référence existante dans la commande de la base.
+    let leak = CreasePattern(kind: .full, facets: target.facets.map { facet in
+        facet.id == db ? Facet(id: db, kind: .container, name: "db", spec: .object([
+            "image": .string("postgres:17"), "command": .array([.string("echo"), .string("secret:db-password")]),
+            "env": .object(["POSTGRES_PASSWORD": .string("secret:db-password")]),
+            "mounts": .object(["/var/lib/postgresql/data": .string("volume:pgdata")]),
+        ]), dependencies: [volume]) : facet
+    })
+    #expect(Trial.alteredSensitiveFacets(leak, baselines: [target]).contains("container/db"))
+    #expect(Trial.secretValues(project: "shop", patterns: [target], secrets: secrets) == ["pg-s3cret", "tok-123"])
+    #expect(Trial.scrub("pwd=pg-s3cret", values: ["pg-s3cret"]) == "pwd=•••")
+}

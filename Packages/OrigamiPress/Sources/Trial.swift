@@ -104,6 +104,38 @@ public struct Trial: Sendable {
          secretNames(pattern).subtracting(baselines.flatMap(secretNames)))
     }
 
+    /// Services sensibles de `pattern` (qui reçoivent un secret ou montent un dossier du Mac) et ne
+    /// sont identiques (même identité, même spécification, mêmes dépendances) à aucun service d'une
+    /// configuration admise. Recopier `secret:x` dans une commande, changer l'image d'un service qui
+    /// reçoit un secret ou rattacher un montage admis à un autre service suffirait à faire fuir des
+    /// données : un tel changement doit venir d'un humain.
+    public static func alteredSensitiveFacets(_ pattern: CreasePattern, baselines: [CreasePattern]) -> [String] {
+        pattern.facets.filter { facet in
+            let alone = CreasePattern(kind: pattern.kind, facets: [facet])
+            return !(secretNames(alone).isEmpty && hostBinds(alone).isEmpty)
+                && !baselines.contains { $0.facet(facet.id).map { $0.spec == facet.spec && Set($0.dependencies) == Set(facet.dependencies) && $0.kind == facet.kind } ?? false }
+        }.map(\.qualifiedName).sorted()
+    }
+
+    /// Valeurs des secrets référencés par ces configurations, pour les retirer d'un texte.
+    public static func secretValues(project: String, patterns: [CreasePattern], secrets: SecretStore) -> Set<String> {
+        let recorder = RecordingSecretStore(secrets)
+        var missing = Set<String>()
+        for name in patterns.reduce(into: Set<String>(), { $0.formUnion(secretNames($1)) }) {
+            _ = PressPlan.resolve("secret:\(name)", project: project, secrets: recorder, missing: &missing)
+        }
+        return recorder.values
+    }
+
+    /// Retire les valeurs secrètes d'un texte, sans le tronquer.
+    public static func scrub(_ text: String, values: Set<String>) -> String {
+        var text = text
+        for value in values.sorted(by: { $0.count > $1.count }) where !value.isEmpty {
+            text = text.replacingOccurrences(of: value, with: "•••")
+        }
+        return text
+    }
+
     static func hostBinds(_ pattern: CreasePattern) -> Set<String> {
         Set(pattern.facets.flatMap { facet in
             facet.mounts.values.compactMap { value -> String? in
@@ -132,10 +164,7 @@ public struct Trial: Sendable {
 
     /// Retire les valeurs secrètes du texte conservé et le borne en longueur.
     static func redact(_ text: String, values: Set<String>) -> String {
-        var text = text
-        for value in values.sorted(by: { $0.count > $1.count }) where !value.isEmpty {
-            text = text.replacingOccurrences(of: value, with: "•••")
-        }
+        let text = scrub(text, values: values)
         return text.count > 600 ? String(text.prefix(600)) + "…" : text
     }
 
