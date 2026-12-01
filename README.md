@@ -1,0 +1,146 @@
+<div align="center">
+
+# 折り紙 Origami
+
+**Les environnements de développement, versionnés comme du code.**
+Conteneurs sur Mac, branches, diff, demandes de fusion et bacs à sable pour les agents IA.
+
+[![macOS 15+](https://img.shields.io/badge/macOS-15%2B-1E2126?style=flat-square&logo=apple&logoColor=white)](#installation)
+[![Swift 6](https://img.shields.io/badge/Swift-6-DE7A2E?style=flat-square&logo=swift&logoColor=white)](Package.swift)
+[![Intel & Apple Silicon](https://img.shields.io/badge/Intel%20%26%20Apple%20Silicon-oui-2C8FC9?style=flat-square)](#installation)
+[![Docker API](https://img.shields.io/badge/Docker%20API-1.51-2A4D9E?style=flat-square&logo=docker&logoColor=white)](docs/reference.md#moteur-origami-engine)
+[![MCP](https://img.shields.io/badge/MCP-22%20outils-7A4E9E?style=flat-square)](docs/llm.md)
+[![Tests](https://img.shields.io/badge/tests-108%20réussis-3F8F4E?style=flat-square)](scripts/test.sh)
+[![Statut](https://img.shields.io/badge/statut-alpha-D39A12?style=flat-square)](docs/PRD.md#14-roadmap-de-développement)
+
+[Site](https://cyprienbrisset.github.io/origami/) · [Architecture](docs/architecture.md) · [Référence](docs/reference.md) · [Tests e2e](docs/e2e.md) · [Pour les IA](docs/llm.md) · [PRD](docs/PRD.md)
+
+<img src="docs/assets/history-light.png" alt="Historique des branches d'un projet dans Origami" width="820">
+
+</div>
+
+---
+
+## Pourquoi
+
+Docker Desktop et OrbStack font tourner des conteneurs. Origami fait la même chose dans sa propre VM, sans dépendre de l'un ni de l'autre, et ajoute ce qui manque à une équipe et à ses agents : **l'historique**.
+
+- Chaque changement d'environnement (version d'image, variable, volume, nouveau service) est un **commit** qu'on peut comparer, annuler ou restaurer.
+- On essaie une idée sur une **branche** sans toucher à `main`, puis on la propose par une **demande de fusion** qui a ses vérifications, sa revue et sa discussion.
+- Un **agent IA** obtient, en un appel, une copie isolée de n'importe quelle branche pour y lancer ses tests e2e, puis la détruit.
+- Plusieurs branches en marche **partagent** ce qu'elles ont en commun : un service identique ne tourne qu'une fois, et seule la couche qui diffère est dupliquée.
+
+## Fonctionnalités
+
+| | |
+|---|---|
+| **Moteur autonome** | VM Alpine via Virtualization.framework, Docker 28 dans l'invité, API Docker sur `~/.origami/run/docker.sock` (compatible `docker` et Compose), ports relayés sur `localhost`, dossier personnel partagé en virtiofs |
+| **Versionnement** | Projets, branches, commits immuables, tags, diff champ par champ, fusion à trois voies avec résolution des conflits, `revert` et `restore`, audit chaîné SHA-256 |
+| **Logique GitHub** | Demandes de fusion avec vérifications (conflits, validité, essai d'exécution, revues), commentaires sur une ressource, approbation, changements demandés, branches protégées |
+| **Mutualisation** | Plis partagés entre branches, volumes clonés à la divergence, mémoire dense (KSM et ASLR désactivée : 6 conteneurs Python passent de 130 à 70 Mo) |
+| **Accès IA** | Serveur MCP (`origami mcp`, 22 outils), bacs à sable éphémères avec URL, sorties JSON, actions signées `agent:<nom>` |
+| **Interface** | App SwiftUI avec la direction artistique **Kami** (papier japonais), graphe en notation de pliage, onboarding, animation de lancement |
+| **Secrets** | Trousseau macOS ; la configuration ne contient que des noms (`secret:db-password`) |
+
+## Installation
+
+Prérequis : macOS 15 ou plus récent, Swift 6 (Xcode ou Command Line Tools), Go (pour le système invité). Fonctionne sur Intel et Apple Silicon.
+
+```bash
+git clone git@github.com:cyprienbrisset/origami.git && cd origami
+swift build
+./scripts/build-guest.sh      # noyau et système invité → ~/.origami/guest
+./scripts/build-engine.sh     # moteur signé (entitlement de virtualisation)
+./scripts/bundle-app.sh       # build/Origami.app
+open build/Origami.app        # l'onboarding démarre le moteur
+```
+
+Sans l'app : `.build/debug/origami-engine run`.
+
+## En 60 secondes
+
+```bash
+alias origami=.build/debug/origami
+
+origami project create shop
+origami commit -f stack.json -m "Stack initiale"          # configuration : voir docs/reference.md
+origami secret set db-password                           # rangé dans le trousseau
+origami up                                               # main démarre, ports sur localhost
+
+origami branch create feature/cache --checkout
+origami commit -f stack-redis.json -m "Ajout de Redis"
+origami up main feature/cache                            # les services communs ne tournent qu'une fois
+origami plies                                            # ce qui est partagé, ce qui est propre
+
+origami request open feature/cache --into main --title "Cache Redis"
+origami request test 1                                   # essai de l'environnement fusionné
+origami request merge 1
+```
+
+<div align="center">
+<img src="docs/assets/requests-light.png" alt="Demande de fusion avec ses vérifications" width="49%">
+<img src="docs/assets/containers-dark.png" alt="Conteneurs du moteur, thème sombre" width="49%">
+</div>
+
+## Pour les agents IA
+
+```bash
+claude mcp add origami -- "$(pwd)/.build/debug/origami" mcp
+```
+
+L'agent peut alors créer des branches, commiter des configurations, ouvrir des demandes de fusion et surtout **tester dans un bac à sable** :
+
+```bash
+origami sandbox up --project shop feature/checkout --json
+# { "id": "F32C…", "services": [ { "name": "api", "urls": { "80/tcp": "http://localhost:32768" } } ] }
+origami sandbox down F32C…
+```
+
+Garde-fous : un agent ne fusionne jamais dans une branche protégée et ne peut pas ajouter de montage du Mac ni de référence de secret. Tout ce qu'il fait est signé `agent:<nom>` dans l'historique et l'audit. Voir [docs/e2e.md](docs/e2e.md) et [docs/llm.md](docs/llm.md) ; un index pour les LLM est disponible dans [llms.txt](llms.txt).
+
+## Architecture
+
+```
+OrigamiApp · origami (CLI) · origami mcp
+        │
+        ├─ Noyau de versionnement : Origamist, CreaseGraph, Interlock, SQLitePortfolio
+        └─ Presse : PlyPlanner → PressPlan → Press · Trial · Sandboxes
+                │  API Docker (socket Unix)
+                ▼
+        origami-engine ── vsock ──► VM Alpine : dockerd, origami-runc, KSM
+```
+
+Neuf modules Swift, chacun avec ses tests. Le détail est dans [docs/architecture.md](docs/architecture.md).
+
+## Développement
+
+```bash
+./scripts/test.sh                                   # 108 tests (Swift Testing)
+./scripts/demo.sh /tmp/demo.sqlite                  # catalogue de démonstration
+open -n --env ORIGAMI_PORTFOLIO=/tmp/demo.sqlite build/Origami.app
+```
+
+| Variable | Effet |
+|---|---|
+| `ORIGAMI_PORTFOLIO` | Catalogue SQLite à utiliser (CLI, app, MCP) |
+| `ORIGAMI_PROJECT` | Projet par défaut de la CLI |
+| `ORIGAMI_ACTOR` | Nom de l'agent pour le serveur MCP |
+| `ORIGAMI_APPEARANCE` | `light` ou `dark` : force l'apparence de l'app |
+| `ORIGAMI_SNAPSHOT` | Enregistre la fenêtre de l'app dans un PNG, puis quitte |
+
+## Feuille de route
+
+- [x] Noyau de versionnement, fusion à trois voies, audit
+- [x] Moteur autonome (VM, Docker, ports, virtiofs, arrêt propre)
+- [x] Plis partagés et mémoire dense
+- [x] Demandes de fusion, essais d'exécution
+- [x] Serveur MCP et bacs à sable e2e
+- [ ] Lien avec un dépôt Git (configuration versionnée à côté du code)
+- [ ] Forks et partage entre machines
+- [ ] Clones copie à l'écriture des volumes
+- [ ] Exécution Kubernetes
+- [ ] Build `release` et distribution signée
+
+---
+
+<div align="center"><sub>Origami — chaque environnement est une feuille ; chaque changement, un pli.</sub></div>

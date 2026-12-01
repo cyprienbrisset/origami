@@ -6,3 +6,6 @@ DerivedData/
 xcuserdata/
 build/
 .vm/
+
+# Le README du projet est versionné, malgré une règle globale qui ignore les README.md.
+!README.md
