@@ -14,6 +14,7 @@ final class FakeEngine: ContainerEngine, @unchecked Sendable {
     var networkList: [OrigamiEngine.Network] = []
     var volumeList: [OrigamiEngine.Volume] = []
     var copies: [(String, String)] = []
+    var pausedIDs = Set<String>()
 
     func info() async throws -> EngineInfo { EngineInfo(product: "Test", version: "0", apiVersion: "0", os: "", architecture: "", cpus: 1, memory: 0, socketPath: socketPath) }
 
@@ -22,7 +23,8 @@ final class FakeEngine: ContainerEngine, @unchecked Sendable {
             created.values.map { item in
                 let labels = (item.body.objectValue?["Labels"]?.objectValue ?? [:]).compactMapValues(\.stringValue)
                 return OrigamiEngine.Container(id: item.id, name: item.name, image: item.body.objectValue?["Image"]?.stringValue ?? "",
-                                               state: item.running ? .running : .exited, status: "", labels: labels)
+                                               state: pausedIDs.contains(item.id) ? .paused : item.running ? .running : .exited,
+                                               status: "", labels: labels)
             }
         }
     }
@@ -85,6 +87,9 @@ final class FakeEngine: ContainerEngine, @unchecked Sendable {
         lock.withLock { created[container]?.networks.append(network) }
     }
     func wait(container id: String) async throws -> Int { 0 }
+    func pause(container id: String) async throws { _ = lock.withLock { pausedIDs.insert(id) } }
+    func unpause(container id: String) async throws { _ = lock.withLock { pausedIDs.remove(id) } }
+    var pausedNames: Set<String> { lock.withLock { Set(created.values.filter { pausedIDs.contains($0.id) }.map(\.name)) } }
 
     func byName(_ name: String) -> Created? { lock.withLock { created.values.first { $0.name == name } } }
     var names: Set<String> { lock.withLock { Set(created.values.filter { $0.body.objectValue?["Labels"]?.objectValue?["dev.origami.helper"] == nil }.map(\.name)) } }
@@ -235,4 +240,38 @@ private let secrets = MemorySecretStore(["shop/db-password": "pg-s3cret", "shop/
         "image": .string("busybox"), "mounts": .object(["/d": .string("volume:pgdata")])]), dependencies: [volume])])
     #expect(Trial.alteredSensitiveFacets(reader, baselines: [target]) == ["container/peek"])
     #expect(Trial.scrub("pwd=pg-s3cret", values: ["pg-s3cret"]) == "pwd=•••")
+}
+
+@Test func sleepFreezesOwnPliesAndUpWakesThem() async throws {
+    let engine = FakeEngine()
+    let press = Press(engine: engine)
+    let plan = try PressPlan.make(project: "shop", sheetID: sheet, flaps: flaps, active: main,
+                                  patterns: [main: pattern(api: "api:1"), feature: pattern(api: "api:2")], secrets: secrets)
+    try await press.apply(plan)
+    // feature/auth a sa propre API et sa propre base (données divergentes) : les deux sont gelées.
+    let frozen = try await press.sleep(flaps: [feature], sheetID: sheet)
+    #expect(frozen == ["origami-shop-feature-auth-api", "origami-shop-feature-auth-db"])
+    #expect(engine.pausedNames == Set(frozen))
+    #expect(try await press.wake(flaps: [feature], sheetID: sheet) == frozen)
+    #expect(engine.pausedNames.isEmpty)
+
+    // `up` réveille une branche endormie (dégel, sans redémarrage ni recréation).
+    try await press.sleep(flaps: [feature], sheetID: sheet)
+    let report = try await press.apply(plan)
+    #expect(report.created.isEmpty && engine.pausedNames.isEmpty)
+}
+
+@Test func sharedPlyIsNotFrozenWhileAnotherBranchIsAwake() async throws {
+    let engine = FakeEngine()
+    let press = Press(engine: engine)
+    try await press.apply(try PressPlan.make(project: "shop", sheetID: sheet, flaps: flaps, active: main,
+                                             patterns: [main: pattern(api: "api:1"), feature: pattern(api: "api:1")], secrets: secrets))
+    #expect(try await press.sleep(flaps: [feature], sheetID: sheet).isEmpty, "tout est commun avec main, éveillée")
+    #expect(try await press.sleep(flaps: [feature, main], sheetID: sheet).count == 2)
+}
+
+@Test func trialContainersAreExemptFromDeepFolding() throws {
+    let plan = try PressPlan.make(project: "shop", sheetID: sheet, flaps: [main: "main"], active: nil,
+                                  patterns: [main: pattern(api: "api:1")], secrets: secrets, labels: [PlyInstance.trialLabel: "1"])
+    #expect(plan.containers.allSatisfy { $0.body.objectValue?["Labels"]?.objectValue?["dev.origami.trial"] == .string("1") })
 }
