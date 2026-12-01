@@ -25,10 +25,11 @@ public struct Trial: Sendable {
     ///   totalement ses conteneurs, réseaux et volumes de ceux des branches en marche.
     /// - Parameter baseline: configuration déjà admise (la branche cible). Une demande peut venir
     ///   d'un tiers : l'essai refuse les montages de l'hôte et les secrets que la cible n'utilise pas déjà.
-    public func run(project: String, id: UUID, pattern: CreasePattern, baseline: CreasePattern?, secrets: SecretStore) async -> Outcome {
+    public func run(project: String, id: UUID, pattern: CreasePattern, baseline: CreasePattern?, secrets: SecretStore,
+                    sources: (any SourceDesk)? = nil) async -> Outcome {
         if let refusal = Self.refusal(pattern, baseline: baseline) { return Outcome(passed: false, detail: refusal) }
         let recorder = RecordingSecretStore(secrets)
-        var outcome = await attempt(project: project, id: id, pattern: pattern, secrets: recorder)
+        var outcome = await attempt(project: project, id: id, pattern: pattern, secrets: recorder, sources: sources)
         outcome = Outcome(passed: outcome.passed, detail: Self.redact(outcome.detail, values: recorder.values))
         await cleanUp(id)
         return outcome
@@ -42,14 +43,14 @@ public struct Trial: Sendable {
         }
     }
 
-    private func attempt(project: String, id: UUID, pattern: CreasePattern, secrets: SecretStore) async -> Outcome {
+    private func attempt(project: String, id: UUID, pattern: CreasePattern, secrets: SecretStore, sources: (any SourceDesk)?) async -> Outcome {
         let flap = UUID()
         let press = Press(engine: engine)
         let sheet = id.uuidString
         do {
             let plan = try PressPlan.make(
                 project: project, sheetID: id, flaps: [flap: "essai-\(sheet.prefix(6).lowercased())"],
-                active: nil, patterns: [flap: pattern], secrets: secrets
+                active: nil, patterns: [flap: pattern], secrets: secrets, sources: sources
             )
             guard !plan.containers.isEmpty else { return Outcome(passed: true, detail: "Aucun service à démarrer.") }
             try await press.apply(plan)

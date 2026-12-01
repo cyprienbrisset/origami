@@ -70,13 +70,15 @@ public struct GitRepository: Sendable {
         try Self.git(arguments, in: root)
     }
 
-    static func git(_ arguments: [String], in directory: String) throws -> String {
+    /// `extra` complète l'environnement (`GIT_INDEX_FILE` d'un index temporaire, par exemple).
+    static func git(_ arguments: [String], in directory: String, environment extra: [String: String] = [:]) throws -> String {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/usr/bin/git")
         process.arguments = ["-c", "core.fsmonitor=false", "-C", directory] + arguments
         var environment = ProcessInfo.processInfo.environment
         environment["GIT_TERMINAL_PROMPT"] = "0"
         environment["GIT_OPTIONAL_LOCKS"] = "0"
+        environment.merge(extra) { _, new in new }
         process.environment = environment
         let output = Pipe(), errors = Pipe()
         process.standardOutput = output

@@ -1,0 +1,181 @@
+import Foundation
+import OrigamiCore
+import OrigamiDomain
+import OrigamiEngine
+import Testing
+@testable import OrigamiPress
+
+/// Lecture minimale d'une archive tar (fichiers ordinaires et en-têtes PAX), pour les tests.
+enum TarReader {
+    static func files(_ url: URL) throws -> [String: String] {
+        let data = try Data(contentsOf: url)
+        var files: [String: String] = [:]
+        var offset = 0
+        var paxPath: String?
+        while offset + 512 <= data.count {
+            let header = data[offset..<(offset + 512)]
+            if header.allSatisfy({ $0 == 0 }) { break }
+            func text(_ start: Int, _ length: Int) -> String {
+                let slice = header[(offset + start)..<(offset + start + length)]
+                return String(decoding: slice.prefix { $0 != 0 }, as: UTF8.self)
+            }
+            let name = text(0, 100)
+            let size = Int(text(124, 12).trimmingCharacters(in: .whitespaces), radix: 8) ?? 0
+            let type = text(156, 1)
+            let body = data[(offset + 512)..<(offset + 512 + size)]
+            if type == "x" {
+                for record in String(decoding: body, as: UTF8.self).split(separator: "\n") where record.contains(" path=") {
+                    paxPath = String(record[record.range(of: " path=")!.upperBound...])
+                }
+            } else {
+                if type == "0" || type.isEmpty { files[paxPath ?? name] = String(decoding: body, as: UTF8.self) }
+                paxPath = nil
+            }
+            offset += 512 + (size + 511) / 512 * 512
+        }
+        return files
+    }
+}
+
+/// Établi de test : chaque référence correspond à un dossier préparé.
+struct FolderDesk: SourceDesk {
+    let folders: [String: String] // "repo@ref" (ou "repo") → dossier
+    func checkout(repository: String?, ref: String?) throws -> SourceCheckout {
+        let repo = repository ?? "app"
+        let key = ref.map { "\(repo)@\($0)" } ?? repo
+        guard let path = folders[key] else { throw OrigamiError.notFound(key) }
+        return SourceCheckout(repository: repo, path: path, sha: ref.map { String(repeating: $0 == "main" ? "a" : "b", count: 40) })
+    }
+}
+
+private func folder(_ files: [String: String]) throws -> String {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent("origami-press-\(UUID().uuidString)").path
+    for (path, content) in files {
+        let full = root + "/" + path
+        try FileManager.default.createDirectory(atPath: (full as NSString).deletingLastPathComponent, withIntermediateDirectories: true)
+        try content.write(toFile: full, atomically: true, encoding: .utf8)
+    }
+    return root
+}
+
+private let built = UUID(), flap = UUID()
+
+private func pattern(ref: String?, resources: [String: JSONValue]? = nil) -> CreasePattern {
+    var source: [String: JSONValue] = ["repo": .string("app")]
+    if let ref { source["ref"] = .string(ref) }
+    var spec: [String: JSONValue] = [
+        "build": .object(["source": .object(source), "context": .string("api"), "args": .object(["TOKEN": .string("secret:npm-token")])]),
+        "ports": .array([.string("8080:8080/tcp")]),
+        "entrypoint": .array([.string("/run")]),
+        "healthcheck": .object(["test": .array([.string("CMD"), .string("true")]), "interval": .string("5s"), "retries": .number(3)]),
+    ]
+    if let resources { spec["resources"] = .object(resources) }
+    return CreasePattern(kind: .full, facets: [Facet(id: built, kind: .container, name: "api", spec: .object(spec))])
+}
+
+private let secrets = MemorySecretStore(["shop/npm-token": "npm-xyz"])
+
+@Test func builtServicesUseADeterministicTagAndSourceLabels() throws {
+    let main = try folder(["api/Dockerfile": "FROM alpine", "api/app.txt": "main"])
+    let desk = FolderDesk(folders: ["app@main": main])
+    let make = { try PressPlan.make(project: "shop", sheetID: UUID(), flaps: [flap: "main"], active: flap,
+                                    patterns: [flap: pattern(ref: "main")], secrets: secrets, sources: desk) }
+    let plan = try make()
+    let build = try #require(plan.builds.first)
+    #expect(build.tag.hasPrefix("origami/shop-api:aaaaaaaaaaaa-"))
+    #expect(build.args == ["TOKEN": "npm-xyz"])
+    #expect(try make().builds.first?.tag == build.tag)
+    let body = plan.containers[0].body.objectValue!
+    #expect(body["Image"] == .string(build.tag))
+    #expect(body["Entrypoint"] == .array([.string("/run")]))
+    #expect(body["Healthcheck"] == .object(["Test": .array([.string("CMD"), .string("true")]), "Interval": .number(5e9), "Retries": .number(3)]))
+    let labels = body["Labels"]?.objectValue ?? [:]
+    #expect(labels["dev.origami.source.repo"] == .string("app"))
+    #expect(labels["dev.origami.source.ref"] == .string("main"))
+    #expect(labels["dev.origami.source.sha"] == .string(String(repeating: "a", count: 40)))
+    // Le tag ne contient pas la valeur du secret.
+    #expect(!build.tag.contains("npm-xyz"))
+}
+
+@Test func pressBuildsOnceAndFromTheRightBranch() async throws {
+    let main = try folder(["api/Dockerfile": "FROM alpine", "api/app.txt": "version main"])
+    let feature = try folder(["api/Dockerfile": "FROM alpine", "api/app.txt": "version feature"])
+    let desk = FolderDesk(folders: ["app@main": main, "app@feature/x": feature])
+    let engine = FakeEngine()
+    let press = Press(engine: engine)
+    let sheet = UUID()
+    func plan(_ ref: String) throws -> PressPlan {
+        try PressPlan.make(project: "shop", sheetID: sheet, flaps: [flap: "main"], active: flap,
+                           patterns: [flap: pattern(ref: ref)], secrets: secrets, sources: desk)
+    }
+    let first = try await press.apply(try plan("main"))
+    #expect(first.built.count == 1)
+    #expect(engine.builtFiles[first.built[0]]?["app.txt"] == "version main")
+    // Rien n'a changé : ni construction ni recréation.
+    let again = try await press.apply(try plan("main"))
+    #expect(again.built.isEmpty && again.created.isEmpty)
+    // Le service passe sur feature/x : nouvelle image, nouveau conteneur.
+    let switched = try await press.apply(try plan("feature/x"))
+    #expect(switched.built.count == 1 && switched.created.count == 1)
+    #expect(engine.builtFiles[switched.built[0]]?["app.txt"] == "version feature")
+    #expect(engine.builds.count == 2)
+}
+
+@Test func workingDirectoryChangesRebuild() async throws {
+    let root = try folder(["api/Dockerfile": "FROM alpine", "api/app.txt": "1"])
+    let desk = FolderDesk(folders: ["app": root])
+    let make = { try PressPlan.make(project: "shop", sheetID: UUID(), flaps: [flap: "main"], active: flap,
+                                    patterns: [flap: pattern(ref: nil)], secrets: secrets, sources: desk) }
+    let before = try make().builds[0].tag
+    #expect(before.hasPrefix("origami/shop-api:wd-"))
+    try "2".write(toFile: root + "/api/app.txt", atomically: true, encoding: .utf8)
+    #expect(try make().builds[0].tag != before)
+}
+
+@Test func buildWithoutSourcesOrOutsideTheRepositoryFails() throws {
+    #expect(throws: OrigamiError.self) {
+        try PressPlan.make(project: "shop", sheetID: UUID(), flaps: [flap: "main"], active: flap,
+                           patterns: [flap: pattern(ref: "main")], secrets: secrets)
+    }
+    let root = try folder(["api/Dockerfile": "FROM alpine"])
+    try FileManager.default.createSymbolicLink(atPath: root + "/out", withDestinationPath: "/tmp")
+    let escaping = CreasePattern(kind: .full, facets: [Facet(kind: .container, name: "api", spec: .object([
+        "build": .object(["source": .object(["repo": .string("app")]), "context": .string("out")]),
+    ]))])
+    #expect(throws: BuildContextError.outside("out")) {
+        try PressPlan.make(project: "shop", sheetID: UUID(), flaps: [flap: "main"], active: flap,
+                           patterns: [flap: escaping], secrets: secrets, sources: FolderDesk(folders: ["app": root]))
+    }
+}
+
+@Test func resourceLimitsReachTheEngineAndRecreateTheContainer() throws {
+    let root = try folder(["api/Dockerfile": "FROM alpine"])
+    let desk = FolderDesk(folders: ["app@main": root])
+    func container(_ resources: [String: JSONValue]?) throws -> PressPlan.Container {
+        try PressPlan.make(project: "shop", sheetID: UUID(), flaps: [flap: "main"], active: flap,
+                           patterns: [flap: pattern(ref: "main", resources: resources)], secrets: secrets, sources: desk).containers[0]
+    }
+    let limited = try container(["memory": .string("512Mi"), "cpu": .string("500m")])
+    let host = limited.body.objectValue?["HostConfig"]?.objectValue ?? [:]
+    #expect(host["Memory"] == .number(512 * 1024 * 1024))
+    #expect(host["MemorySwap"] == .number(512 * 1024 * 1024))
+    #expect(host["NanoCpus"] == .number(500_000_000))
+    #expect(try container(["memory": .string("1Gi"), "cpu": .string("500m")]).fingerprint != limited.fingerprint)
+    #expect(try container(nil).body.objectValue?["HostConfig"]?.objectValue?["Memory"] == nil)
+    #expect(throws: OrigamiError.self) { try container(["memory": .string("beaucoup")]) }
+}
+
+@Test func bindAddressesRangesAndNumbersArePublished() throws {
+    let pattern = CreasePattern(kind: .full, facets: [Facet(kind: .container, name: "web", spec: .object([
+        "image": .string("nginx"),
+        "ports": .array([.string("127.0.0.1:9000:9000"), .string("8000-8001:80-81"), .number(3000)]),
+    ]))])
+    let body = try PressPlan.make(project: "shop", sheetID: UUID(), flaps: [flap: "main"], active: flap,
+                                  patterns: [flap: pattern], secrets: secrets).containers[0].body.objectValue!
+    #expect(body["HostConfig"]?.objectValue?["PortBindings"] == .object([
+        "9000/tcp": .array([.object(["HostIp": .string("127.0.0.1"), "HostPort": .string("9000")])]),
+        "80/tcp": .array([.object(["HostPort": .string("8000")])]),
+        "81/tcp": .array([.object(["HostPort": .string("8001")])]),
+        "3000/tcp": .array([.object(["HostPort": .string("3000")])]),
+    ]))
+}

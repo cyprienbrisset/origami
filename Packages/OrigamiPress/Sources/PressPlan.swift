@@ -2,6 +2,7 @@ import Foundation
 import OrigamiBranching
 import OrigamiCore
 import OrigamiDomain
+import OrigamiEngine
 
 /// Secrets référencés mais absents du coffre : la presse ne démarre rien tant qu'ils manquent.
 public struct MissingSecrets: Error, LocalizedError, Equatable {
@@ -37,10 +38,28 @@ public struct PressPlan: Sendable {
         public let fingerprint: String
     }
 
+    /// Image à construire avant de créer les conteneurs qui l'utilisent.
+    public struct Build: Sendable, Hashable {
+        /// Étiquette déterministe : `origami/<projet>-<service>:<sha court|wd>-<empreinte>`.
+        public let tag: String
+        public let facetName: String
+        public let repository: String
+        public let ref: String?
+        /// Commit construit (nil : dossier de travail).
+        public let sha: String?
+        /// Dossier du contexte (absolu).
+        public let context: String
+        public let dockerfile: String
+        /// Arguments, secrets résolus : ne jamais les afficher.
+        public let args: [String: String]
+        public let target: String?
+    }
+
     public let sheetID: UUID
     public let networks: [Network]
     public let volumes: [Volume]
     public let containers: [Container]
+    public let builds: [Build]
     public let plies: PlyPlan
 
     /// Étiquettes communes à tout ce que la presse crée pour une feuille.
@@ -51,6 +70,9 @@ public struct PressPlan: Sendable {
     public static let flapsLabel = "dev.origami.flaps"
     public static let facetLabel = "dev.origami.facet"
     public static let fingerprintLabel = "dev.origami.fingerprint"
+    public static let sourceRepositoryLabel = "dev.origami.source.repo"
+    public static let sourceRefLabel = "dev.origami.source.ref"
+    public static let sourceSHALabel = "dev.origami.source.sha"
 
     // MARK: Construction
 
@@ -74,7 +96,8 @@ public struct PressPlan: Sendable {
         patterns: [UUID: CreasePattern],
         secrets: SecretStore,
         ports policy: PortPolicy = .canonical,
-        labels extraLabels: [String: String] = [:]
+        labels extraLabels: [String: String] = [:],
+        sources: (any SourceDesk)? = nil
     ) throws -> PressPlan {
         let running = patterns.filter { flaps[$0.key] != nil }
         let plan = PlyPlanner.plan(running)
@@ -99,6 +122,7 @@ public struct PressPlan: Sendable {
 
         var missing = Set<String>()
         var containers: [Container] = []
+        var builds: [String: Build] = [:]
         for ply in plan.plies where ply.kind == .container {
             guard let pattern = running[ply.flaps[0]], let facet = pattern.facet(ply.facetID) else { continue }
             let spec = facet.spec.objectValue ?? [:]
@@ -112,6 +136,38 @@ public struct PressPlan: Sendable {
 
             var body: [String: JSONValue] = [:]
             body["Image"] = spec["image"] ?? .string("")
+            let recipe: BuildRecipe?
+            let limits: ResourceLimits?
+            do {
+                recipe = try BuildRecipe(spec: facet.spec)
+                limits = try ResourceLimits(spec: facet.spec)
+            } catch let error as BuildRecipeError {
+                throw OrigamiError.invalidManifest("\(facet.qualifiedName) : \(error.message)")
+            }
+            if let recipe {
+                // Image construite : étiquette déterministe tirée du commit et de l'empreinte du contexte.
+                let build = try Self.build(recipe, project: project, facet: facet.name, sources: sources) {
+                    resolve($0, project: project, secrets: secrets, missing: &missing)
+                }
+                builds[build.tag] = build
+                body["Image"] = .string(build.tag)
+                labels[sourceRepositoryLabel] = build.repository
+                if let ref = build.ref { labels[sourceRefLabel] = ref }
+                if let sha = build.sha { labels[sourceSHALabel] = sha }
+            }
+            if let entrypoint = spec["entrypoint"]?.arrayValue {
+                body["Entrypoint"] = .array(entrypoint.map { .string(resolve($0.stringValue ?? "", project: project, secrets: secrets, missing: &missing)) })
+            }
+            if let check = spec["healthcheck"]?.objectValue, let test = check["test"]?.arrayValue {
+                var healthcheck: [String: JSONValue] = ["Test": .array(test)]
+                for (key, name) in [("interval", "Interval"), ("timeout", "Timeout"), ("startPeriod", "StartPeriod")] {
+                    if let text = check[key]?.stringValue, let nanoseconds = SpecDuration.nanoseconds(text) {
+                        healthcheck[name] = .number(Double(nanoseconds))
+                    }
+                }
+                if case .number(let retries)? = check["retries"] { healthcheck["Retries"] = .number(retries) }
+                body["Healthcheck"] = .object(healthcheck)
+            }
             if let command = spec["command"]?.arrayValue {
                 body["Cmd"] = .array(command.map { .string(resolve($0.stringValue ?? "", project: project, secrets: secrets, missing: &missing)) })
             }
@@ -127,11 +183,13 @@ public struct PressPlan: Sendable {
             if publishes, let ports = spec["ports"]?.arrayValue {
                 var exposed: [String: JSONValue] = [:]
                 var bindings: [String: JSONValue] = [:]
-                for port in ports.compactMap(\.stringValue) {
-                    guard let (host, target) = parsePort(port) else { continue }
-                    exposed[target] = .object([:])
-                    // HostPort vide : le moteur choisit un port libre.
-                    bindings[target] = .array([.object(["HostPort": .string(policy == .ephemeral ? "" : host)])])
+                for port in ports.compactMap(PublishedPort.parse).flatMap({ $0 }) {
+                    exposed[port.containerKey] = .object([:])
+                    // HostPort vide : le moteur choisit un port libre. Une adresse d'écoute est respectée
+                    // (et le port n'est alors pas relayé sur le Mac).
+                    var binding: [String: JSONValue] = ["HostPort": .string(policy == .ephemeral ? "" : String(port.host))]
+                    if let address = port.bindAddress, !address.isEmpty { binding["HostIp"] = .string(address) }
+                    bindings[port.containerKey] = .array((bindings[port.containerKey]?.arrayValue ?? []) + [.object(binding)])
                 }
                 body["ExposedPorts"] = .object(exposed)
                 hostConfig["PortBindings"] = .object(bindings)
@@ -152,12 +210,17 @@ public struct PressPlan: Sendable {
             }
             if !binds.isEmpty { hostConfig["Binds"] = .array(binds) }
             if let restart = spec["restart"]?.stringValue { hostConfig["RestartPolicy"] = .object(["Name": .string(restart)]) }
+            if let memory = limits?.memoryBytes {
+                hostConfig["Memory"] = .number(Double(memory))
+                hostConfig["MemorySwap"] = .number(Double(memory)) // pas de swap au-delà de la limite
+            }
+            if let cpus = limits?.nanoCPUs { hostConfig["NanoCpus"] = .number(Double(cpus)) }
             body["HostConfig"] = .object(hostConfig)
             body["NetworkingConfig"] = .object(["EndpointsConfig": .object([
                 memberNetworks[0]: .object(["Aliases": .array([.string(facet.name)])]),
             ])])
 
-            // L'empreinte couvre tout ce qui impose de recréer le conteneur.
+            // L'empreinte couvre tout ce qui impose de recréer le conteneur (image construite et limites comprises).
             let fingerprintSource = (try? CanonicalJSON.encode(JSONValue.object(body))).map { String(decoding: $0, as: UTF8.self) } ?? ""
             let fingerprint = String(Digest.sha256(fingerprintSource + memberNetworks.joined(separator: ",")).prefix(16))
             labels[fingerprintLabel] = fingerprint
@@ -175,7 +238,30 @@ public struct PressPlan: Sendable {
         }
 
         if !missing.isEmpty { throw MissingSecrets(names: missing.sorted()) }
-        return PressPlan(sheetID: sheetID, networks: networks, volumes: volumes, containers: containers, plies: plan)
+        return PressPlan(sheetID: sheetID, networks: networks, volumes: volumes, containers: containers,
+                         builds: builds.values.sorted { $0.tag < $1.tag }, plies: plan)
+    }
+
+    /// Prépare la construction d'une image : contenu du dépôt (dossier de travail ou commit),
+    /// contexte confiné au dépôt, étiquette déterministe.
+    static func build(_ recipe: BuildRecipe, project: String, facet: String, sources: (any SourceDesk)?,
+                      resolve: (String) -> String) throws -> Build {
+        guard let sources else {
+            throw OrigamiError.notFound("dépôt de code de \(facet) (projet sans dépôt lié : origami import)")
+        }
+        let checkout = try sources.checkout(repository: recipe.repository, ref: recipe.ref)
+        let root = URL(fileURLWithPath: checkout.path).resolvingSymlinksInPath().standardizedFileURL.path
+        let context = URL(fileURLWithPath: root + "/" + recipe.context).resolvingSymlinksInPath().standardizedFileURL.path
+        guard context == root || context.hasPrefix(root + "/") else { throw BuildContextError.outside(recipe.context) }
+        let fingerprint = try BuildContext(directory: context, dockerfile: recipe.dockerfile)
+            .fingerprint(dockerfile: recipe.dockerfile, args: recipe.args, target: recipe.target)
+        let version = (checkout.sha.map { String($0.prefix(12)) } ?? "wd") + "-" + fingerprint.prefix(12)
+        return Build(
+            tag: "origami/\(dns(project))-\(dns(facet)):\(version)",
+            facetName: facet, repository: checkout.repository, ref: recipe.ref, sha: checkout.sha,
+            context: context, dockerfile: recipe.dockerfile,
+            args: recipe.args.mapValues(resolve), target: recipe.target
+        )
     }
 
     /// Remplace chaque `secret:<nom>` par sa valeur, y compris au milieu d'une chaîne (`--password=secret:x`).
@@ -195,14 +281,6 @@ public struct PressPlan: Sendable {
             rest = rest[nameEnd...]
         }
         return result + rest
-    }
-
-    /// « 8088:80/tcp » → (« 8088 », « 80/tcp »).
-    static func parsePort(_ text: String) -> (String, String)? {
-        let parts = text.split(separator: ":")
-        guard parts.count >= 2 else { return nil }
-        let target = String(parts.last!)
-        return (String(parts[parts.count - 2]), target.contains("/") ? target : "\(target)/tcp")
     }
 
     /// Nom utilisable par Docker : minuscules, chiffres, « - ».

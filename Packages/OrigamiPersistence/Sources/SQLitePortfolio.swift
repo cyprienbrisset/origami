@@ -8,7 +8,7 @@ public final class SQLitePortfolio: Portfolio {
     private let db: SQLiteDatabase
     private var transactionDepth = 0
 
-    public static let schemaVersion = 6
+    public static let schemaVersion = 7
 
     /// Ouvre (ou crée) le catalogue. `":memory:"` donne une base éphémère.
     public init(path: String) throws {
@@ -38,6 +38,7 @@ public final class SQLitePortfolio: Portfolio {
             if version < 3 { try db.execute(Self.schemaV3) }
             if version < 4 { try db.execute(Self.schemaV4) }
             if version < 6 { try migrateV6() }
+            if version < 7 { try db.execute(Self.schemaV7) }
             try db.execute("PRAGMA user_version = \(Self.schemaVersion)")
         }
     }
@@ -485,6 +486,24 @@ public final class SQLitePortfolio: Portfolio {
         }.first
     }
 
+    // MARK: - Dépôts
+
+    public func setReams(_ reams: [Ream], sheetID: UUID) throws {
+        try db.run("DELETE FROM reams WHERE sheet_id = ?", [.text(sheetID.uuidString)])
+        for ream in reams {
+            try db.run(
+                "INSERT INTO reams (sheet_id, name, path, remote, branch, revision) VALUES (?, ?, ?, ?, ?, ?)",
+                [.text(sheetID.uuidString), .text(ream.name), .text(ream.path), .optional(ream.remote), .optional(ream.branch), .optional(ream.revision)]
+            )
+        }
+    }
+
+    public func reams(sheetID: UUID) throws -> [Ream] {
+        try db.query("SELECT name, path, remote, branch, revision FROM reams WHERE sheet_id = ? ORDER BY name", [.text(sheetID.uuidString)]) { row in
+            Ream(sheetID: sheetID, name: row.text(0), path: row.text(1), remote: row.optionalText(2), branch: row.optionalText(3), revision: row.optionalText(4))
+        }
+    }
+
     // MARK: - Décodage
 
     private static func uuid(_ text: String) throws -> UUID {
@@ -498,6 +517,19 @@ public final class SQLitePortfolio: Portfolio {
     }
 
     // MARK: - Schéma
+
+    /// v7 : dépôts de code d'un projet (multi-repo). Rejouable sans effet (catalogue déjà en v6 ou plus).
+    private static let schemaV7 = """
+        CREATE TABLE IF NOT EXISTS reams (
+            sheet_id TEXT NOT NULL REFERENCES sheets(id) ON DELETE CASCADE,
+            name TEXT NOT NULL,
+            path TEXT NOT NULL,
+            remote TEXT,
+            branch TEXT,
+            revision TEXT,
+            PRIMARY KEY (sheet_id, name)
+        );
+        """
 
     private static let schemaV4 = """
         CREATE TABLE IF NOT EXISTS git_links (

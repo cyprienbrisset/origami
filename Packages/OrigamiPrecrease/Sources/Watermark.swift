@@ -1,0 +1,93 @@
+import Foundation
+
+/// Filigrane : reconnaît ce qui ressemble à un secret (nom de variable, mot de passe dans une URL)
+/// pour qu'aucune valeur sensible lue dans un dépôt ne soit copiée dans une configuration.
+public enum Watermark {
+    /// Segments de nom (séparés par `_`, `-` ou `.`) qui signalent une valeur sensible.
+    static let sensitiveSegments: Set<String> = [
+        "PASSWORD", "PASSWD", "PASS", "PWD", "SECRET", "SECRETS", "TOKEN", "TOKENS", "KEY", "APIKEY",
+        "CREDENTIAL", "CREDENTIALS", "PRIVATE", "SALT", "DSN", "PASSPHRASE", "COOKIE", "SIGNATURE",
+    ]
+
+    /// Vrai si le nom de la variable désigne probablement un secret (`POSTGRES_PASSWORD`,
+    /// `JWT_SECRET`, `STRIPE_API_KEY`, `GITHUB_TOKEN`…). Un nom qui désigne un **fichier**
+    /// (`POSTGRES_PASSWORD_FILE`) ou une **URL publique** n'en est pas un.
+    public static func isSensitive(_ name: String) -> Bool {
+        let segments = name.uppercased().split { $0 == "_" || $0 == "-" || $0 == "." }.map(String.init)
+        guard let last = segments.last, !["FILE", "PATH", "DIR", "URL", "ENDPOINT", "HOST", "PORT"].contains(last) else { return false }
+        if segments.contains(where: sensitiveSegments.contains) { return true }
+        // Noms collés : SECRETKEY, APITOKEN, DBPASSWORD.
+        let joined = segments.joined()
+        return ["PASSWORD", "SECRET", "TOKEN", "APIKEY", "PRIVATEKEY", "ACCESSKEY"].contains { joined.contains($0) }
+    }
+
+    /// Nom de secret Origami tiré d'un nom de variable : `POSTGRES_PASSWORD` → `postgres-password`.
+    public static func secretName(_ variable: String) -> String {
+        let mapped = variable.lowercased().map { $0.isASCII && ($0.isLetter || $0.isNumber) ? $0 : "-" }
+        let name = String(mapped).split(separator: "-").joined(separator: "-")
+        return String((name.isEmpty ? "secret" : name).prefix(63))
+    }
+
+    /// Mot de passe d'une URL (`postgres://user:motdepasse@db:5432/app`) : son étendue dans le texte.
+    /// Une référence `secret:` déjà en place n'en est pas un.
+    static func urlPassword(in text: String) -> Range<String.Index>? {
+        guard let scheme = text.range(of: "://") else { return nil }
+        let authorityEnd = text[scheme.upperBound...].firstIndex { $0 == "/" || $0 == "?" || $0 == "#" } ?? text.endIndex
+        let authority = text[scheme.upperBound..<authorityEnd]
+        guard let at = authority.lastIndex(of: "@"), let colon = authority[..<at].firstIndex(of: ":") else { return nil }
+        let password = text.index(after: colon)..<at
+        guard !password.isEmpty, !text[password].hasPrefix("secret:"), !text[password].hasPrefix("$") else { return nil }
+        return password
+    }
+}
+
+/// Registre des secrets d'une analyse. Les valeurs lues ne servent qu'à reconnaître les mêmes
+/// valeurs ailleurs (un mot de passe recopié dans une URL) : elles ne sortent jamais du registre.
+final class SecretLedger {
+    struct Use: Hashable, Comparable {
+        let name: String
+        let usage: String
+        static func < (lhs: Use, rhs: Use) -> Bool { (lhs.name, lhs.usage) < (rhs.name, rhs.usage) }
+    }
+
+    private var valueByName: [String: String] = [:]
+    private(set) var uses: Set<Use> = []
+
+    /// Enregistre une valeur sensible et renvoie le nom du secret qui la remplace. Un même nom
+    /// avec une autre valeur reçoit un nom distinct, préfixé par `owner`.
+    func register(variable: String, value: String?, owner: String, usage: String) -> String {
+        var name = Watermark.secretName(variable)
+        if let value, !value.isEmpty, let known = valueByName[name], known != value {
+            name = Watermark.secretName("\(owner)-\(variable)")
+        }
+        if let value, !value.isEmpty, valueByName[name] == nil { valueByName[name] = value }
+        uses.insert(Use(name: name, usage: usage))
+        return name
+    }
+
+    func use(_ name: String, usage: String) {
+        uses.insert(Use(name: name, usage: usage))
+    }
+
+    /// Secret dont la valeur est exactement `value`, s'il existe.
+    func name(forValue value: String) -> String? {
+        guard !value.isEmpty else { return nil }
+        return valueByName.filter { $0.value == value }.keys.sorted().first
+    }
+
+    /// Remplace dans un texte les valeurs connues aux positions où un secret se trouve d'ordinaire :
+    /// mot de passe d'une URL, et valeur entière pour un argument de commande (`--requirepass x`).
+    /// Une variable ordinaire égale à un mot de passe (`POSTGRES_USER=postgres`) n'est pas touchée.
+    func scrub(_ text: String, variable: String, owner: String, usage: String, wholeValue: Bool = false) -> String {
+        if text.hasPrefix("secret:") { return text }
+        if wholeValue, text.count >= 6, let name = name(forValue: text) {
+            use(name, usage: usage)
+            return "secret:\(name)"
+        }
+        guard let range = Watermark.urlPassword(in: text) else { return text }
+        let password = String(text[range])
+        let name = name(forValue: password) ?? register(variable: "\(variable)_PASSWORD", value: password, owner: owner, usage: usage)
+        use(name, usage: usage)
+        return text.replacingCharacters(in: range, with: "secret:\(name)")
+    }
+}

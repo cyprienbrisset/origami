@@ -131,6 +131,14 @@ extension CreasePattern {
             guard let spec = facet.spec.objectValue else {
                 throw OrigamiError.invalidManifest("la spec de \(facet.qualifiedName) doit être un objet")
             }
+            if facet.kind == .container {
+                do {
+                    _ = try BuildRecipe(spec: facet.spec)
+                    _ = try ResourceLimits(spec: facet.spec)
+                } catch let error as BuildRecipeError {
+                    throw OrigamiError.invalidManifest("\(facet.qualifiedName) : \(error.message)")
+                }
+            }
             if facet.kind == .secretReference {
                 guard spec["ref"]?.stringValue != nil else {
                     throw OrigamiError.invalidManifest("\(facet.qualifiedName) doit contenir une référence « ref »")

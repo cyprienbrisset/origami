@@ -30,6 +30,10 @@ struct OrigamiCommand: AsyncParsableCommand {
             SecretCommand.self,
             RequestCommand.self,
             GitCommand.self,
+            ImportCommand.self,
+            AnalyzeCommand.self,
+            GraphCommand.self,
+            ServiceCommand.self,
             SandboxCommand.self,
             MCPCommand.self,
         ]

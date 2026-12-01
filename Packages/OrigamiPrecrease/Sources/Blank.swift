@@ -1,0 +1,91 @@
+import Foundation
+import OrigamiCore
+
+/// Un flan : le service tel qu'on l'a lu, avant d'en faire une face de la configuration.
+/// Les noms (dépendances, volumes, réseaux) y sont encore **locaux** à son fichier d'origine.
+struct Blank {
+    struct Build: Hashable {
+        /// Contexte relatif à la racine du dépôt.
+        var context: String
+        /// Dockerfile relatif au contexte.
+        var dockerfile: String = "Dockerfile"
+        var args: [String: String] = [:]
+        var target: String?
+    }
+
+    var name: String
+    var repository: String
+    /// Fichier d'origine, relatif au dépôt (ou `déduit`).
+    var source: String
+    /// Portée des noms locaux : services, volumes et réseaux d'un même fichier se voient entre eux.
+    var scope: String
+    /// Dossier d'origine dans le dépôt (sert de préfixe en cas de collision dans un monorepo).
+    var folder: String
+
+    var image: String?
+    var build: Build?
+    var ports: [String] = []
+    var env: [String: String] = [:]
+    var command: [String]?
+    var entrypoint: [String]?
+    var restart: String?
+    var healthcheck: JSONValue?
+    /// `spec.resources` : `memory`, `cpu`.
+    var resources: [String: String] = [:]
+    /// Point de montage → volume local.
+    var volumeMounts: [String: String] = [:]
+    /// Point de montage → (chemin absolu dans le dépôt, lecture seule).
+    var bindMounts: [String: (path: String, readOnly: Bool)] = [:]
+    var networks: [String] = []
+    var dependsOn: [String] = []
+    /// Variables à relier à un service standard (`DATABASE_URL` → postgres), remplies à l'assemblage.
+    var links: [String: Kit] = [:]
+    var inferred = false
+}
+
+/// Ensemble des flans d'un fichier (ou d'un dépôt sans compose) et des volumes/réseaux qu'il déclare.
+struct BlankSet {
+    var blanks: [Blank] = []
+    var volumes: Set<String> = []
+    var networks: Set<String> = []
+}
+
+enum ShellWords {
+    /// Découpe une commande comme le fait Compose (guillemets simples et doubles, `\`), sans rien interpréter.
+    static func split(_ text: String) -> [String] {
+        var words: [String] = []
+        var current = ""
+        var inWord = false
+        var quote: Character?
+        var escaped = false
+        for character in text {
+            if escaped {
+                current.append(character)
+                escaped = false
+                continue
+            }
+            if character == "\\" && quote != "'" {
+                escaped = true
+                inWord = true
+                continue
+            }
+            if let open = quote {
+                if character == open { quote = nil } else { current.append(character) }
+                continue
+            }
+            if character == "\"" || character == "'" {
+                quote = character
+                inWord = true
+            } else if character.isWhitespace {
+                if inWord { words.append(current) }
+                current = ""
+                inWord = false
+            } else {
+                current.append(character)
+                inWord = true
+            }
+        }
+        if inWord { words.append(current) }
+        return words
+    }
+}
