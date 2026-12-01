@@ -20,7 +20,8 @@ struct GraphView: View {
         if let flap = table.selectedFlap, let sheet = table.selectedSheet,
            let head = table.rows.first(where: { $0.crease.id == flap.headCreaseID })?.crease,
            let pattern = table.pattern(of: head) {
-            let map = FoldMap.make(pattern, revisions: revisions(sheet))
+            let full = FoldMap.make(pattern, revisions: revisions(sheet))
+            let map = Self.compact(Self.withoutSecrets(full))
             let current = selected ?? map.nodes.first(where: { $0.kind == .service })?.id
             GeometryReader { proxy in
                 HStack(spacing: 0) {
@@ -28,7 +29,8 @@ struct GraphView: View {
                     if proxy.size.width >= 700, let node = map.nodes.first(where: { $0.id == current }),
                        node.kind == .service || node.kind == .datastore {
                         Divider()
-                        ServicePanel(node: node, map: map, flap: flap, container: container(node.name, pattern: pattern, sheet: sheet))
+                        ServicePanel(node: node, map: map, flap: flap, container: container(node.name, pattern: pattern, sheet: sheet),
+                                     secrets: Self.secrets(of: node, in: full), project: sheet.name)
                             .id("\(node.id)-\(flap.headCreaseID)")
                             .frame(width: 310)
                             .background(Kami.sheet)
@@ -45,14 +47,37 @@ struct GraphView: View {
     private func canvas(_ map: FoldMap, pattern: CreasePattern, sheet: Sheet, current: String?) -> some View {
         let size = CGSize(width: map.width + FoldMap.columnWidth + Self.inset.x * 2, height: map.height + FoldMap.rowHeight + Self.inset.y * 2)
         let groups = repositoryGroups(map, sheet: sheet)
-        return ScrollView([.horizontal, .vertical]) {
+        // La carte s'ajuste à la largeur disponible (jamais agrandie) : tout le schéma d'un coup d'œil.
+        return GeometryReader { proxy in
+            // Lisible avant tout : au-dessous de 75 %, on fait défiler plutôt que de rétrécir encore.
+            let scale = min(1, max(0.75, (proxy.size.width - 16) / size.width))
+            ScrollView([.horizontal, .vertical]) {
+                mapContent(map, pattern: pattern, sheet: sheet, current: current, size: size, groups: groups)
+                    .scaleEffect(scale, anchor: .topLeading)
+                    .frame(width: size.width * scale, height: size.height * scale, alignment: .topLeading)
+                    .frame(minWidth: proxy.size.width, minHeight: proxy.size.height, alignment: .topLeading)
+            }
+        }
+        .background { DotGrid() }
+        .safeAreaInset(edge: .top, spacing: 0) { PressStrip().padding(.bottom, 10) }
+        .safeAreaInset(edge: .bottom, spacing: 0) { legend }
+    }
+
+    private func mapContent(_ map: FoldMap, pattern: CreasePattern, sheet: Sheet, current: String?, size: CGSize,
+                            groups: [RepositoryFrame.Group]) -> some View {
+        Group {
             ZStack(alignment: .topLeading) {
                 // Cadres des dépôts, derrière tout le reste.
                 ForEach(groups, id: \.name) { group in
                     RepositoryFrame(group: group)
                 }
+                // Grand projet : les liens du service sélectionné ressortent, les autres restent en
+                // filigrane ; les traits du Mac vers chaque port ne sont tirés que pour la sélection.
+                let crowded = map.edges.count > 14
                 Canvas { context, _ in
                     for edge in map.edges {
+                        let touches = edge.from == current || edge.to == current
+                        if crowded, edge.kind == .http, !touches { continue }
                         guard let from = map.nodes.first(where: { $0.id == edge.from }),
                               let to = map.nodes.first(where: { $0.id == edge.to }) else { continue }
                         let start = anchor(from, right: true), end = anchor(to, right: false)
@@ -60,11 +85,12 @@ struct GraphView: View {
                         path.move(to: start)
                         let middle = (start.x + end.x) / 2
                         path.addCurve(to: end, control1: CGPoint(x: middle, y: start.y), control2: CGPoint(x: middle, y: end.y))
-                        context.stroke(path, with: .color(Self.color(edge.kind)), style: StrokeStyle(lineWidth: 1.6, dash: Self.dash(edge.kind)))
+                        context.stroke(path, with: .color(Self.color(edge.kind).opacity(crowded && !touches ? 0.16 : 1)),
+                                       style: StrokeStyle(lineWidth: touches && crowded ? 2 : 1.6, dash: Self.dash(edge.kind)))
                     }
                 }
                 .frame(width: size.width, height: size.height)
-                ForEach(map.edges.filter { Self.label($0) != nil }) { edge in
+                ForEach(map.edges.filter { Self.label($0) != nil && (!crowded || $0.from == current || $0.to == current) }) { edge in
                     if let from = map.nodes.first(where: { $0.id == edge.from }), let to = map.nodes.first(where: { $0.id == edge.to }) {
                         let start = anchor(from, right: true), end = anchor(to, right: false)
                         Text(Self.label(edge) ?? "")
@@ -85,9 +111,49 @@ struct GraphView: View {
             }
             .frame(width: size.width, height: size.height, alignment: .topLeading)
         }
-        .background { DotGrid() }
-        .safeAreaInset(edge: .top, spacing: 0) { PressStrip().padding(.bottom, 10) }
-        .safeAreaInset(edge: .bottom, spacing: 0) { legend }
+    }
+
+    /// Le schéma montre l'architecture, pas les secrets : ni leurs cartes, ni leurs liens.
+    static func withoutSecrets(_ map: FoldMap) -> FoldMap {
+        var map = map
+        map.nodes.removeAll { $0.kind == .secret }
+        map.edges.removeAll { $0.kind == .secret }
+        return map
+    }
+
+    /// Secrets utilisés par un service, et les autres services qui partagent chacun d'eux.
+    static func secrets(of node: FoldMap.Node, in map: FoldMap) -> [(name: String, sharedWith: [String])] {
+        let mine = Set(map.edges.filter { $0.kind == .secret && $0.from == node.id }.map(\.to))
+        return mine.sorted().map { id in
+            let users = map.edges.filter { $0.kind == .secret && $0.to == id && $0.from != node.id }
+                .compactMap { edge in map.nodes.first { $0.id == edge.from }?.name }
+            let name = map.nodes.first { $0.id == id }?.name ?? String(id.split(separator: "/").last ?? "")
+            return (name, Array(Set(users)).sorted())
+        }
+    }
+
+    /// Disposition des grands projets : une colonne de plus de `rows` cartes est répartie en
+    /// sous-colonnes, pour que le schéma reste dans l'écran plutôt que de s'étirer en hauteur.
+    static func compact(_ map: FoldMap, rows: Int = 7) -> FoldMap {
+        var map = map
+        let columns = Dictionary(grouping: map.nodes.indices, by: { map.nodes[$0].column }).sorted { $0.key < $1.key }
+        var next = 0
+        var tallest = 0
+        for (_, members) in columns {
+            let ordered = members.sorted { map.nodes[$0].row < map.nodes[$1].row }
+            let chunks = stride(from: 0, to: ordered.count, by: rows).map { Array(ordered[$0..<min($0 + rows, ordered.count)]) }
+            for chunk in chunks {
+                for (row, index) in chunk.enumerated() {
+                    map.nodes[index].x = Double(next) * FoldMap.columnWidth
+                    map.nodes[index].y = Double(row) * FoldMap.rowHeight
+                }
+                tallest = max(tallest, chunk.count)
+                next += 1
+            }
+        }
+        map.width = Double(max(next - 1, 0)) * FoldMap.columnWidth
+        map.height = Double(max(tallest - 1, 0)) * FoldMap.rowHeight
+        return map
     }
 
     static func cardSize(_ node: FoldMap.Node) -> CGSize {
@@ -113,8 +179,11 @@ struct GraphView: View {
         let reams = table.reams(of: sheet)
         let built = map.nodes.filter { $0.build != nil }
         let byRepository = Dictionary(grouping: built) { $0.build?.repository ?? reams.first?.name ?? "" }
+        // Au-delà de quelques dépôts, les cadres se chevaucheraient : chaque carte porte déjà son dépôt.
+        guard byRepository.count <= 6 else { return [] }
         return byRepository.keys.sorted().enumerated().compactMap { index, name in
-            guard !name.isEmpty, let members = byRepository[name], !members.isEmpty else { return nil }
+            // Un dépôt d'un seul service n'a pas de cadre : son nom figure déjà dans la carte.
+            guard !name.isEmpty, let members = byRepository[name], members.count >= 2 else { return nil }
             let rects = members.map { node -> CGRect in
                 let size = Self.cardSize(node)
                 let c = center(node)
@@ -128,14 +197,16 @@ struct GraphView: View {
     }
 
     private var legend: some View {
+        ScrollView(.horizontal) {
         HStack(spacing: 18) {
             legendItem("trafic depuis le Mac", .http)
             legendItem("connexion déduite de l'environnement", .network)
             legendItem("pli vallée : dépend de", .dependsOn)
             legendItem("volume", .volume)
-            legendItem("secret", .secret)
-            Spacer()
         }
+        .fixedSize()
+        }
+        .scrollIndicators(.never)
         .font(.system(size: 11))
         .foregroundStyle(Kami.inkFaint)
         .padding(.horizontal, 18)
@@ -168,6 +239,16 @@ struct GraphView: View {
         case .dependsOn: [5, 3.5]
         case .volume: [2, 3]
         case .secret: [7, 2.5, 1.5, 2.5]
+        }
+    }
+
+    static func kindName(_ kind: FoldMap.Edge.Kind) -> String {
+        switch kind {
+        case .http: "HTTP"
+        case .network: "réseau"
+        case .dependsOn: "dépend de"
+        case .volume: "volume"
+        case .secret: "secret"
         }
     }
 
@@ -275,9 +356,13 @@ private struct MapCard: View {
         switch node.kind {
         case .mac:
             VStack(alignment: .leading, spacing: 4) {
+                let published = map.edges.filter { $0.from == node.id && $0.kind == .http }
                 Text("Mac").font(.system(size: 12, weight: .bold)).foregroundStyle(Kami.kin)
-                ForEach(map.edges.filter { $0.from == node.id && $0.kind == .http }.prefix(3)) { edge in
-                    Text("localhost:\(edge.port.map(String.init) ?? "?")").font(Kami.mono(11)).foregroundStyle(Kami.inkSoft)
+                ForEach(published.prefix(published.count > 3 ? 2 : 3)) { edge in
+                    Text(verbatim: "localhost:\(edge.port.map(String.init) ?? "?")").font(Kami.mono(11)).foregroundStyle(Kami.inkSoft)
+                }
+                if published.count > 3 {
+                    Text("et \(published.count - 2) autres ports").font(.system(size: 11)).foregroundStyle(Kami.inkFaint)
                 }
             }
             .padding(10)
@@ -303,7 +388,7 @@ private struct MapCard: View {
                         Text(node.name).font(.system(size: 14, weight: .bold)).lineLimit(1)
                         Spacer()
                         if let port = node.ports.first(where: \.relayed)?.host {
-                            Text(":\(port)").font(Kami.mono(11)).foregroundStyle(Kami.kin)
+                            Text(verbatim: ":\(port)").font(Kami.mono(11)).foregroundStyle(Kami.kin)
                         } else if !node.ports.isEmpty {
                             Text("interne").font(.system(size: 10.5)).foregroundStyle(Kami.inkFaint)
                         }
@@ -328,8 +413,9 @@ private struct MapCard: View {
 
     private var subtitle: String {
         if let build = node.build {
-            let path = build.context == "." ? "" : " \(build.context)"
-            return "build\(path)" + (build.ref.map { " @\($0)" } ?? "")
+            // Dépôt d'origine (et dossier dans un monorepo), puis la référence construite.
+            let path = build.context == "." ? "" : "/\(build.context)"
+            return "\(build.repository ?? "build")\(path)" + (build.ref.map { " @\($0)" } ?? "")
         }
         return node.image ?? ""
     }
@@ -352,6 +438,9 @@ private struct ServicePanel: View {
     let map: FoldMap
     let flap: Flap
     let container: Container?
+    /// Secrets de ce service : on ne les saisit qu'ici, service par service.
+    var secrets: [(name: String, sharedWith: [String])] = []
+    var project = ""
 
     @State private var ref = ""
     @State private var memory = ""
@@ -410,6 +499,16 @@ private struct ServicePanel: View {
                     }
                 }
 
+                if !secrets.isEmpty {
+                    section("Secrets") {
+                        ForEach(secrets, id: \.name) { secret in
+                            SecretField(name: secret.name, sharedWith: secret.sharedWith, project: project)
+                        }
+                        Text("Rangés dans le trousseau de macOS, jamais affichés ni versionnés.")
+                            .font(.system(size: 11)).foregroundStyle(Kami.inkFaint)
+                    }
+                }
+
                 if let error {
                     Text(error).font(.system(size: 12)).foregroundStyle(Kami.removed).fixedSize(horizontal: false, vertical: true)
                 }
@@ -418,7 +517,7 @@ private struct ServicePanel: View {
                     section("Ports") {
                         ForEach(Array(node.ports.enumerated()), id: \.offset) { _, port in
                             HStack {
-                                Text("\(port.host.map(String.init) ?? "libre") → \(port.container)/\(port.proto)").font(Kami.mono(11.5))
+                                Text(verbatim: "\(port.host.map(String.init) ?? "libre") → \(String(port.container))/\(port.proto)").font(Kami.mono(11.5))
                                 Spacer()
                                 if let url = port.url, let link = URL(string: url) {
                                     Link(url.replacingOccurrences(of: "http://", with: ""), destination: link).font(Kami.mono(11)).foregroundStyle(Kami.kin)
@@ -434,11 +533,11 @@ private struct ServicePanel: View {
                 }
 
                 section("Connexions") {
-                    ForEach(map.edges.filter { ($0.from == node.id || $0.to == node.id) && $0.from != $0.to }) { edge in
+                    ForEach(map.edges.filter { ($0.from == node.id || $0.to == node.id) && $0.from != $0.to && $0.kind != .secret }) { edge in
                         HStack {
                             Text(edge.from == node.id ? "→ \(name(edge.to))" : "← \(name(edge.from))")
                             Spacer()
-                            Text(GraphView.label(edge) ?? edge.kind.rawValue).font(Kami.mono(11)).foregroundStyle(GraphView.color(edge.kind)).lineLimit(1)
+                            Text(GraphView.label(edge) ?? GraphView.kindName(edge.kind)).font(Kami.mono(11)).foregroundStyle(GraphView.color(edge.kind)).lineLimit(1)
                         }
                         .font(.system(size: 12.5))
                         .padding(.horizontal, 10).padding(.vertical, 7)
@@ -488,5 +587,57 @@ private struct ServicePanel: View {
             Text(title).font(.system(size: 11.5)).foregroundStyle(Kami.inkFaint)
             content()
         }
+    }
+}
+
+/// Saisie d'un secret pour un service : la valeur n'est jamais relue à l'écran, seul son état l'est.
+private struct SecretField: View {
+    let name: String
+    let sharedWith: [String]
+    let project: String
+    @State private var value = ""
+    @State private var isSet = false
+    @State private var saved = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 6) {
+                Circle().fill(isSet ? Kami.paper(1).face : Kami.kin).frame(width: 6, height: 6)
+                Text(name).font(Kami.mono(11.5))
+                Spacer()
+                Text(isSet ? (saved ? "enregistré" : "renseigné") : "à renseigner")
+                    .font(.system(size: 11))
+                    .foregroundStyle(isSet ? Kami.inkFaint : Kami.kin)
+            }
+            HStack(spacing: 8) {
+                SecureField("", text: $value, prompt: Text(isSet ? "remplacer la valeur" : "valeur"))
+                    .textFieldStyle(PaperFieldStyle())
+                    .onSubmit(save)
+                Button("Enregistrer", action: save)
+                    .buttonStyle(PaperButtonStyle())
+                    .disabled(value.isEmpty)
+            }
+            if !sharedWith.isEmpty {
+                Text("Partagé avec \(sharedWith.joined(separator: ", "))")
+                    .font(.system(size: 10.5)).foregroundStyle(Kami.inkFaint).lineLimit(2)
+            }
+        }
+        .padding(10)
+        .background(Kami.board, in: RoundedRectangle(cornerRadius: 6))
+        .onAppear(perform: refresh)
+    }
+
+    private var scope: String { PressPlan.dns(project) }
+
+    private func refresh() {
+        isSet = ((try? KeychainSecretStore().value(project: scope, name: name)) ?? nil) != nil
+    }
+
+    private func save() {
+        guard !value.isEmpty else { return }
+        try? KeychainSecretStore().store(value, project: scope, name: name)
+        value = ""
+        refresh()
+        saved = isSet
     }
 }

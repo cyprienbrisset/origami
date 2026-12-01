@@ -218,7 +218,7 @@ struct ComposeReader {
             let usage = "\(name).env.\(key)"
             if let value, value.hasPrefix("secret:") {
                 env[key] = value
-            } else if Watermark.isSensitive(key) {
+            } else if Watermark.isSecret(key, value: value) {
                 // Valeur sensible : jamais copiée, remplacée par une référence au coffre.
                 let secret = ledger.register(variable: key, value: value, owner: name, usage: usage)
                 env[key] = "secret:\(secret)"
@@ -256,7 +256,7 @@ struct ComposeReader {
         }
         if let args = object["args"] {
             for (key, raw) in Self.pairs(args) {
-                if Watermark.isSensitive(key) {
+                if Watermark.isSecret(key, value: raw) {
                     build.args[key] = "secret:\(ledger.register(variable: key, value: raw, owner: path, usage: "\(path).build.args.\(key)"))"
                 } else if let raw {
                     build.args[key] = raw

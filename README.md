@@ -15,7 +15,7 @@ Conteneurs sur Mac, branches, diff, demandes de fusion et bacs à sable pour les
 
 [Documentation](https://cyprienbrisset.github.io/origami/) · [Prise en main](https://cyprienbrisset.github.io/origami/guide/quick-start) · [Référence](https://cyprienbrisset.github.io/origami/reference/cli) · [Tests e2e](https://cyprienbrisset.github.io/origami/ai/e2e) · [Pour les IA](https://cyprienbrisset.github.io/origami/ai/overview) · [Architecture](https://cyprienbrisset.github.io/origami/help/architecture) · [PRD](docs/PRD.md)
 
-<img src="docs/assets/history-light.png" alt="Historique des branches d'un projet dans Origami" width="820">
+<img src="docs/assets/history-dark.png" alt="Historique des branches d'un projet dans Origami, direction Sumi-e" width="820">
 
 </div>
 
@@ -80,8 +80,8 @@ origami request merge 1
 ```
 
 <div align="center">
-<img src="docs/assets/requests-light.png" alt="Demande de fusion avec ses vérifications" width="49%">
-<img src="docs/assets/containers-dark.png" alt="Conteneurs du moteur, thème sombre" width="49%">
+<img src="docs/assets/graph-dark.png" alt="Schéma de connexion d'un projet importé de GitHub" width="49%">
+<img src="docs/assets/requests-dark.png" alt="Demande de fusion avec ses vérifications" width="49%">
 </div>
 
 ## Pour les agents IA

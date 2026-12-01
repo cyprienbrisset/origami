@@ -85,8 +85,31 @@ jq '(.ksmSharing * .pageSize / 1048576 | floor | tostring) + " Mio économisés"
 | Désactiver la fusion déterministe | `"denseMemory": false` |
 | Moins d'instances | faire tourner moins de branches à la fois, ou laisser les plis mutualiser |
 
-Voir [Réglages](/engine/settings). La VM dispose aussi d'un ballon mémoire virtio, mais Origami ne règle pas encore sa taille dynamiquement.
+Voir [Réglages](/engine/settings) et le pliage profond ci-dessous.
 
 ::: info
 Le balayage KSM est volontairement modéré (200 pages toutes les 100 ms) : la fusion se construit en quelques dizaines de secondes après le démarrage des conteneurs, sans occuper plus de quelques pour cent d'un cœur.
 :::
+
+## Pliage profond
+
+Origami fait en sorte qu'une branche de plus ne coûte presque rien. Toutes les 15 secondes, le moteur :
+
+| Mécanisme | Effet |
+|---|---|
+| Swap compressé (zram) | la VM dispose d'un swap en mémoire compressée (zstd), de 50 % de sa mémoire (`zramPercent`) |
+| Hibernation | une branche sans connexion ni activité depuis 15 minutes est gelée (0 % de CPU) et sa mémoire part dans zram, compressée 3 à 4 fois ; la première connexion sur un de ses ports la réveille avant d'être transmise |
+| Poids CPU | la branche active passe devant les branches de fond |
+| Mémoire juste suffisante | le plafond `memory.high` des branches de fond descend tant que la pression mémoire reste nulle : leurs pages froides partent dans zram |
+| KSM guidé | balayage rapide juste après le démarrage d'une branche, ralenti quand il ne fusionne plus rien |
+| Ballon mémoire | (optionnel, `memoryBalloon`) la mémoire libre de la VM au-delà d'une réserve est rendue à macOS |
+
+Le coût de chaque branche est publié dans `~/.origami/run/branches.json` (droits 600) :
+
+```bash
+origami cost
+origami sleep feature/cache    # endormir à la main
+origami wake feature/cache     # réveiller
+```
+
+Les essais d'exécution et les bacs à sable (tests e2e) ne sont jamais endormis, pas plus qu'un conteneur étiqueté `dev.origami.hibernate=never`. Une branche sans port publié se réveille par `origami wake` ou `origami up`. Les réglages (`deepFolding` dans `~/.origami/engine.json`) sont décrits dans la [référence du moteur](/reference/engine).

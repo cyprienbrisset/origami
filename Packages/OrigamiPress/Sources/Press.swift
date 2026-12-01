@@ -67,7 +67,12 @@ public struct Press: Sendable {
         for container in existing {
             if let target = wanted[container.name], container.labels[PressPlan.fingerprintLabel] == target.fingerprint {
                 present.insert(container.name)
-                if !container.isRunning { try await engine.start(container: container.id) }
+                // Une branche endormie (pliage profond) est dégelée, pas redémarrée.
+                if container.state == .paused {
+                    try await engine.unpause(container: container.id)
+                } else if !container.isRunning {
+                    try await engine.start(container: container.id)
+                }
                 report.kept.append(container.name)
             } else {
                 try await engine.remove(container: container.id)
@@ -179,6 +184,26 @@ public struct Press: Sendable {
             result[facet] = volume
         }
         return result
+    }
+
+    /// Endort des branches (`origami sleep`) : leurs conteneurs propres sont gelés, et les plis communs
+    /// seulement si toutes leurs branches dorment. Le moteur pousse ensuite leur mémoire vers zram.
+    /// Retourne les noms des conteneurs gelés.
+    @discardableResult
+    public func sleep(flaps: Set<UUID>, sheetID: UUID) async throws -> [String] {
+        let instances = try await engine.containers().compactMap(PlyInstance.init).filter { $0.sheet == sheetID }
+        let frozen = Flattener.flatten(flaps: flaps, instances)
+        for id in frozen { try await engine.pause(container: id) }
+        return instances.filter { frozen.contains($0.id) }.map(\.name).sorted()
+    }
+
+    /// Réveille des branches (`origami wake`) : dégèle leurs conteneurs et les plis communs qu'elles utilisent.
+    @discardableResult
+    public func wake(flaps: Set<UUID>, sheetID: UUID) async throws -> [String] {
+        let instances = try await engine.containers().compactMap(PlyInstance.init).filter { $0.sheet == sheetID }
+        let thawed = Flattener.awaken(flaps: flaps, instances)
+        for id in thawed { try await engine.unpause(container: id) }
+        return instances.filter { thawed.contains($0.id) }.map(\.name).sorted()
     }
 
     /// Arrête et supprime tout ce qui tourne pour une feuille (les volumes sont conservés).

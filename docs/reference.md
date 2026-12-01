@@ -49,6 +49,9 @@ Une **référence** désigne une branche, un tag ou un commit (identifiant compl
 | `origami up [<branches>…]` | Démarre des branches (par défaut la branche active) en mutualisant les services identiques |
 | `origami down [<branches>…]` | Arrête des branches (par défaut toutes) |
 | `origami plies [--json]` | Montre ce qui est partagé entre branches et ce qui leur est propre |
+| `origami cost [--json]` | Coût de chaque branche en marche : mémoire propre (coût marginal), part des services communs, zram, KSM, CPU, état `active` ou `endormie` |
+| `origami sleep <branches>…` | Endort des branches : leurs conteneurs propres sont gelés (0 % de CPU) et leur mémoire part en zram ; un service commun à une branche éveillée n'est jamais gelé |
+| `origami wake [<branches>…]` | Réveille des branches endormies (par défaut la branche active) ; `origami up` et une connexion sur un port publié les réveillent aussi |
 | `origami secret set <nom>` | Enregistre un secret dans le trousseau (lu sans écho ou sur l'entrée standard) |
 
 ### Lien Git
@@ -139,7 +142,8 @@ Les commandes de lecture acceptent `--json`. La sortie est un document JSON inde
 | `request list` | `[{number, title, status, source, target, author, createdAt, updatedAt, mergedCommit}]` |
 | `request show` | comme `request list`, plus `body`, `checks: [{id, title, status, detail}]`, `notes: [{author, body, facet, date}]`, `reviews: [{author, verdict, body, date}]`, `changes` et `conflicts: [{id, kind, base, source, target}]` (`null` si la demande n'est plus ouverte) |
 | `git status` | `{repository, file, branches: [{git, branch, state, reason, commit: {sha, subject, author} \| null}]}` ; `state` vaut `inSync`, `changed`, `new`, `noFile` ou `invalid` |
-| `plies` | `{running, plies: [{service, shared, branches}], containers, services, sharedServices, memory: {usedBytes, totalBytes, mergedBytes} \| null}` |
+| `plies` | `{running, plies: [{service, shared, branches}], containers, services, sharedServices, memory: {usedBytes, totalBytes, mergedBytes} \| null, costs: <coûts> \| null}` |
+| `cost` | `<coûts>` = `{sampledAt, branches: [{branch, state, marginalBytes, ownBytes, sharedBytes, attributedBytes, swappedBytes, ksmMergedBytes, cpuPercent, ownContainers, sharedContainers}], ksm: {pagesToScan, sleepMillisecs, sharingPages} \| null, zram: {enabled, algorithm, originalBytes, compressedBytes, memoryUsedBytes} \| null, balloon: {targetBytes, configuredBytes, returnedBytes} \| null, lastWakeMilliseconds}`, ou `null` sans relevé récent du moteur ; `state` vaut `active` ou `endormie` |
 
 Un `<commit>` vaut `{commit, id, lineage, message, author, kind, date, parents, branches}` : `parents` liste les identifiants courts, `branches` les branches dont c'est la tête, `lineage` l'identité du commit dans son projet d'origine (différente de `id` dans un fork).
 
@@ -157,7 +161,36 @@ Un `<commit>` vaut `{commit, id, lineage, message, author, kind, date, parents, 
 | Commande | Effet |
 |---|---|
 | `origami-engine run [--console]` | Démarre la VM et relaie l'API Docker sur `~/.origami/run/docker.sock` |
-| `origami-engine config` | Affiche ou modifie la configuration (`~/.origami/engine.json`) : CPU, mémoire, disque, mémoire dense |
+| `origami-engine config` | Affiche ou modifie la configuration (`~/.origami/engine.json`) : CPU, mémoire, disque, mémoire dense, zram, pliage profond |
+
+Pliage profond (`~/.origami/engine.json`, chaque clé est facultative) :
+
+```json
+{
+  "zramPercent": 50,
+  "deepFolding": {
+    "hibernateAfterMinutes": 15,
+    "activeCPUWeight": 1000,
+    "backgroundCPUWeight": 100,
+    "justEnoughMemory": true,
+    "pressureThreshold": 0.5,
+    "guidedKSM": true,
+    "memoryBalloon": false,
+    "balloonReserveMiB": 768
+  }
+}
+```
+
+| Clé | Effet |
+|---|---|
+| `zramPercent` | swap compressé de la VM, en % de sa mémoire (0 à 200 ; 0 : aucun) ; pris en compte au démarrage de la VM |
+| `hibernateAfterMinutes` | inactivité avant d'endormir une branche (0 : jamais) |
+| `activeCPUWeight`, `backgroundCPUWeight` | `cpu.weight` de la branche active et des autres (1 à 10000) |
+| `justEnoughMemory`, `pressureThreshold` | abaisse `memory.high` des branches de fond tant que la pression mémoire reste sous le seuil (% du temps) |
+| `guidedKSM` | balayage KSM réglé selon son rendement, rafale après un démarrage |
+| `memoryBalloon`, `balloonReserveMiB` | rend à macOS la mémoire libre de la VM au-delà de la réserve |
+
+Les décisions du pliage profond sont journalisées par le moteur (`pliage : …`). Un conteneur portant `dev.origami.hibernate=never` n'est jamais endormi ; les essais et les bacs à sable non plus.
 
 Le socket est compatible avec la CLI Docker et Compose :
 
@@ -240,6 +273,9 @@ Champs `spec` d'un conteneur :
 | `~/.origami/guest/` | Noyau et image de démarrage de l'invité |
 | `~/.origami/data/disk.img` | Disque de données de la VM (creux) : images, conteneurs, volumes |
 | `~/.origami/run/docker.sock` | API Docker relayée (droits 600) |
+| `~/.origami/run/guestd.sock` | Agent invité `origami-guestd` relayé (droits 600) |
+| `~/.origami/run/memory.json` | Relevé mémoire de la VM (droits 600) |
+| `~/.origami/run/branches.json` | Coût et état (`active`, `endormie`) de chaque branche (droits 600) |
 | `~/.origami/logs/` | Journaux du moteur et console de la VM |
 | `~/Origami/<projet>/<dépôt>` | Dépôts clonés par `origami import` (autre dossier : `--dir`) |
 | `~/.origami/cache/sources/<dépôt>-<sha>` | Copies figées des commits construits (`ORIGAMI_SOURCE_CACHE` pour un autre dossier) |

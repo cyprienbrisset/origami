@@ -74,7 +74,9 @@ struct CreaseDetailView: View {
                 if let seal = crease.seal { Hanko(glyph: seal, size: 40, tilt: -8, filled: true) }
             }
             Text(crease.message)
-                .font(Kami.mincho(21, bold: true, relativeTo: .title2))
+                .font(Kami.mincho(19, bold: true, relativeTo: .title2))
+                .lineLimit(4)
+                .help(crease.message)
                 .lineSpacing(3)
                 .textSelection(.enabled)
                 .fixedSize(horizontal: false, vertical: true)
@@ -213,7 +215,10 @@ struct ValueText: View {
             .font(Kami.mono(12))
             .italic(value == nil)
             .textSelection(.enabled)
-            .lineLimit(3)
+            // Une valeur courte (image, port) reste d'un seul tenant ; une longue se coupe au milieu.
+            .lineLimit(1)
+            .truncationMode(.middle)
+            .help(value.map(\.displayText) ?? "absent")
     }
 }
 

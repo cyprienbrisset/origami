@@ -337,22 +337,10 @@ private struct ReviewView: View {
                     }
 
                     if !report.secrets.isEmpty {
-                        VStack(alignment: .leading, spacing: 8) {
-                            sectionTitle("Secrets à renseigner")
-                            Text("Rangés dans le trousseau de macOS, jamais dans la configuration ni dans l'historique.")
-                                .font(.system(size: 11.5)).foregroundStyle(Kami.inkFaint)
-                            ForEach(report.secrets, id: \.name) { secret in
-                                HStack(spacing: 10) {
-                                    VStack(alignment: .leading, spacing: 2) {
-                                        Text(secret.name).font(Kami.mono(12)).foregroundStyle(Kami.kin)
-                                        Text(secret.usedBy.joined(separator: ", ")).font(.system(size: 10.5)).foregroundStyle(Kami.inkFaint).lineLimit(1)
-                                    }
-                                    .frame(width: 240, alignment: .leading)
-                                    SecureField("", text: Binding(get: { session.secrets[secret.name] ?? "" }, set: { session.secrets[secret.name] = $0 }),
-                                                prompt: Text("valeur (facultatif maintenant)"))
-                                        .textFieldStyle(PaperFieldStyle())
-                                }
-                            }
+                        VStack(alignment: .leading, spacing: 4) {
+                            sectionTitle("Secrets")
+                            Text("\(report.secrets.count) secret\(report.secrets.count > 1 ? "s" : "") à renseigner après l'import, service par service, dans le panneau du Schéma. Ils sont rangés dans le trousseau, jamais dans la configuration.")
+                                .font(.system(size: 12)).foregroundStyle(Kami.inkSoft).fixedSize(horizontal: false, vertical: true)
                         }
                     }
 

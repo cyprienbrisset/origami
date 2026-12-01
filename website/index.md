@@ -71,11 +71,11 @@ La suite pas à pas est dans la [prise en main rapide](/guide/quick-start).
 
 <div class="home-shots">
   <figure>
-    <img src="/assets/requests-light.png" alt="Demande de fusion avec ses vérifications dans l'app Origami">
-    <figcaption>Une demande de fusion, ses changements et ses vérifications.</figcaption>
+    <img src="/assets/graph-dark.png" alt="Schéma de connexion d'un projet importé de GitHub dans l'app Origami">
+    <figcaption>Le schéma de connexion d'un projet importé de GitHub : services, bases, volumes et secrets.</figcaption>
   </figure>
   <figure>
-    <img src="/assets/containers-dark.png" alt="Liste des conteneurs du moteur Origami, thème sombre">
-    <figcaption>Les conteneurs du moteur, en thème sombre.</figcaption>
+    <img src="/assets/requests-dark.png" alt="Demande de fusion avec ses vérifications dans l'app Origami">
+    <figcaption>Une demande de fusion, ses vérifications et ses changements.</figcaption>
   </figure>
 </div>

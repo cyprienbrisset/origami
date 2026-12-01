@@ -14,7 +14,7 @@ echo origami > /etc/hostname
 log "chargement des modules"
 modprobe -a virtio_net virtio_blk ext4 overlay bridge br_netfilter veth tun \
     nf_nat nf_conntrack iptable_nat iptable_filter xt_MASQUERADE xt_conntrack xt_addrtype \
-    vsock vmw_vsock_virtio_transport virtiofs 2>/dev/null
+    vsock vmw_vsock_virtio_transport virtiofs virtio_balloon 2>/dev/null
 
 log "réseau"
 ip link set lo up
@@ -30,6 +30,28 @@ if [ -d /sys/kernel/mm/ksm ]; then
     echo 100 > /sys/kernel/mm/ksm/sleep_millisecs
     echo 1 > /sys/kernel/mm/ksm/run
     log "fusion mémoire (KSM) active"
+fi
+
+# Swap compressé en mémoire (zram) : la mémoire anonyme des branches endormies et les pages
+# froides (memory.reclaim, memory.high) y sont compressées 3 à 4 fois au lieu d'occuper la RAM.
+# Taille : origami.zram=<pourcentage de la mémoire de la VM> (zramPercent dans engine.json, 0 = aucun).
+ZRAM_PERCENT="$(param origami.zram)"
+case "$ZRAM_PERCENT" in ''|*[!0-9]*) ZRAM_PERCENT=50 ;; esac
+[ "$ZRAM_PERCENT" -gt 200 ] && ZRAM_PERCENT=200
+if [ "$ZRAM_PERCENT" -gt 0 ] && modprobe zram num_devices=1 2>/dev/null && [ -e /sys/block/zram0 ]; then
+    # zstd compresse le mieux ; lzo est toujours présent.
+    for algorithm in zstd lzo-rle lzo; do
+        grep -qw "$algorithm" /sys/block/zram0/comp_algorithm && echo "$algorithm" > /sys/block/zram0/comp_algorithm 2>/dev/null && break
+    done
+    total_kib="$(awk '$1 == "MemTotal:" { print $2 }' /proc/meminfo)"
+    echo "$((total_kib * ZRAM_PERCENT / 100))K" > /sys/block/zram0/disksize
+    if mkswap /dev/zram0 >/dev/null 2>&1 && { swapon -p 100 /dev/zram0 2>/dev/null || swapon /dev/zram0; }; then
+        # Swap en RAM : lecture page par page, et préférence au swap plutôt qu'au cache de fichiers.
+        sysctl -q -w vm.page-cluster=0 vm.swappiness=100
+        log "swap compressé (zram, $(sed 's/.*\[\(.*\)\].*/\1/' /sys/block/zram0/comp_algorithm), ${ZRAM_PERCENT} % de la mémoire)"
+    else
+        log "swap compressé (zram) impossible"
+    fi
 fi
 
 log "disque de données"

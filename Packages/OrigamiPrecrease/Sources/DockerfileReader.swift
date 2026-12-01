@@ -92,7 +92,7 @@ struct DockerfileReader {
                 let usage = "\(blank.name).env.\(key)"
                 if let kit = Kit.wanted(key: key, value: value) {
                     blank.links[key] = kit
-                } else if Watermark.isSensitive(key) {
+                } else if Watermark.isSecret(key, value: value) {
                     blank.env[key] = "secret:\(ledger.register(variable: key, value: value, owner: blank.name, usage: usage))"
                 } else {
                     blank.env[key] = ledger.scrub(value, variable: key, owner: blank.name, usage: usage)

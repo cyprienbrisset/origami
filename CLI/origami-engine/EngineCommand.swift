@@ -76,6 +76,45 @@ struct Run: AsyncParsableCommand {
             }
             return (connection.fileDescriptor, connection)
         }
+        // Pliage profond (PRD §23.3) : hibernation des branches inactives, poids CPU, mémoire juste
+        // suffisante, KSM guidé, coût par branche publié dans ~/.origami/run/branches.json.
+        let folding = configuration.deepFolding
+        var settings = DeepFolder.Settings()
+        settings.idleAfter = folding.hibernateAfterMinutes > 0 ? TimeInterval(folding.hibernateAfterMinutes * 60) : nil
+        settings.activeCPUWeight = folding.activeCPUWeight
+        settings.backgroundCPUWeight = folding.backgroundCPUWeight
+        settings.justEnoughMemory = folding.justEnoughMemory
+        settings.hemline.pressureThreshold = folding.pressureThreshold
+        settings.guidedKSM = folding.guidedKSM
+        let folder = DeepFolder(engine: DockerEngine(socketPath: Paths.socket), desk: SocketWorkshopDesk(socketPath: Paths.guestSocket),
+                                settings: settings, log: { message in
+            FileHandle.standardError.write(Data("pliage : \(message)\n".utf8))
+        })
+        // Une connexion vers une branche endormie attend son dégel avant d'être transmise.
+        forwarder.onConnection { port in await folder.awaken(port: port) }
+        let deepFold = Task {
+            let desk = SocketWorkshopDesk(socketPath: Paths.guestSocket)
+            let configured = configuration.memoryMiB * 1024 * 1024
+            let balloon = BalloonGauge.Settings(reserveMiB: folding.balloonReserveMiB)
+            while !Task.isCancelled {
+                var ledger = await folder.fold()
+                ledger.zram = try? await desk.zram()
+                ledger.configuredBytes = configured
+                // M7 : rendre à macOS la mémoire libre de la VM au-delà de la réserve.
+                if folding.memoryBalloon, let sample = WorkshopMemory.current(maxAge: 20),
+                   let current = await workshop.memoryBalloonTarget(),
+                   let target = BalloonGauge.target(configured: configured, current: current,
+                                                    available: UInt64(max(0, sample.availableKiB)) * 1024, settings: balloon) {
+                    await workshop.setMemoryBalloonTarget(target)
+                    let returned = (configured - min(target, configured)) >> 20
+                    FileHandle.standardError.write(Data("pliage : ballon mémoire, \(target >> 20) Mio laissés à la VM, \(returned) Mio rendus à macOS\n".utf8))
+                }
+                ledger.balloonTargetBytes = await workshop.memoryBalloonTarget()
+                try? ledger.save()
+                try? await Task.sleep(for: .seconds(15))
+            }
+        }
+
         let ports = Task {
             let engine = DockerEngine(socketPath: Paths.socket)
             var reported = Set<Int>()
@@ -135,7 +174,9 @@ struct Run: AsyncParsableCommand {
         print("\nArrêt de l'atelier…")
         ports.cancel()
         memory.cancel()
+        deepFold.cancel()
         unlink(WorkshopMemory.path)
+        unlink(FlapLedger.path)
         forwarder.closeAll()
         relay.stop()
         guestRelay.stop()

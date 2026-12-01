@@ -118,6 +118,33 @@ public final class Workshop: NSObject, @unchecked Sendable, VZVirtualMachineDele
         }
     }
 
+    // MARK: Ballon mémoire (M7)
+
+    /// Cible actuelle du ballon : mémoire laissée à l'invité (octets), nil si la VM ne tourne pas.
+    public func memoryBalloonTarget() async -> UInt64? {
+        await withCheckedContinuation { continuation in
+            queue.async {
+                let device = self.machine?.memoryBalloonDevices.first as? VZVirtioTraditionalMemoryBalloonDevice
+                continuation.resume(returning: device?.targetVirtualMachineMemorySize)
+            }
+        }
+    }
+
+    /// Fixe la mémoire laissée à l'invité : en dessous de la taille configurée, le ballon se gonfle
+    /// dans la VM et la mémoire correspondante revient à macOS. Arrondi au Mio inférieur, borné.
+    public func setMemoryBalloonTarget(_ bytes: UInt64) async {
+        let configured = configuration.memoryMiB * 1024 * 1024
+        let target = min(max(bytes, 512 * 1024 * 1024), configured) / (1024 * 1024) * (1024 * 1024)
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            queue.async {
+                if let device = self.machine?.memoryBalloonDevices.first as? VZVirtioTraditionalMemoryBalloonDevice {
+                    device.targetVirtualMachineMemorySize = target
+                }
+                continuation.resume()
+            }
+        }
+    }
+
     // MARK: VZVirtualMachineDelegate
 
     public func guestDidStop(_ virtualMachine: VZVirtualMachine) {

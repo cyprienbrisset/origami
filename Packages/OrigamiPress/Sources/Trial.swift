@@ -66,7 +66,9 @@ public struct Trial: Sendable {
         do {
             let plan = try PressPlan.make(
                 project: project, sheetID: id, flaps: [flap: "essai-\(sheet.prefix(6).lowercased())"],
-                active: nil, patterns: [flap: pattern], secrets: secrets, sources: sources
+                active: nil, patterns: [flap: pattern], secrets: secrets,
+                // Un essai n'est jamais endormi ni bridé par le pliage profond.
+                labels: [PlyInstance.trialLabel: "1"], sources: sources
             )
             guard !plan.containers.isEmpty else { return Outcome(passed: true, detail: "Aucun service à démarrer.") }
             try await press.apply(plan, seeds: seeds)

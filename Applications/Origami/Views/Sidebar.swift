@@ -76,6 +76,9 @@ struct Sidebar: View {
             }
         }
         .listStyle(.sidebar)
+        // Sélection en or (kin), pas dans la couleur d'accent du système.
+        .tint(Kami.kin)
+        .accentColor(Kami.kin)
         .scrollContentBackground(.hidden)
         .background(Kami.sidebar)
         .safeAreaInset(edge: .bottom, spacing: 0) { EngineFooter() }
