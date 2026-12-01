@@ -23,7 +23,7 @@ public enum PatternTracer {
     }
 
     /// Mots sensibles reconnus même collés à d'autres (`DBPASSWORD`, `GITHUBTOKEN`).
-    private static let sensitiveFragments = ["PASSWORD", "PASSWD", "SECRET", "TOKEN", "CREDENTIAL", "APIKEY", "ACCESSKEY", "PRIVATE"]
+    private static let sensitiveFragments = ["PASSWORD", "PASSWD", "SECRET", "TOKEN", "CREDENTIAL", "APIKEY", "ACCESSKEY", "PRIVATE", "MASTERAUTH"]
     /// Mots courts, sensibles seulement comme mot entier (`API_KEY`, mais pas `MONKEY`).
     private static let sensitiveWords: Set<String> = ["PASS", "PWD", "KEY", "AUTH", "DSN", "SALT", "CERT", "SIGNING", "SESSION", "COOKIE"]
     private static let builtInNetworks: Set<String> = ["bridge", "host", "none"]
@@ -32,6 +32,8 @@ public enum PatternTracer {
     public static func isSensitive(_ variable: String) -> Bool {
         let name = variable.uppercased()
         if sensitiveFragments.contains(where: name.contains) { return true }
+        // Mots collés en fin de nom : `requirepass`, `DBPASS`, `ADMINPWD`.
+        if ["PASS", "PWD"].contains(where: name.hasSuffix) { return true }
         return name.split(whereSeparator: { $0 == "_" || $0 == "-" || $0 == "." }).contains { sensitiveWords.contains(String($0)) }
     }
 
@@ -67,6 +69,34 @@ public enum PatternTracer {
         var name = String(lowered).trimmingCharacters(in: CharacterSet(charactersIn: "-."))
         while name.contains("--") { name = name.replacingOccurrences(of: "--", with: "-") }
         return String(name.prefix(63)).isEmpty ? "ressource" : String(name.prefix(63))
+    }
+
+    /// Remplace les valeurs secrètes d'une ligne de commande par la référence renvoyée par `secret`
+    /// (appelé avec un nom lisible : `requirepass`, `password`, `arg-3`).
+    static func redactArguments(_ arguments: [String], secret: (String) -> String) -> [String] {
+        var result: [String] = []
+        var index = 0
+        while index < arguments.count {
+            let argument = arguments[index]
+            let flag = argument.drop { $0 == "-" }
+            if argument.hasPrefix("-"), let equals = flag.firstIndex(of: "=") {
+                // --password=valeur
+                let name = String(flag[..<equals])
+                let value = String(flag[flag.index(after: equals)...])
+                result.append(isSensitive(name, value: value) ? "\(argument.prefix(argument.count - flag.count))\(name)=\(secret(name))" : argument)
+            } else if argument.hasPrefix("-"), isSensitive(String(flag)), index + 1 < arguments.count, !arguments[index + 1].hasPrefix("-") {
+                // --requirepass valeur
+                result.append(argument)
+                result.append(secret(String(flag)))
+                index += 1
+            } else if looksSecret(argument) {
+                result.append(secret("arg-\(index)"))
+            } else {
+                result.append(argument)
+            }
+            index += 1
+        }
+        return result
     }
 
     public static func trace(project: String, specimens: [Specimen]) -> Tracing {
@@ -112,9 +142,20 @@ public enum PatternTracer {
             }
             if !env.isEmpty { spec["env"] = .object(env) }
 
-            // Commande seulement si elle diffère de celle de l'image.
+            // Commande seulement si elle diffère de celle de l'image ; ses arguments secrets
+            // (`--requirepass x`, `--password=x`, jeton) deviennent des références.
             if let command = config["Cmd"], command != .null, command != imageConfig["Cmd"] {
-                spec["command"] = command
+                let arguments = (command.arrayValue ?? []).compactMap(\.stringValue)
+                let redacted = redactArguments(arguments) { flag in
+                    let secretName = resourceName("\(name)-\(flag)")
+                    add(FacetSketch(kind: .secretReference, name: secretName, spec: .object([
+                        "ref": .string("keychain://origami/\(resourceName(project))/\(secretName)"),
+                    ])))
+                    dependsOn.append("secretReference/\(secretName)")
+                    secrets.append(flag)
+                    return "secret:\(secretName)"
+                }
+                spec["command"] = .array(redacted.map(JSONValue.string))
             }
 
             // Ports publiés : « 8088:80/tcp ».

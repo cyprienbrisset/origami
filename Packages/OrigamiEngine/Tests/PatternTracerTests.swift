@@ -84,6 +84,33 @@ private func specimens() throws -> [PatternTracer.Specimen] {
     #expect(!PatternTracer.isSensitive("IMAGE", value: "postgres:17-alpine"))
 }
 
+@Test func secretCommandArgumentsAreRedacted() {
+    var names: [String] = []
+    let redacted = PatternTracer.redactArguments(
+        ["redis-server", "--requirepass", "hunter2", "--port", "6379", "--password=s3cr3t", "postgres://app:pw@db/app", "--appendonly", "yes"]
+    ) { name in
+        names.append(name)
+        return "secret:\(name)"
+    }
+    #expect(redacted == [
+        "redis-server", "--requirepass", "secret:requirepass", "--port", "6379",
+        "--password=secret:password", "secret:arg-6", "--appendonly", "yes",
+    ])
+    #expect(names == ["requirepass", "password", "arg-6"])
+}
+
+@Test func tracedCommandNeverContainsTheSecret() throws {
+    let container = try json("""
+    {"Name":"/cache","Config":{"Image":"redis:7","Cmd":["redis-server","--requirepass","hunter2"],"Env":[],"Labels":{}},
+     "HostConfig":{},"Mounts":[],"NetworkSettings":{"Networks":{}}}
+    """)
+    let tracing = PatternTracer.trace(project: "shop", specimens: [.init(container: container, image: try json(#"{"Config":{"Cmd":["redis-server"]}}"#))])
+    let encoded = String(decoding: try CanonicalJSON.encode(tracing.sketch), as: UTF8.self)
+    #expect(!encoded.contains("hunter2"))
+    #expect(tracing.secrets == ["requirepass"])
+    #expect(try tracing.sketch.crease(kind: .full, previous: nil).facets.contains { $0.kind == .secretReference })
+}
+
 @Test func resourceNamesAreSanitised() {
     #expect(PatternTracer.resourceName("Demo_Shop") == "demo-shop")
     #expect(PatternTracer.resourceName("/web") == "web")
