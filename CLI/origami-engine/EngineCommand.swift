@@ -122,7 +122,9 @@ struct Run: AsyncParsableCommand {
                 if let containers = try? await engine.containers() {
                     // Seuls les ports publiés sur toutes les interfaces de la VM (-p 8080:80) sont
                     // relayés ; un port réservé à la VM (-p 127.0.0.1:8080:80) reste dans la VM.
-                    let published = Set(containers.filter(\.isRunning).flatMap(\.ports)
+                    // Ceux d'un conteneur gelé (branche endormie) restent ouverts : la connexion
+                    // entrante est ce qui la réveille.
+                    let published = Set(containers.filter { $0.isRunning || $0.state == .paused }.flatMap(\.ports)
                         .filter { $0.proto == "tcp" && [nil, "", "0.0.0.0", "::"].contains($0.hostIP) }
                         .compactMap(\.publicPort))
                     let unavailable = forwarder.ensure(published)

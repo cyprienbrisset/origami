@@ -142,3 +142,18 @@ private func instances(_ plan: PlyPlan, _ facet: UUID) -> Int {
     let plan = PlyPlanner.plan([main: pattern("a"), feature: pattern("a"), qa: pattern("b")])
     #expect(plan.plies.filter { $0.facetID == db }.map(\.flaps.count).sorted() == [1, 2])
 }
+
+@Test func pinnedVolumeKeepsItsBranchApartEvenWhenIdentical() {
+    // feature part d'un instantané de données : configuration identique, données divergentes.
+    let stack = Stack()
+    let plan = PlyPlanner.plan([main: stack.pattern(), feature: stack.pattern(), qa: stack.pattern()],
+                               pinned: [feature: [stack.volume]])
+    #expect(instances(plan, stack.volume) == 2)
+    #expect(plan.plies.first { $0.facetID == stack.volume && $0.flaps == [feature] } != nil)
+    // Postgres monte le volume, l'API et le worker en dépendent : tout le haut est dupliqué pour feature.
+    #expect(instances(plan, stack.postgres) == 2)
+    #expect(instances(plan, stack.api) == 2)
+    // Redis et le réseau ne dépendent pas des données : toujours communs aux trois branches.
+    #expect(shared(plan, stack.redis))
+    #expect(plan.plies.first { $0.facetID == stack.redis }!.flaps.count == 3)
+}

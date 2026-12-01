@@ -260,6 +260,7 @@ private func configuration(in root: URL) throws -> WorkshopConfiguration {
     var config = try configuration(in: root)
     #expect(config.zramPercent == 50)
     #expect(config.effectiveCommandLine.contains(" origami.zram=50"))
+    #expect(config.effectiveCommandLine.contains(" psi=1 "))
     #expect(config.deepFolding.hibernateAfterMinutes == 15 && !config.deepFolding.memoryBalloon)
     config.zramPercent = 0
     #expect(config.effectiveCommandLine.contains(" origami.zram=0"))

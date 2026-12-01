@@ -105,7 +105,9 @@ public struct WorkshopConfiguration: Sendable, Codable, Equatable {
 
     /// Ligne de commande effectivement transmise au noyau de l'invité.
     public var effectiveCommandLine: String {
-        let line = "\(commandLine) origami.zram=\(zramPercent)"
+        // psi=1 : le noyau Alpine « virt » désactive la PSI par défaut ; le pliage profond (M2,
+        // juste assez de mémoire) lit memory.pressure de chaque conteneur.
+        let line = "\(commandLine) psi=1 origami.zram=\(zramPercent)"
         return denseMemory ? "\(line) origami.dense=1" : line
     }
 

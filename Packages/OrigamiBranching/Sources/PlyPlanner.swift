@@ -43,8 +43,12 @@ public struct PlyPlan: Sendable {
 ///    sont partagés par le même groupe de branches, ou si elle est déclarée `sharing: shared`.
 ///    Sinon une branche de travail écrirait dans les données d'une autre.
 /// 3. Une face déclarée `sharing: isolated` n'est jamais partagée.
+/// 4. Un volume épinglé à une branche (ses données viennent d'un instantané : restauration,
+///    `checkout -b … --with-data`) n'est jamais partagé, même à configuration identique : ses
+///    données ont divergé de celles des autres branches.
 public enum PlyPlanner {
-    public static func plan(_ patterns: [UUID: CreasePattern]) -> PlyPlan {
+    /// - Parameter pinned: pour chaque branche, les faces volume dont les données lui sont propres.
+    public static func plan(_ patterns: [UUID: CreasePattern], pinned: [UUID: Set<UUID>] = [:]) -> PlyPlan {
         let flaps = patterns.keys.sorted { $0.uuidString < $1.uuidString }
         var naive = 0
         // Faces présentes dans chaque branche.
@@ -75,7 +79,8 @@ public enum PlyPlanner {
         for (identity, byFlap) in facets {
             _ = relabel(identity) { flap in
                 let facet = byFlap[flap]!
-                return ownFingerprint(facet) + (sharingPolicy(facet) == "isolated" ? flap.uuidString : "")
+                let alone = sharingPolicy(facet) == "isolated" || pinned[flap]?.contains(identity) == true
+                return ownFingerprint(facet) + (alone ? flap.uuidString : "")
             }
         }
 

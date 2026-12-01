@@ -379,7 +379,8 @@ final class MCPServer {
             let plan = try PressPlan.make(project: sheet.name, sheetID: sheet.id,
                                           flaps: Dictionary(uniqueKeysWithValues: flaps.map { ($0.id, $0.name) }),
                                           active: sheet.activeFlapID, patterns: patterns, secrets: KeychainSecretStore(),
-                                          sources: try ReamDesk.forProject(origamist, sheet))
+                                          sources: try ReamDesk.forProject(origamist, sheet),
+                                          pinned: try await press.pinned(sheetID: sheet.id))
             let report = try await press.apply(plan)
             let containers = plan.plies.plies.filter { $0.kind == .container }
             return .object([

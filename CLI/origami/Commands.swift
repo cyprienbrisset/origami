@@ -260,7 +260,7 @@ struct CheckoutCommand: AsyncParsableCommand {
         guard let imprint, let room else { return }
         let running = try await room.press.runningFlaps(sheetID: sheet.id).union([flap.id])
         let layers = Dictionary(imprint.layers.map { ($0.facetID, $0.subvolume) }, uniquingKeysWith: { first, _ in first })
-        try await room.apply(running, imprinted: layers)
+        try await room.apply(running, imprinted: layers, for: flap.id)
         try origamist.recordImprintRestore(imprint, on: flap, in: sheet, volumes: imprint.layers.map(\.facetName))
     }
 }

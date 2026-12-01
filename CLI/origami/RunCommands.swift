@@ -31,21 +31,23 @@ struct Pressroom {
         return Dictionary(uniqueKeysWithValues: all.filter { ids.contains($0.id) }.map { ($0.id, $0.name) })
     }
 
-    func plan(for running: Set<UUID>) throws -> PressPlan {
+    func plan(for running: Set<UUID>, pinned: [UUID: Set<UUID>] = [:]) throws -> PressPlan {
         let flaps = try names(running)
         var patterns: [UUID: CreasePattern] = [:]
         for (id, name) in flaps { patterns[id] = try origamist.pattern(at: name, in: sheet) }
         let active = try origamist.activeFlap(of: sheet).id
         return try PressPlan.make(project: sheet.name, sheetID: sheet.id, flaps: flaps, active: active, patterns: patterns,
-                                  secrets: secrets, sources: sources)
+                                  secrets: secrets, sources: sources, pinned: pinned)
     }
 
     func ids(_ branches: [String]) throws -> Set<UUID> {
         Set(try branches.map { try origamist.flap($0, in: sheet).id })
     }
 
-    /// - Parameter imprinted: sous-volumes d'une empreinte dont partent les volumes à créer.
-    func apply(_ running: Set<UUID>, imprinted: [UUID: String] = [:]) async throws {
+    /// - Parameters:
+    ///   - imprinted: sous-volumes d'une empreinte dont partent les volumes à créer ;
+    ///   - flap: branche qui reçoit ces données (ses volumes sont épinglés : jamais mutualisés).
+    func apply(_ running: Set<UUID>, imprinted: [UUID: String] = [:], for flap: UUID? = nil) async throws {
         if running.isEmpty {
             try await press.stopAll(sheetID: sheet.id)
             print("Plus aucune branche en marche pour \(sheet.name).")
@@ -53,7 +55,9 @@ struct Pressroom {
         }
         let plan: PressPlan
         do {
-            plan = try self.plan(for: running)
+            var pinned = try await press.pinned(sheetID: sheet.id)
+            if let flap { pinned[flap, default: []].formUnion(imprinted.keys) }
+            plan = try self.plan(for: running, pinned: pinned)
         } catch let error as MissingSecrets {
             print(Style.red(error.localizedDescription))
             for name in error.names { print("  origami secret set \(name) -p \(sheet.name)") }

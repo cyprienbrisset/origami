@@ -92,7 +92,9 @@ cat > "$WORK/v1.json" <<'EOF'
   {"kind": "container", "name": "db", "dependsOn": ["pgdata"], "spec": {
     "image": "postgres:17-alpine",
     "env": {"POSTGRES_HOST_AUTH_METHOD": "trust"},
-    "mounts": {"/var/lib/postgresql/data": "volume:pgdata"}}}
+    "mounts": {"/var/lib/postgresql/data": "volume:pgdata"}}},
+  {"kind": "container", "name": "app", "dependsOn": ["db"], "spec": {
+    "image": "postgres:17-alpine", "command": ["sleep", "infinity"], "env": {"APP_VERSION": "1"}}}
 ]}
 EOF
 o commit -f "$WORK/v1.json" -m "Base Postgres" >/dev/null
@@ -108,8 +110,10 @@ echo "  main : $(echo "$main_usage" | json 'd["result"]')"
 
 o tag essai-v1 main >/dev/null
 o branch create feature >/dev/null
-sed 's/"POSTGRES_HOST_AUTH_METHOD": "trust"/"POSTGRES_HOST_AUTH_METHOD": "trust", "TZ": "UTC"/' "$WORK/v1.json" > "$WORK/v2.json"
-o commit -f "$WORK/v2.json" -m "Fuseau horaire" -b feature >/dev/null
+# feature change l'application, pas la base : la base (avec état) est dupliquée telle quelle,
+# sa configuration reste identique à celle de main (condition du diff de schéma, étape 4).
+sed 's/"APP_VERSION": "1"/"APP_VERSION": "2"/' "$WORK/v1.json" > "$WORK/v2.json"
+o commit -f "$WORK/v2.json" -m "Application v2" -b feature >/dev/null
 start=$(date +%s)
 out=$(o up feature)
 echo "$out"

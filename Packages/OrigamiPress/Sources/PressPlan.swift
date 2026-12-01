@@ -69,6 +69,8 @@ public struct PressPlan: Sendable {
 
     public static let flapsLabel = "dev.origami.flaps"
     public static let facetLabel = "dev.origami.facet"
+    /// Volume dont les données viennent d'un instantané : propre à sa branche (voir `PlyPlanner`).
+    public static let pinnedLabel = "dev.origami.pinned"
     public static let fingerprintLabel = "dev.origami.fingerprint"
     public static let sourceRepositoryLabel = "dev.origami.source.repo"
     public static let sourceRefLabel = "dev.origami.source.ref"
@@ -97,10 +99,11 @@ public struct PressPlan: Sendable {
         secrets: SecretStore,
         ports policy: PortPolicy = .canonical,
         labels extraLabels: [String: String] = [:],
-        sources: (any SourceDesk)? = nil
+        sources: (any SourceDesk)? = nil,
+        pinned: [UUID: Set<UUID>] = [:]
     ) throws -> PressPlan {
         let running = patterns.filter { flaps[$0.key] != nil }
-        let plan = PlyPlanner.plan(running)
+        let plan = PlyPlanner.plan(running, pinned: pinned)
         let base = "origami-\(dns(project))"
 
         func networkName(_ flap: UUID) -> String { "\(base)-\(dns(flaps[flap] ?? flap.uuidString))" }

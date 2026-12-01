@@ -78,6 +78,7 @@ extension Press {
                 try await engine.removeVolume(volume.name)
                 var labels = volume.labels
                 labels[Self.subvolumeLabel] = fresh
+                labels[PressPlan.pinnedLabel] = "1"
                 try await engine.createVolume(name: volume.name, labels: labels, options: Self.bindOptions(store.root, fresh))
             } catch {
                 try? await store.desk.deleteSubvolume(fresh)

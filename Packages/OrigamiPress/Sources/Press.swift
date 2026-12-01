@@ -118,6 +118,7 @@ public struct Press: Sendable {
             if let layer = imprinted[volume.facetID], store.existing.contains(layer) {
                 try await store.desk.snapshotSubvolume(layer, to: subvolume)
                 labels[Self.subvolumeLabel] = subvolume
+                labels[PressPlan.pinnedLabel] = "1"
                 do {
                     try await engine.createVolume(name: volume.name, labels: labels, options: Self.bindOptions(store.root, subvolume))
                 } catch {
@@ -182,6 +183,19 @@ public struct Press: Sendable {
             let flaps = (volume.labels[PressPlan.flapsLabel] ?? "").split(separator: ",").map(String.init)
             guard flaps.contains(flapID.uuidString), let facet = volume.labels[PressPlan.facetLabel].flatMap(UUID.init(uuidString:)) else { continue }
             result[facet] = volume
+        }
+        return result
+    }
+
+    /// Volumes épinglés de chaque branche (données venues d'un instantané), à passer à
+    /// `PressPlan.make(pinned:)` : la presse ne les mutualise jamais avec une autre branche.
+    public func pinned(sheetID: UUID) async throws -> [UUID: Set<UUID>] {
+        var result: [UUID: Set<UUID>] = [:]
+        for volume in try await engine.volumes()
+        where volume.labels["dev.origami.sheet"] == sheetID.uuidString && volume.labels[PressPlan.pinnedLabel] != nil {
+            let flaps = (volume.labels[PressPlan.flapsLabel] ?? "").split(separator: ",").compactMap { UUID(uuidString: String($0)) }
+            guard flaps.count == 1, let facet = volume.labels[PressPlan.facetLabel].flatMap(UUID.init(uuidString:)) else { continue }
+            result[flaps[0], default: []].insert(facet)
         }
         return result
     }
