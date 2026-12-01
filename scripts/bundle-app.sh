@@ -2,7 +2,8 @@
 # Construit Origami.app (signature ad hoc) sans Xcode : build/Origami.app
 set -e
 cd "$(dirname "$0")/.."
-CONFIG=${1:-release}
+# Le mode release bloque actuellement le compilateur (Swift 6.3, CLT) : debug par défaut.
+CONFIG=${1:-debug}
 swift build -c "$CONFIG" --product OrigamiApp
 APP=build/Origami.app
 rm -rf "$APP"

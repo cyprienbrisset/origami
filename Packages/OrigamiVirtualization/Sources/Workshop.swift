@@ -43,7 +43,8 @@ public final class Workshop: NSObject, @unchecked Sendable, VZVirtualMachineDele
     public func start() async throws {
         try configuration.validate()
         try configuration.prepareDataDisk()
-        FileManager.default.createFile(atPath: configuration.consoleLogPath, contents: nil)
+        FileManager.default.createFile(atPath: configuration.consoleLogPath, contents: nil, attributes: [.posixPermissions: 0o600])
+        chmod(configuration.consoleLogPath, 0o600)
         let console = try FileHandle(forWritingTo: URL(fileURLWithPath: configuration.consoleLogPath))
         let vzConfiguration = try configuration.makeVirtualMachineConfiguration(console: console)
         self.console = console

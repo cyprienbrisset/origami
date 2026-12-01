@@ -66,7 +66,8 @@ public struct WorkshopConfiguration: Sendable, Codable, Equatable {
             memoryMiB: 4096,
             kernelPath: root.appendingPathComponent("guest/vmlinuz").path,
             initialRamdiskPath: root.appendingPathComponent("guest/initramfs").path,
-            commandLine: "console=hvc0 quiet",
+            // origami.home : chemin du dossier personnel, monté au même endroit dans la VM.
+            commandLine: "console=hvc0 quiet origami.home=\(home.path)",
             dataDiskPath: root.appendingPathComponent("data/disk.img").path,
             dataDiskGiB: 64,
             shares: [Share(tag: "home", path: home.path)],
@@ -100,6 +101,10 @@ public struct WorkshopConfiguration: Sendable, Codable, Equatable {
             guard share.tag.range(of: "^[a-z0-9][a-z0-9-]{0,35}$", options: .regularExpression) != nil else {
                 throw OrigamiError.invalidManifest("étiquette de partage invalide « \(share.tag) »")
             }
+            // Le dossier personnel est partagé par défaut (comme OrbStack et Docker Desktop) ; la racine, jamais.
+            guard URL(fileURLWithPath: share.path).standardizedFileURL.path != "/" else {
+                throw OrigamiError.invalidManifest("la racine du disque ne peut pas être partagée avec la VM")
+            }
         }
         for path in [kernelPath] + [initialRamdiskPath].compactMap({ $0 }) + shares.map(\.path) {
             guard FileManager.default.fileExists(atPath: path) else { throw OrigamiError.notFound(path) }
@@ -109,16 +114,19 @@ public struct WorkshopConfiguration: Sendable, Codable, Equatable {
     // MARK: Fichiers
 
     /// Crée le disque de données (fichier creux : n'occupe que l'espace réellement écrit).
+    /// Les données des conteneurs ne sont accessibles qu'à l'utilisateur (dossiers 700, fichiers 600).
     public func prepareDataDisk() throws {
         let url = URL(fileURLWithPath: dataDiskPath)
-        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try FileManager.default.createDirectory(
-            at: URL(fileURLWithPath: consoleLogPath).deletingLastPathComponent(), withIntermediateDirectories: true
-        )
+        for directory in [url.deletingLastPathComponent(), URL(fileURLWithPath: consoleLogPath).deletingLastPathComponent()] {
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+            chmod(directory.path, 0o700)
+            chmod(directory.deletingLastPathComponent().path, 0o700)
+        }
         let size = dataDiskGiB * 1024 * 1024 * 1024
         if !FileManager.default.fileExists(atPath: dataDiskPath) {
-            FileManager.default.createFile(atPath: dataDiskPath, contents: nil)
+            FileManager.default.createFile(atPath: dataDiskPath, contents: nil, attributes: [.posixPermissions: 0o600])
         }
+        chmod(dataDiskPath, 0o600)
         let attributes = try FileManager.default.attributesOfItem(atPath: dataDiskPath)
         if ((attributes[.size] as? NSNumber)?.uint64Value ?? 0) < size {
             let handle = try FileHandle(forWritingTo: url)

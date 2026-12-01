@@ -1,0 +1,6 @@
+# Origami — init BusyBox du système invité.
+::sysinit:/etc/origami/boot.sh
+::respawn:/etc/origami/dockerd.sh
+::respawn:/etc/origami/relay.sh
+::ctrlaltdel:/sbin/poweroff
+::shutdown:/etc/origami/shutdown.sh

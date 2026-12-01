@@ -48,6 +48,10 @@ private func configuration(in root: URL) throws -> WorkshopConfiguration {
     #expect(throws: OrigamiError.self) { try config.validate() }
 
     config = try configuration(in: root)
+    config.shares = [.init(tag: "racine", path: "/")]
+    #expect(throws: OrigamiError.self) { try config.validate() }
+
+    config = try configuration(in: root)
     config.kernelPath = root.appendingPathComponent("absent").path
     #expect(throws: OrigamiError.notFound(config.kernelPath)) { try config.validate() }
 }
@@ -61,6 +65,7 @@ private func configuration(in root: URL) throws -> WorkshopConfiguration {
     let expected: UInt64 = 4 << 30
     let size = (attributes[.size] as? NSNumber)?.uint64Value
     #expect(size == expected)
+    #expect((attributes[.posixPermissions] as? Int) == 0o600)
     let allocated = try URL(fileURLWithPath: config.dataDiskPath).resourceValues(forKeys: [.totalFileAllocatedSizeKey]).totalFileAllocatedSize ?? 0
     #expect(allocated < 10 * 1024 * 1024, "le disque ne doit occuper que l'espace écrit")
 }

@@ -1,0 +1,32 @@
+#!/bin/busybox sh
+# Origami — premier étage de démarrage (remplace /init de l'initramfs Alpine).
+# Monte un système Alpine en mémoire, y ajoute les modules du noyau (modloop)
+# et la configuration Origami, puis bascule dessus.
+/bin/busybox --install -s /bin 2>/dev/null
+mkdir -p /proc /sys /dev /newroot
+mount -t proc proc /proc
+mount -t sysfs sys /sys
+mount -t devtmpfs dev /dev
+
+log() { echo "origami[init]: $*"; }
+fail() { log "ÉCHEC : $*"; exec sh; }
+
+log "démarrage du noyau $(uname -r)"
+modprobe -a squashfs loop 2>/dev/null
+
+mount -t tmpfs -o mode=755,size=80% rootfs /newroot || fail "tmpfs racine"
+tar -xzf /origami/minirootfs.tar.gz -C /newroot || fail "extraction du système de base"
+
+mkdir -p /newroot/.modloop /newroot/lib/modules
+mount -t squashfs -o loop,ro /origami/modloop.squashfs /newroot/.modloop || fail "montage des modules (modloop)"
+mount --bind /newroot/.modloop/modules /newroot/lib/modules
+
+cp -a /origami/stage2/. /newroot/ || fail "copie de la configuration Origami"
+cp /proc/cmdline /newroot/etc/origami/cmdline
+
+for fs in dev proc sys; do
+    mkdir -p /newroot/$fs
+    mount --move /$fs /newroot/$fs
+done
+log "bascule vers le système Origami"
+exec switch_root /newroot /sbin/init
