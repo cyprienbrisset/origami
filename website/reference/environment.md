@@ -16,6 +16,7 @@ Origami se règle surtout par ses options et par `~/.origami/engine.json`. Quelq
 | `ORIGAMI_APPEARANCE` | app | `light` ou `dark` : force l'apparence | |
 | `ORIGAMI_SNAPSHOT` | app | Enregistre la fenêtre dans un PNG (chemin donné), puis quitte | |
 | `NO_COLOR` | CLI | Désactive les couleurs, même dans un terminal | |
+| `ORIGAMI_SOURCE_CACHE` | CLI, `origami mcp` | Dossier des copies de commit pour les images construites, à la place de `~/.origami/cache/sources` | |
 
 L'option passée en ligne de commande l'emporte toujours sur la variable.
 

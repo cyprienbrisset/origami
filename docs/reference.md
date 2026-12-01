@@ -67,6 +67,27 @@ La configuration de chaque branche peut vivre dans un fichier `origami.json` du 
 
 Une branche Origami protégée n'est jamais modifiée par un import : le changement passe par une demande de fusion. Origami lit le dépôt avec des commandes Git de plomberie, sans shell et avec `core.fsmonitor` désactivé. Un hook déjà présent et étranger à Origami n'est pas écrasé.
 
+### Import et architecture
+
+`origami import` crée un projet à partir d'un ou plusieurs dépôts : il clone (ou relit), déduit l'architecture des fichiers Compose et des Dockerfile, commite la configuration sur `main` et relie les dépôts au projet.
+
+| Commande | Effet |
+|---|---|
+| `origami import <url\|owner/repo\|dossier>… [-p <projet>] [--branch <branche git>] [--dir <dossier>] [--ref <dépôt>=<réf>]… [--up] [--json]` | Importe ; `--up` construit et démarre si tous les secrets sont présents, sinon liste les `origami secret set` à faire |
+| `origami analyze <dossier>… [--json]` | Analyse seule : services, ports, dépendances, secrets à renseigner, éléments déduits, clés non reprises |
+| `origami graph [<réf>] [--format text\|json\|mermaid\|dot]` | Schéma de connexion : services, bases, volumes, secrets, liens typés, disposition en colonnes |
+| `origami service ref <service> <réf> [-b <branche>] [-m <message>]` | Construit un service depuis une branche, un tag ou un SHA (commit de configuration) ; `--worktree` revient au dossier de travail |
+| `origami service fetch [<services>…]` | `git fetch` de la référence des services construits, puis affiche le SHA résolu |
+
+Adresses acceptées : `https://…`, `ssh://…`, `git@hôte:chemin`, `owner/repo` (GitHub) ou un dossier. Les dépôts distants sont clonés avec `--depth 1`, sans hook (`core.hooksPath=/dev/null`, `core.fsmonitor=false`) et sans protocole autre que HTTPS et SSH, dans `~/Origami/<projet>/<dépôt>` par défaut ; un clone existant est réutilisé. Les dépôts privés passent par vos identifiants Git (gestionnaire d'identifiants, agent SSH) : aucune saisie n'est demandée. Le message du commit liste les dépôts et leurs SHA. Un dépôt distant est construit depuis la branche clonée (`spec.build.source.ref`), un dossier local depuis son dossier de travail, sauf `--ref`.
+
+Ce que lit l'analyse (rien n'est exécuté, rien n'est lu hors du dépôt, fichiers YAML de 1 Mio au plus, alias développés bornés) :
+
+- **Compose** (`compose.yaml`, `compose.yml`, `docker-compose.yaml`, `docker-compose.yml`, un par dossier, sous-dossiers compris) : `image`, `build` (contexte, Dockerfile, args, target), `ports`, `environment` (liste ou dictionnaire), `env_file` (ou son `.example`), `volumes` (nommés → `volume:`, chemins relatifs → dossier du dépôt ; hors dépôt : refusé), `depends_on`, `command`, `entrypoint`, `restart`, `healthcheck`, `networks`, limites (`deploy.resources.limits`, `mem_limit`, `cpus`). Interpolation `${VAR}`, `${VAR:-défaut}` depuis le `.env` du dépôt (ou `.env.example`). Les autres clés (profiles, extends, secrets, container_name…) sont listées dans le rapport, jamais ignorées en silence.
+- **Dockerfile** sans Compose : un service par Dockerfile (racine, `apps/*`, `services/*`…), nommé d'après son dossier, ports d'`EXPOSE` ; une variable d'exemple comme `DATABASE_URL` ou `REDIS_URL` ajoute un service postgres ou redis standard, signalé comme déduit.
+- **Secrets** : une variable sensible (PASSWORD, SECRET, TOKEN, KEY…), un mot de passe dans une URL ou toute recopie d'une telle valeur devient `secret:<nom>` ; la valeur n'est copiée ni dans la configuration, ni dans l'audit, ni dans la sortie.
+- **Multi-repo** : les noms de services en collision sont préfixés par le dépôt (ou le dossier dans un monorepo), et leurs références dans le même fichier sont réécrites ; les autres références entre dépôts restent résolues par nom.
+
 ### Demandes de fusion
 
 | Commande | Effet |
@@ -167,7 +188,39 @@ docker ps
 
 Types de ressources (`kind`) : `container`, `volume`, `network`, `configuration`, `secretReference`, `virtualMachine`. Les types Kubernetes (`kubernetesNamespace`, `pod`, `deployment`, `statefulSet`, `service`, `ingress`, `persistentVolumeClaim`) sont versionnés mais pas encore exécutés.
 
-Champs `spec` d'un conteneur : `image`, `ports`, `env`, `command`, `mounts`, `restart`, `sharing`. Le détail de chaque champ est dans [llm.md](llm.md#format-de-configuration).
+Champs `spec` d'un conteneur :
+
+| Champ | Forme | Notes |
+|---|---|---|
+| `image` | `"nom:tag"` | obligatoire sauf si `build` est présent |
+| `build` | `{"source": {"repo": "api", "ref": "main"}, "context": "apps/api", "dockerfile": "Dockerfile", "args": {…}, "target": "runtime"}` | image construite depuis un dépôt lié au projet ; voir ci-dessous |
+| `ports` | `["hôte:conteneur/proto"]`, `"127.0.0.1:hôte:conteneur"`, plage `"8000-8002:8000-8002"` (20 au plus), port seul `"80"` ou `80` | publiés sur `localhost` du Mac pour la branche active ; un port seul est publié sur un port libre de l'hôte ; une adresse d'écoute précise (validée, IPv4 ou IPv6) garde le port dans la VM, sans relais ; un même port du conteneur sur deux adresses est refusé ; ports libres dans un bac à sable |
+| `env` | `{"CLÉ": "valeur"}` | `secret:<nom>` est remplacé par la valeur du coffre, même au milieu d'une chaîne |
+| `command` | `["arg", …]` | remplace la commande de l'image ; `secret:<nom>` est accepté |
+| `entrypoint` | `["/bin/run", …]` | remplace le point d'entrée de l'image |
+| `mounts` | `{"/chemin": "volume:<nom>"}` ou `{"/chemin": {"bind": "/Users/…", "readOnly": true}}` | les montages de l'hôte sont refusés par l'essai d'exécution s'ils sont nouveaux |
+| `restart` | `"no"`, `"always"`, `"unless-stopped"`, `"on-failure"` | politique Docker |
+| `healthcheck` | `{"test": ["CMD", "…"], "interval": "10s", "timeout": "5s", "retries": 3, "startPeriod": "30s"}` | santé du service (durées `ms`, `s`, `m`, `h`) |
+| `resources` | `{"memory": "512Mi", "cpu": "0.5"}` | limites : mémoire en `Ki`/`Mi`/`Gi`, `k`/`M`/`G` (puissances de 10), `m`/`g` (Docker) ; CPU en nombre (`2`, `0.5`) ou millièmes (`500m`). Unité inconnue : commit refusé. Changer une limite recrée le conteneur |
+| `sharing` | `"shared"` ou `"isolated"` | force le partage, ou au contraire l'interdit, entre branches |
+
+#### Images construites (`spec.build`)
+
+```json
+"build": {
+  "source": { "repo": "back", "ref": "feature/x" },
+  "context": "apps/api",
+  "dockerfile": "Dockerfile",
+  "args": { "NODE_VERSION": "22", "NPM_TOKEN": "secret:npm-token" },
+  "target": "runtime"
+}
+```
+
+- `source.repo` : un dépôt lié au projet (`origami import`) ; facultatif s'il n'y en a qu'un. Son chemin est propre à la machine et vit dans le catalogue, jamais dans la configuration.
+- `source.ref` : branche, tag ou SHA. Origami résout le commit (branche distante suivie, puis locale, puis tag ; `git fetch` de la seule référence si elle manque), en extrait une copie figée dans `~/.origami/cache/sources` sans toucher au dossier de travail, et construit depuis elle. Sans `ref`, l'image est construite depuis le dossier de travail tel qu'il est.
+- `context` est relatif au dépôt, `dockerfile` au contexte ; ni l'un ni l'autre ne peut sortir du dépôt (`..`, chemin absolu, lien symbolique qui sort : refusé). `.dockerignore` est respecté.
+- L'image reçoit une étiquette déterministe `origami/<projet>-<service>:<sha>-<empreinte du contexte>` : rien n'est reconstruit si rien n'a changé. Le dépôt, la référence et le SHA construits sont posés en étiquettes du conteneur (`dev.origami.source.repo|ref|sha`).
+- Changer la référence d'un service est un commit ordinaire (diff, fusion, revert) : « feature/x pour l'API, main pour le reste » tient dans une branche Origami. `origami service ref <service> <ref>` le fait en une commande.
 
 ### Règles de partage entre branches
 
@@ -188,3 +241,5 @@ Champs `spec` d'un conteneur : `image`, `ports`, `env`, `command`, `mounts`, `re
 | `~/.origami/data/disk.img` | Disque de données de la VM (creux) : images, conteneurs, volumes |
 | `~/.origami/run/docker.sock` | API Docker relayée (droits 600) |
 | `~/.origami/logs/` | Journaux du moteur et console de la VM |
+| `~/Origami/<projet>/<dépôt>` | Dépôts clonés par `origami import` (autre dossier : `--dir`) |
+| `~/.origami/cache/sources/<dépôt>-<sha>` | Copies figées des commits construits (`ORIGAMI_SOURCE_CACHE` pour un autre dossier) |

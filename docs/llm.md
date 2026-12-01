@@ -74,6 +74,7 @@ Chaque outil renvoie un texte JSON dans `content[0].text`. En cas d'erreur, `isE
 | `commit_config` | `project`, `branch`, `config`, `message` | `{commit, changes}` |
 | `diff` | `project`, `from`, `to` | `[{resource, change, fields}]` |
 | `history` | `project`, `ref?`, `limit?` | `[{commit, message, author, kind, date}]` |
+| `project_graph` | `project`, `ref?` | schéma de connexion : `{nodes, edges, columns, width, height}` (voir plus bas) |
 | `list_tags` | `project` | `[{name, commit, date}]` |
 | `audit_log` | `project`, `limit?` (50 par défaut, 200 au plus) | `[{sequence, action, actor, date, details}]`, du plus ancien au plus récent |
 | `start_branches` | `project`, `branches[]` | `{running, created, removed, containers, sharedServices}` |
@@ -126,19 +127,61 @@ Champs de `spec` pour un conteneur :
 
 | Champ | Forme | Notes |
 |---|---|---|
-| `image` | `"nom:tag"` | obligatoire |
-| `ports` | `["hôte:conteneur/proto"]` | publiés sur `localhost` du Mac pour la branche active ; ports libres dans un bac à sable |
+| `image` | `"nom:tag"` | obligatoire sauf si `build` est présent |
+| `build` | `{"source": {"repo": "api", "ref": "main"}, "context": "apps/api", "dockerfile": "Dockerfile", "args": {…}, "target": "runtime"}` | image construite depuis un dépôt lié au projet ; voir ci-dessous |
+| `ports` | `["hôte:conteneur/proto"]`, `"127.0.0.1:hôte:conteneur"`, plage `"8000-8002:8000-8002"` (20 au plus), port seul `"80"` ou `80` | publiés sur `localhost` du Mac pour la branche active ; un port seul est publié sur un port libre de l'hôte ; une adresse d'écoute précise (validée, IPv4 ou IPv6) garde le port dans la VM, sans relais ; un même port du conteneur sur deux adresses est refusé ; ports libres dans un bac à sable |
 | `env` | `{"CLÉ": "valeur"}` | `secret:<nom>` est remplacé par la valeur du coffre, même au milieu d'une chaîne |
 | `command` | `["arg", …]` | remplace la commande de l'image ; `secret:<nom>` est accepté |
+| `entrypoint` | `["/bin/run", …]` | remplace le point d'entrée de l'image |
 | `mounts` | `{"/chemin": "volume:<nom>"}` ou `{"/chemin": {"bind": "/Users/…", "readOnly": true}}` | les montages de l'hôte sont refusés par l'essai d'exécution s'ils sont nouveaux |
 | `restart` | `"no"`, `"always"`, `"unless-stopped"`, `"on-failure"` | politique Docker |
+| `healthcheck` | `{"test": ["CMD", "…"], "interval": "10s", "timeout": "5s", "retries": 3, "startPeriod": "30s"}` | santé du service (durées `ms`, `s`, `m`, `h`) |
+| `resources` | `{"memory": "512Mi", "cpu": "0.5"}` | limites : mémoire en `Ki`/`Mi`/`Gi`, `k`/`M`/`G` (puissances de 10), `m`/`g` (Docker) ; CPU en nombre (`2`, `0.5`) ou millièmes (`500m`). Unité inconnue : commit refusé. Changer une limite recrée le conteneur |
 | `sharing` | `"shared"` ou `"isolated"` | force le partage, ou au contraire l'interdit, entre branches |
+
+### Images construites (`spec.build`)
+
+```json
+"build": {
+  "source": { "repo": "back", "ref": "feature/x" },
+  "context": "apps/api",
+  "dockerfile": "Dockerfile",
+  "args": { "NODE_VERSION": "22", "NPM_TOKEN": "secret:npm-token" },
+  "target": "runtime"
+}
+```
+
+- `source.repo` : un dépôt lié au projet (`origami import`) ; facultatif s'il n'y en a qu'un. Son chemin est propre à la machine et vit dans le catalogue, jamais dans la configuration.
+- `source.ref` : branche, tag ou SHA. Origami résout le commit (branche distante suivie, puis locale, puis tag ; `git fetch` de la seule référence si elle manque), en extrait une copie figée dans `~/.origami/cache/sources` sans toucher au dossier de travail, et construit depuis elle. Sans `ref`, l'image est construite depuis le dossier de travail tel qu'il est.
+- `context` est relatif au dépôt, `dockerfile` au contexte ; ni l'un ni l'autre ne peut sortir du dépôt (`..`, chemin absolu, lien symbolique qui sort : refusé). `.dockerignore` est respecté.
+- L'image reçoit une étiquette déterministe `origami/<projet>-<service>:<sha>-<empreinte du contexte>` : rien n'est reconstruit si rien n'a changé. Le dépôt, la référence et le SHA construits sont posés en étiquettes du conteneur (`dev.origami.source.repo|ref|sha`).
+- Changer la référence d'un service est un commit ordinaire (diff, fusion, revert) : « feature/x pour l'API, main pour le reste » tient dans une branche Origami. `origami service ref <service> <ref>` le fait en une commande.
+
+### Schéma de connexion (`project_graph`)
+
+`project_graph` décrit une configuration comme un schéma à la Railway, en lecture seule :
+
+- `nodes` : `{id, kind, name, image?, build?: {repository, ref, context, dockerfile, sha?}, ports: [{host, container, proto, bindAddress?, relayed, url?}], url?, resources?: {memory, cpu, memoryBytes, nanoCPUs}, invalidPorts, column, row, x, y}`. `kind` vaut `mac` (point d'entrée des ports relayés), `service`, `datastore` (image postgres, redis, mongo…), `volume` ou `secret`. `id` : `mac`, `container/api`, `volume/pgdata`, `secret/db-password`.
+- `edges` : `{id, from, to, kind, variable?, port?, scheme?, path?, shared?}`. `kind` vaut `http` (Mac → port relayé), `network` (variable d'environnement qui désigne un autre service comme hôte : `DATABASE_URL=postgres://db:5432`, avec la variable et le port), `dependsOn`, `volume` (point de montage, `shared` si plusieurs services le montent) ou `secret` (secret consommé, avec la variable).
+- Disposition en colonnes, de gauche à droite : Mac, services (un service appelé par un autre est à sa droite), bases, puis volumes et secrets ; `x = column × 260`, `y = row × 120`. Stable : même configuration, même schéma.
 
 Les ressources sont reconnues par `kind` + `name`. Renommer une ressource sans changer son `id` (présent dans la sortie de `show_config`) la conserve comme la même ressource dans l'historique. Pour être sûr de ne rien perdre, réutilisez la sortie de `show_config`.
 
 Les secrets ne sont jamais stockés dans la configuration : seuls les noms le sont. Les valeurs vivent dans le trousseau macOS (`origami secret set <nom>`, lu sur l'entrée standard). Le démarrage échoue avec la liste des secrets manquants s'il en manque un.
 
 ## Recettes
+
+### Importer un projet depuis GitHub
+
+L'import est réservé à un humain, par la CLI (il clone sur le Mac) :
+
+```bash
+origami import acme/front acme/back --project shop      # clone dans ~/Origami/shop/<dépôt>
+origami import ./mon-monorepo --ref mon-monorepo=main   # dossier local, construit depuis main
+origami analyze ./mon-monorepo --json                   # analyse seule, rien n'est créé
+```
+
+L'analyse lit les fichiers Compose (y compris dans les sous-dossiers d'un monorepo) ou, à défaut, chaque `Dockerfile`, et ajoute les bases déduites des variables d'exemple (`DATABASE_URL` → postgres). Les valeurs sensibles deviennent des `secret:<nom>` à renseigner (`origami secret set`). Ensuite, un agent travaille sur le projet comme sur un autre : `show_config`, `project_graph`, branches, demandes de fusion. Changer `spec.build.source.ref` d'un service est un commit ordinaire.
 
 ### Test e2e d'une branche
 

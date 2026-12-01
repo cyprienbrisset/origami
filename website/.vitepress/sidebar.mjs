@@ -20,6 +20,7 @@ export const sidebar = [
       { text: 'Plis et mutualisation', link: '/concepts/plies' },
       { text: 'Mémoire dense', link: '/concepts/dense-memory' },
       { text: 'Secrets', link: '/concepts/secrets' },
+      { text: 'Import et architecture', link: '/concepts/import' },
     ],
   },
   {
@@ -70,6 +71,7 @@ export const sidebar = [
       { text: 'request', link: '/reference/request' },
       { text: 'sandbox', link: '/reference/sandbox' },
       { text: 'git', link: '/reference/git' },
+      { text: 'import, analyze, graph, service', link: '/reference/import' },
       { text: 'mcp', link: '/reference/mcp' },
       { text: 'origami-engine', link: '/reference/engine' },
       { text: "Variables d'environnement", link: '/reference/environment' },
