@@ -116,9 +116,13 @@ La liste filtre les demandes « Ouvertes » ou « Toutes ». Le détail d'une de
 - un champ « Votre message » et les boutons Commenter, Approuver, Demander des changements ;
 - Fusionner, Fermer sans fusionner ou Rouvrir.
 
+![Demande de fusion avec la vérification Schéma des bases](/assets/requests-schema-dark.png)
+
 Voir [Demandes de fusion](/collaboration/requests).
 
 ## Bacs à sable
+
+![Écran Bacs à sable](/assets/sandboxes-dark.png)
 
 Un bac à sable est une copie éphémère et isolée d'une branche, d'un tag ou d'un commit (volumes neufs, réseau propre, ports libres du Mac), créée par `origami sandbox up` ou par un agent IA avec l'outil MCP `sandbox_create`. L'écran **Bacs à sable** les liste : projet, référence, auteur (« créé par l'agent claude » pour une IA connectée en MCP), âge, mémoire quand le moteur la publie, et chaque service avec ses ports ouverts, à cliquer pour ouvrir `http://localhost:<port>`.
 
