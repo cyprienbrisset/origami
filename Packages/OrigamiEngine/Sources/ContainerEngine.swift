@@ -43,6 +43,15 @@ public protocol ContainerEngine: Sendable {
     func connect(network: String, container: String, aliases: [String]) async throws
     /// Attend la fin d'un conteneur et retourne son code de sortie.
     func wait(container id: String) async throws -> Int
+
+    /// Construit une image depuis un dossier de contexte ; renvoie le journal de construction.
+    func build(_ request: BuildRequest) async throws -> [String]
+}
+
+extension ContainerEngine {
+    public func build(_ request: BuildRequest) async throws -> [String] {
+        throw EngineError.api(501, "ce moteur ne sait pas construire d'image")
+    }
 }
 
 /// Moteur compatible Docker joint par son socket Unix.
@@ -212,6 +221,47 @@ public struct DockerEngine: ContainerEngine {
     public func wait(container id: String) async throws -> Int {
         let data = try await call("POST", "/containers/\(id)/wait")
         return (try? JSONDecoder().decode(WaitDTO.self, from: data))?.StatusCode ?? -1
+    }
+
+    // MARK: Construction
+
+    public func build(_ request: BuildRequest) async throws -> [String] {
+        let context = try BuildContext(directory: request.context, dockerfile: request.dockerfile)
+        let archive = try context.archive()
+        defer { try? FileManager.default.removeItem(at: archive) }
+        var query = "t=\(Self.escape(request.tag))&dockerfile=\(Self.escape(request.dockerfile))&rm=1&forcerm=1"
+        if !request.args.isEmpty {
+            query += "&buildargs=\(Self.escape(String(decoding: try CanonicalJSON.encode(request.args), as: UTF8.self)))"
+        }
+        if !request.labels.isEmpty {
+            query += "&labels=\(Self.escape(String(decoding: try CanonicalJSON.encode(request.labels), as: UTF8.self)))"
+        }
+        if let target = request.target { query += "&target=\(Self.escape(target))" }
+        let response = try await transport.send(EngineRequest("POST", "/build?\(query)", upload: archive, contentType: "application/x-tar"))
+        let lines = Self.buildLog(response.body)
+        guard (200..<300).contains(response.status) else {
+            let message = (try? JSONDecoder().decode(MessageDTO.self, from: response.body))?.message ?? lines.error ?? "échec"
+            throw EngineError.api(response.status, "construction de \(request.tag) : \(message)")
+        }
+        // Une erreur de construction arrive dans le flux, avec un statut 200.
+        if let error = lines.error { throw EngineError.api(500, "construction de \(request.tag) : \(error)") }
+        return lines.log
+    }
+
+    /// Journal d'une construction (flux JSON ligne à ligne : `stream`, `error`, `errorDetail`).
+    static func buildLog(_ data: Data) -> (log: [String], error: String?) {
+        var log: [String] = []
+        var error: String?
+        for line in String(decoding: data, as: UTF8.self).split(separator: "\n") {
+            guard let object = (try? JSONDecoder().decode(JSONValue.self, from: Data(line.utf8)))?.objectValue else { continue }
+            if let text = object["stream"]?.stringValue {
+                log += text.split(separator: "\n", omittingEmptySubsequences: true).map(String.init)
+            }
+            if let message = object["error"]?.stringValue ?? object["errorDetail"]?.objectValue?["message"]?.stringValue {
+                error = message.trimmingCharacters(in: .whitespacesAndNewlines)
+            }
+        }
+        return (log, error)
     }
 
     // MARK: Transport

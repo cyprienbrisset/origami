@@ -6,11 +6,16 @@ public struct EngineRequest: Sendable, Equatable {
     public var method: String
     public var path: String
     public var body: Data?
+    /// Corps envoyé en flux depuis un fichier (contexte tar d'une construction), à la place de `body`.
+    public var upload: URL?
+    public var contentType: String?
 
-    public init(_ method: String = "GET", _ path: String, body: Data? = nil) {
+    public init(_ method: String = "GET", _ path: String, body: Data? = nil, upload: URL? = nil, contentType: String? = nil) {
         self.method = method
         self.path = path
         self.body = body
+        self.upload = upload
+        self.contentType = contentType
     }
 }
 
@@ -79,13 +84,27 @@ public struct UnixSocketTransport: EngineTransport {
         }
 
         var head = "\(request.method) \(request.path) HTTP/1.1\r\nHost: docker\r\nUser-Agent: Origami\r\nConnection: close\r\n"
-        if let body = request.body {
-            head += "Content-Type: application/json\r\nContent-Length: \(body.count)\r\n"
-        } else if request.method != "GET" {
-            head += "Content-Length: 0\r\n"
+        if let upload = request.upload {
+            let size = (try FileManager.default.attributesOfItem(atPath: upload.path)[.size] as? NSNumber)?.intValue ?? 0
+            head += "Content-Type: \(request.contentType ?? "application/octet-stream")\r\nContent-Length: \(size)\r\n\r\n"
+            try writeAll(fd, Data(head.utf8))
+            // Envoi par morceaux : le contexte n'est jamais chargé entier en mémoire.
+            let input = try FileHandle(forReadingFrom: upload)
+            defer { try? input.close() }
+            var sent = 0
+            while sent < size, let chunk = try input.read(upToCount: 1 << 16), !chunk.isEmpty {
+                try writeAll(fd, chunk)
+                sent += chunk.count
+            }
+        } else {
+            if let body = request.body {
+                head += "Content-Type: \(request.contentType ?? "application/json")\r\nContent-Length: \(body.count)\r\n"
+            } else if request.method != "GET" {
+                head += "Content-Length: 0\r\n"
+            }
+            head += "\r\n"
+            try writeAll(fd, Data(head.utf8) + (request.body ?? Data()))
         }
-        head += "\r\n"
-        try writeAll(fd, Data(head.utf8) + (request.body ?? Data()))
 
         var raw = Data()
         var buffer = [UInt8](repeating: 0, count: 64 * 1024)
