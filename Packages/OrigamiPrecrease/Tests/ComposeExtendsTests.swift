@@ -175,6 +175,6 @@ import Testing
     #expect(ComposeExtends.rebase("./svc", from: "common", to: ".") == "./common/svc")
     #expect(ComposeExtends.rebase("./svc", from: "common", to: "app") == "../common/svc")
     #expect(ComposeExtends.rebase(".", from: ".", to: "a/b") == "../..")
-    #expect(ComposeExtends.rebase("../x", from: "a", to: "a") == "./x")
+    #expect(ComposeExtends.rebase("../x", from: "a", to: "a") == "../x")
     #expect(ComposeExtends.rebase("../../x", from: "a", to: ".") == "../x")
 }
