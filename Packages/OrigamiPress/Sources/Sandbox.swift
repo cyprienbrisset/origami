@@ -34,13 +34,14 @@ public struct Sandboxes: Sendable {
 
     /// Démarre un bac à sable et attend que tous ses services tournent (`timeout` au plus).
     public func create(project: String, ref: String, pattern: CreasePattern, secrets: SecretStore,
-                       timeout: Duration = .seconds(240)) async throws -> SandboxInfo {
+                       timeout: Duration = .seconds(240), sources: (any SourceDesk)? = nil) async throws -> SandboxInfo {
         let id = UUID()
         let flap = UUID()
         let plan = try PressPlan.make(
             project: project, sheetID: id, flaps: [flap: "sandbox-\(id.uuidString.prefix(6).lowercased())"],
             active: nil, patterns: [flap: pattern], secrets: secrets, ports: .ephemeral,
-            labels: [Self.label: "1", Self.projectLabel: project, Self.refLabel: ref]
+            labels: [Self.label: "1", Self.projectLabel: project, Self.refLabel: ref],
+            sources: sources
         )
         do {
             try await Press(engine: engine).apply(plan)

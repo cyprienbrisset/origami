@@ -8,6 +8,8 @@ public struct PressReport: Sendable, Equatable {
     public var removed: [String] = []
     public var kept: [String] = []
     public var clonedVolumes: [String] = []
+    /// Images construites (les autres étaient déjà à jour).
+    public var built: [String] = []
 }
 
 /// La presse : rend le moteur conforme à un `PressPlan` (réconciliation idempotente).
@@ -80,7 +82,20 @@ public struct Press: Sendable {
             }
         }
 
-        // 4. Conteneurs manquants : création, rattachement aux réseaux de chaque branche servie, démarrage.
+        // 4. Images à construire : seulement pour les conteneurs à créer, et si l'étiquette manque
+        //    (elle dépend du commit et du contenu du contexte : rien de changé, rien à reconstruire).
+        let needed = Set(plan.containers.filter { !present.contains($0.name) }.compactMap { $0.body.objectValue?["Image"]?.stringValue })
+        for build in plan.builds where needed.contains(build.tag) {
+            if (try? await engine.inspect(image: build.tag)) != nil { continue }
+            var labels = PressPlan.labels(sheet: plan.sheetID)
+            labels[PressPlan.sourceRepositoryLabel] = build.repository
+            if let sha = build.sha { labels[PressPlan.sourceSHALabel] = sha }
+            _ = try await engine.build(BuildRequest(context: build.context, dockerfile: build.dockerfile, tag: build.tag,
+                                                    args: build.args, target: build.target, labels: labels))
+            report.built.append(build.tag)
+        }
+
+        // 5. Conteneurs manquants : création, rattachement aux réseaux de chaque branche servie, démarrage.
         for container in plan.containers where !present.contains(container.name) {
             let id = try await engine.createContainer(name: container.name, body: container.body)
             for network in container.extraNetworks {

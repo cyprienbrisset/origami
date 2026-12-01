@@ -42,6 +42,30 @@ public struct Ream: Codable, Hashable, Sendable {
     }
 }
 
+/// Établi des sources : met à disposition le contenu d'un dépôt du projet, soit son dossier de
+/// travail, soit une copie figée d'un commit, pour que la presse y construise une image.
+public protocol SourceDesk: Sendable {
+    /// - Parameters:
+    ///   - repository: nom du dépôt (nil : l'unique dépôt du projet) ;
+    ///   - ref: branche, tag ou SHA (nil : le dossier de travail, tel qu'il est).
+    func checkout(repository: String?, ref: String?) throws -> SourceCheckout
+}
+
+/// Contenu d'un dépôt prêt pour une construction.
+public struct SourceCheckout: Sendable, Hashable {
+    public let repository: String
+    /// Racine du contenu (dossier de travail, ou copie du commit).
+    public let path: String
+    /// Commit construit (nil pour le dossier de travail).
+    public let sha: String?
+
+    public init(repository: String, path: String, sha: String?) {
+        self.repository = repository
+        self.path = path
+        self.sha = sha
+    }
+}
+
 /// Recette de construction d'une image (`spec.build`), relative à un dépôt du projet :
 ///
 /// ```json

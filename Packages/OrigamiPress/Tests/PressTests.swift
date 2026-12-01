@@ -41,7 +41,26 @@ final class FakeEngine: ContainerEngine, @unchecked Sendable {
     func logs(container id: String, tail: Int) async throws -> [LogLine] { [] }
     func stats(container id: String) async throws -> ContainerStats { ContainerStats(cpuPercent: 0, memoryUsage: 0, memoryLimit: 0, networkReceived: 0, networkSent: 0) }
     func inspect(container id: String) async throws -> JSONValue { .null }
-    func inspect(image reference: String) async throws -> JSONValue { .null }
+    /// Images construites : les étiquettes `origami/…` n'existent qu'une fois construites.
+    var builds: [BuildRequest] = []
+    /// Contenu des fichiers de chaque archive construite (chemin → texte), lu dans le tar.
+    var builtFiles: [String: [String: String]] = [:]
+    func inspect(image reference: String) async throws -> JSONValue {
+        guard reference.hasPrefix("origami/") else { return .null }
+        guard lock.withLock({ builds.contains { $0.tag == reference } }) else { throw EngineError.api(404, "No such image") }
+        return .object(["Id": .string(reference)])
+    }
+    func build(_ request: BuildRequest) async throws -> [String] {
+        // Comme le vrai moteur : archive du contexte, dont on relit les fichiers.
+        let archive = try BuildContext(directory: request.context, dockerfile: request.dockerfile).archive()
+        defer { try? FileManager.default.removeItem(at: archive) }
+        let files = try TarReader.files(archive)
+        lock.withLock {
+            builds.append(request)
+            builtFiles[request.tag] = files
+        }
+        return ["Successfully built"]
+    }
     func images() async throws -> [ContainerImage] { [] }
     func removeImage(_ id: String) async throws {}
     func pull(_ reference: String) async throws {}
