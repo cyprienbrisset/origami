@@ -226,24 +226,46 @@ func monorepo() throws -> Fixture {
     #expect(!result.everything.contains("hunter2"))
 }
 
-@Test func ordinaryValuesEqualToAPasswordStayAsTheyAre() throws {
+@Test func copiedPasswordsAreReplacedWhateverTheirLength() throws {
     let fixture = try Fixture([
         "compose.yaml": """
         services:
           db:
             image: mariadb
             environment:
-              MYSQL_PASSWORD: wordpress
+              MYSQL_PASSWORD: pw1
+              DB_PASS_COPY_NOTE: pw1
               MYSQL_USER: wordpress
               MYSQL_DATABASE: wordpress
-            command: ["--password", "wordpress"]
+            command: ["--password", "pw1"]
         """,
     ])
     let result = try Precreaser.analyze([fixture.stock("repo")])
-    #expect(result.env("db") == ["MYSQL_PASSWORD": "secret:mysql-password", "MYSQL_USER": "wordpress", "MYSQL_DATABASE": "wordpress"])
-    // Un argument de commande égal au mot de passe est, lui, remplacé.
-    #expect(result.spec("db")["command"] == .array(["--password", "secret:mysql-password"]))
-    #expect(result.report.secrets.first?.usedBy == ["db.command", "db.env.MYSQL_PASSWORD"])
+    // Recopie d'un vrai mot de passe, même court, dans une variable ordinaire : remplacée.
+    let secret = try #require(result.env("db")["MYSQL_PASSWORD"])
+    #expect(secret.hasPrefix("secret:") && result.env("db")["DB_PASS_COPY_NOTE"] == secret)
+    #expect(result.spec("db")["command"] == .array(["--password", .string(secret)]))
+    // Des valeurs ordinaires sans rapport avec un secret restent intactes.
+    #expect(result.env("db")["MYSQL_USER"] == "wordpress" && result.env("db")["MYSQL_DATABASE"] == "wordpress")
+    #expect(!result.everything.contains("pw1"))
+}
+
+@Test func shortPasswordCopiedIntoASensitiveLookingCopyIsReplaced() throws {
+    let fixture = try Fixture([
+        "compose.yaml": """
+        services:
+          api:
+            image: api
+            environment:
+              DB_PASSWORD: pw1
+              DB_PASS_COPY: pw1
+              GREETING: pw1
+        """,
+    ])
+    let result = try Precreaser.analyze([fixture.stock("repo")])
+    #expect(result.env("api")["DB_PASS_COPY"]?.hasPrefix("secret:") == true)
+    #expect(result.env("api")["GREETING"] == "secret:db-password")
+    #expect(!result.everything.contains("pw1"))
 }
 
 @Test func envFileKeysAndSecretsWithExampleFallback() throws {

@@ -48,8 +48,8 @@ public enum Precreaser {
                 for key in blank.env.keys.sorted() {
                     blank.env[key] = ledger.scrub(blank.env[key]!, variable: key, owner: blank.name, usage: "\(blank.name).env.\(key)")
                 }
-                blank.command = blank.command?.map { ledger.scrub($0, variable: "\(blank.name)_COMMAND", owner: blank.name, usage: "\(blank.name).command", wholeValue: true) }
-                blank.entrypoint = blank.entrypoint?.map { ledger.scrub($0, variable: "\(blank.name)_ENTRYPOINT", owner: blank.name, usage: "\(blank.name).entrypoint", wholeValue: true) }
+                blank.command = blank.command?.map { ledger.scrub($0, variable: "\(blank.name)_COMMAND", owner: blank.name, usage: "\(blank.name).command") }
+                blank.entrypoint = blank.entrypoint?.map { ledger.scrub($0, variable: "\(blank.name)_ENTRYPOINT", owner: blank.name, usage: "\(blank.name).entrypoint") }
                 sets[index].blanks[position] = blank
             }
         }
