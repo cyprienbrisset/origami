@@ -20,6 +20,22 @@ enum Style {
         }))
     }
 
+    /// Variante sur une seule ligne (titres, auteurs, messages de commit) : sauts de ligne et
+    /// séparateurs Unicode remplacés par des espaces, pour qu'un texte stocké ne puisse pas imiter
+    /// une ligne de sortie d'Origami.
+    static func cleanLine(_ text: String) -> String {
+        clean(text).unicodeScalars.map { ["\n", "\r", "\t", "\u{2028}", "\u{2029}", "\u{85}"].contains($0) ? " " : String($0) }.joined()
+    }
+
+    /// Texte sur plusieurs lignes (descriptions, commentaires) : chaque ligne est indentée, pour
+    /// qu'on ne la confonde pas avec la sortie d'Origami.
+    static func cleanBlock(_ text: String, indent: String = "    ") -> String {
+        clean(text).replacingOccurrences(of: "\u{2028}", with: "\n").replacingOccurrences(of: "\u{2029}", with: "\n")
+            .split(separator: "\n", omittingEmptySubsequences: false)
+            .map { indent + $0 }
+            .joined(separator: "\n")
+    }
+
     static func green(_ text: String) -> String { paint(text, "32") }
     static func red(_ text: String) -> String { paint(text, "31") }
     static func yellow(_ text: String) -> String { paint(text, "33") }
@@ -71,6 +87,6 @@ enum Output {
         let date = crease.createdAt.formatted(date: .abbreviated, time: .shortened)
         let refs = flaps.isEmpty ? "" : Style.yellow(" (\(flaps.joined(separator: ", ")))")
         let kind = crease.kind == .normal ? "" : Style.dim(" [\(crease.kind.rawValue)]")
-        return "\(Style.yellow(crease.shortID))\(refs) \(Style.clean(crease.message))\(kind) \(Style.dim("— \(Style.clean(crease.author)), \(date)"))"
+        return "\(Style.yellow(crease.shortID))\(refs) \(Style.cleanLine(crease.message))\(kind) \(Style.dim("— \(Style.cleanLine(crease.author)), \(date)"))"
     }
 }
