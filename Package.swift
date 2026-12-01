@@ -99,6 +99,8 @@ let package = Package(
                 "OrigamiEngine",
                 "OrigamiPress",
                 "OrigamiVirtualization",
+                "OrigamiPrecrease",
+                "OrigamiPrefold",
             ],
             path: "Applications/Origami",
             linkerSettings: [.linkedFramework("LocalAuthentication")]

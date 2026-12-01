@@ -136,6 +136,8 @@ struct OrigamiCommands: Commands {
         CommandGroup(replacing: .newItem) {
             Button("Nouveau projet…") { table.presentation = .newProject }
                 .keyboardShortcut("n")
+            Button("Importer depuis GitHub…") { table.presentation = .importRepositories }
+                .keyboardShortcut("i", modifiers: [.command, .shift])
             Button("Nouvelle branche…") { table.presentation = .newFlap(from: nil) }
                 .keyboardShortcut("b", modifiers: [.command, .shift])
                 .disabled(table.selectedSheet == nil)

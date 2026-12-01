@@ -16,7 +16,7 @@ struct Sidebar: View {
 
     var body: some View {
         List(selection: selection) {
-            Section("Projets") {
+            Section {
                 ForEach(table.sheets) { sheet in
                     DisclosureGroup(isExpanded: expanded(sheet)) {
                         ForEach(table.flaps(of: sheet)) { flap in
@@ -45,6 +45,19 @@ struct Sidebar: View {
                                 }
                             }
                     }
+                }
+            } header: {
+                HStack {
+                    Text("Projets")
+                    Spacer()
+                    Menu {
+                        Button("Importer depuis GitHub…") { table.presentation = .importRepositories }
+                        Button("Projet vide…") { table.presentation = .newProject }
+                    } label: { Image(systemName: "plus") }
+                    .menuStyle(.borderlessButton)
+                    .menuIndicator(.hidden)
+                    .fixedSize()
+                    .help("Nouveau projet")
                 }
             }
             Section("Moteur") {

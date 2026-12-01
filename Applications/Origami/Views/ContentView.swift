@@ -112,6 +112,7 @@ struct ContentView: View {
                 case .interlock(let source): InterlockSheet(initialSource: source)
                 case .compare: CompareSheet()
                 case .newRequest(let source): NewRequestSheet(initialSource: source)
+                case .importRepositories: ImportSheet().environment(desk)
                 }
             }
             .environment(table)
