@@ -111,6 +111,21 @@ struct OrigamiApp: App {
         .windowToolbarStyle(.unified)
         .defaultSize(width: 1280, height: 780)
         .commands { OrigamiCommands(table: table) }
+
+        // Barre des menus : moteur, mémoire et branches en marche, à portée de clic.
+        MenuBarExtra {
+            MenuBarPanel()
+                .environment(table)
+                .environment(desk)
+                .environment(press)
+                .environment(controller)
+                .foregroundStyle(Kami.ink)
+                .tint(Kami.kin)
+        } label: {
+            Image(nsImage: MenuBarIcon.image)
+                .accessibilityLabel("Origami")
+        }
+        .menuBarExtraStyle(.window)
     }
 }
 

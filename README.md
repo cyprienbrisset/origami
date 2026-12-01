@@ -40,7 +40,7 @@ Docker Desktop et OrbStack font tourner des conteneurs. Origami fait la même ch
 | **Logique GitHub** | Demandes de fusion avec vérifications (conflits, validité, essai d'exécution, revues), commentaires sur une ressource, approbation, changements demandés, branches protégées |
 | **Mutualisation** | Plis partagés entre branches, volumes clonés à la divergence, mémoire dense (KSM et ASLR désactivée : 6 conteneurs Python passent de 130 à 70 Mo) |
 | **Accès IA** | Serveur MCP (`origami mcp`, 24 outils), bacs à sable éphémères avec URL, sorties JSON, actions signées `agent:<nom>` |
-| **Interface** | App SwiftUI avec la direction artistique **Kami** (papier japonais), graphe en notation de pliage, onboarding, animation de lancement |
+| **Interface** | App SwiftUI, direction **Sumi-e** (encre de nuit, or, sceaux), graphe en notation de pliage, schéma de connexion des services à la Railway, barre des menus, onboarding, animation de lancement |
 | **Secrets** | Trousseau macOS ; la configuration ne contient que des noms (`secret:db-password`) |
 
 ## Installation
