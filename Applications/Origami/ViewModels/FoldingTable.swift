@@ -222,6 +222,34 @@ final class FoldingTable {
         }
     }
 
+    /// Modifie la spécification d'un service sur une branche : c'est une nouvelle version comme une
+    /// autre (comparable, fusionnable, annulable). Retourne l'erreur à afficher, s'il y en a une.
+    func updateService(_ name: String, on flap: Flap, message: String,
+                       change: (inout [String: JSONValue]) throws -> Void) -> String? {
+        guard let origamist, let sheet = selectedSheet else { return nil }
+        do {
+            var sketch = try origamist.pattern(at: flap.name, in: sheet).sketch()
+            guard let index = sketch.facets.firstIndex(where: { $0.kind == .container && $0.name == name }) else {
+                return "Service inconnu : \(name)"
+            }
+            var spec = sketch.facets[index].spec?.objectValue ?? [:]
+            try change(&spec)
+            sketch.facets[index].spec = .object(spec)
+            let crease = try origamist.crease(sketch, on: flap.name, in: sheet, message: message)
+            lastCreatedID = crease.id
+            reload()
+            selectedCreaseID = crease.id
+            return nil
+        } catch {
+            return error.localizedDescription
+        }
+    }
+
+    /// Dépôts liés au projet (import GitHub), pour les cadres du schéma.
+    func reams(of sheet: Sheet) -> [Ream] {
+        (try? origamist?.reams(of: sheet)) ?? []
+    }
+
     /// Esquisse éditable de la tête d'une branche.
     func sketchText(of flap: Flap) -> String {
         guard let origamist, let sheet = selectedSheet,
