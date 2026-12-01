@@ -50,6 +50,11 @@ public protocol Portfolio: AnyObject {
     // Lien Git.
     func setGitLink(_ link: GitLink?, sheetID: UUID) throws
     func gitLink(sheetID: UUID) throws -> GitLink?
+
+    // Dépôts de code du projet (multi-repo).
+    /// Remplace la liste des dépôts d'un projet.
+    func setReams(_ reams: [Ream], sheetID: UUID) throws
+    func reams(sheetID: UUID) throws -> [Ream]
 }
 
 /// Portfolio en mémoire, utilisé par les tests.
@@ -66,6 +71,7 @@ public final class InMemoryPortfolio: Portfolio {
         var reviews: [Review] = []
         var inspections: [Inspection] = []
         var gitLinks: [UUID: GitLink] = [:]
+        var reams: [UUID: [Ream]] = [:]
     }
 
     private var state = State()
@@ -133,4 +139,6 @@ public final class InMemoryPortfolio: Portfolio {
     public func inspections(requestID: UUID) throws -> [Inspection] { state.inspections.filter { $0.requestID == requestID } }
     public func setGitLink(_ link: GitLink?, sheetID: UUID) throws { state.gitLinks[sheetID] = link }
     public func gitLink(sheetID: UUID) throws -> GitLink? { state.gitLinks[sheetID] }
+    public func setReams(_ reams: [Ream], sheetID: UUID) throws { state.reams[sheetID] = reams.sorted { $0.name < $1.name } }
+    public func reams(sheetID: UUID) throws -> [Ream] { state.reams[sheetID] ?? [] }
 }

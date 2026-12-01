@@ -164,3 +164,27 @@ private let sketch = Sketch(facets: [
     try origamist.fork(sheet, as: "api-fork")
     #expect(try SQLitePortfolio(path: path).sheet(named: "api-fork")?.origin?.name == "api")
 }
+
+@Test func reamsArePersistedAndV6CataloguesGainTheTable() throws {
+    let path = temporaryPath()
+    let sheet: Sheet
+    do {
+        let origamist = Origamist(portfolio: try SQLitePortfolio(path: path), actor: "tests")
+        sheet = try origamist.createSheet(named: "shop", kind: .full)
+    }
+    // Catalogue en v6 (sans la table des dépôts) : la migration v7 doit l'ajouter.
+    var handle: OpaquePointer?
+    sqlite3_open(path, &handle)
+    #expect(sqlite3_exec(handle, "DROP TABLE reams; PRAGMA user_version = 6;", nil, nil, nil) == SQLITE_OK)
+    sqlite3_close(handle)
+
+    let origamist = Origamist(portfolio: try SQLitePortfolio(path: path), actor: "tests")
+    let reams = [
+        Ream(sheetID: sheet.id, name: "front", path: "/src/front", remote: "https://github.com/acme/front", branch: "main", revision: "abc"),
+        Ream(sheetID: sheet.id, name: "api", path: "/src/api"),
+    ]
+    try origamist.setReams(reams, for: sheet)
+    let reopened = Origamist(portfolio: try SQLitePortfolio(path: path), actor: "tests")
+    #expect(try reopened.reams(of: sheet) == reams.sorted { $0.name < $1.name })
+    #expect(try reopened.portfolio.auditEvents(sheetID: sheet.id).last?.action == "reams.set")
+}
