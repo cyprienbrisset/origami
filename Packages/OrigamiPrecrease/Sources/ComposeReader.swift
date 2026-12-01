@@ -287,8 +287,9 @@ struct ComposeReader {
             let parts = text.split(separator: ":", omittingEmptySubsequences: false).map(String.init)
             switch parts.count {
             case 1:
-                warn("\(path).ports : \(text) publié sur le même port de l'hôte (Compose choisirait un port libre)")
-                ports.append(contentsOf: Self.expand(host: text, container: text, proto: proto, path: path, ignore: ignore))
+                // Port du conteneur seul : port libre de l'hôte, comme Compose (`80/tcp`).
+                ports.append(contentsOf: Self.expand(host: text, container: text, proto: proto, path: path, ignore: ignore)
+                    .map { String($0.split(separator: ":").last ?? "") })
             case 2:
                 ports.append(contentsOf: Self.expand(host: parts[0].isEmpty ? parts[1] : parts[0], container: parts[1], proto: proto, path: path, ignore: ignore))
             default:

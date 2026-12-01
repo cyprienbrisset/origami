@@ -307,7 +307,7 @@ func monorepo() throws -> Fixture {
     ])
     let result = try Precreaser.analyze([fixture.stock("repo")])
     #expect(result.spec("app")["ports"] == .array([
-        "22:22/tcp", "8443:443/tcp", "5000:6000/udp", "5001:6001/udp", "5002:6002/udp", "9000:9000/tcp", "8081:80/tcp",
+        "22:22/tcp", "8443:443/tcp", "5000:6000/udp", "5001:6001/udp", "5002:6002/udp", "9000/tcp", "8081:80/tcp",
     ]))
     #expect(result.report.ignored.contains { $0.key == "services.app.ports" })
 }
