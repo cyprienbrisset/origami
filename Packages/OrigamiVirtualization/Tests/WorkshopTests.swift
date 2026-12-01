@@ -314,3 +314,17 @@ private func configuration(in root: URL) throws -> WorkshopConfiguration {
     try FileManager.default.removeItem(at: resources.appendingPathComponent("initramfs"))
     #expect(GuestInstaller.bundledGuest(executable: bundle.appendingPathComponent("MacOS/origami-engine")) == nil)
 }
+
+@Test func diskSynchronizationDefaultsToFsyncAndIsRead() throws {
+    let root = try temporaryDirectory()
+    var config = try configuration(in: root)
+    #expect(config.diskSynchronization == .fsync)
+    config.diskSynchronization = .full
+    let decoded = try JSONDecoder().decode(WorkshopConfiguration.self, from: JSONEncoder().encode(config))
+    #expect(decoded.diskSynchronization == .full)
+    // Configuration ancienne, sans la clé : fsync.
+    var object = try JSONSerialization.jsonObject(with: JSONEncoder().encode(config)) as! [String: Any]
+    object["diskSynchronization"] = nil
+    let legacy = try JSONDecoder().decode(WorkshopConfiguration.self, from: JSONSerialization.data(withJSONObject: object))
+    #expect(legacy.diskSynchronization == .fsync)
+}

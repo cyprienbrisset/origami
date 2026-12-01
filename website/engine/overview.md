@@ -63,7 +63,7 @@ La CLI `origami`, l'app et le serveur MCP détectent le moteur par la présence 
 | `forward.sh` | relais des ports publiés sur vsock 2378 |
 | `stats.sh` | compteurs mémoire sur vsock 2379 |
 
-Les paquets (Docker, socat, iptables, btrfs-progs…) sont installés au premier démarrage d'une image invitée, puis leurs fichiers sont gardés dans une archive non compressée sur le disque de données (`/var/lib/origami/packages-<empreinte>.tar`) : les démarrages suivants l'extraient au lieu de décompresser les paquets. Une nouvelle image (autre liste de paquets ou autre version d'Alpine) refait l'archive. Chaque étape du démarrage est horodatée dans la console (`origami-engine console`) : sur un Mac Intel, l'invité est prêt en ≈ 3,4 s et l'API Docker répond en ≈ 8 s après le lancement du moteur.
+Les paquets (Docker, socat, iptables, btrfs-progs…) sont installés au premier démarrage d'une image invitée, puis leurs fichiers sont gardés dans une archive non compressée sur le disque de données (`/var/lib/origami/packages-<empreinte>.tar`) : les démarrages suivants l'extraient au lieu de décompresser les paquets. Une nouvelle image (autre liste de paquets ou autre version d'Alpine) refait l'archive. Les conteneurs d'une branche démarrent en parallèle dès que leurs dépendances sont démarrées (et saines, si elles ont un healthcheck). Chaque étape du démarrage est horodatée dans la console (`origami-engine console`) : sur un Mac Intel, l'invité est prêt en ≈ 3,4 s et l'API Docker répond en ≈ 8 s après le lancement du moteur.
 
 ## Côté Mac
 

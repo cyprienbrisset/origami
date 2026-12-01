@@ -170,17 +170,37 @@ public struct Press: Sendable {
         // 5. Conteneurs manquants : création, rattachement aux réseaux de chaque branche servie, démarrage
         //    dans l'ordre des dépendances ; une dépendance qui déclare un healthcheck est attendue
         //    « healthy » (une base prête avant le service qui s'y connecte, comme Compose).
-        for container in Self.startOrder(plan.containers.filter { !present.contains($0.name) }) {
-            for dependency in container.dependsOn {
-                if let note = await waitUntilHealthy(dependency) { report.notes.append(note) }
+        //    Chaque conteneur part dès que ses dépendances sont démarrées : ceux qui ne dépendent pas
+        //    les uns des autres sont créés en parallèle, comme le fait Compose.
+        let order = Self.startOrder(plan.containers.filter { !present.contains($0.name) })
+        var launches: [String: Task<[String], Error>] = [:]
+        for container in order {
+            let prerequisites = container.dependsOn.compactMap { launches[$0] }
+            launches[container.name] = Task {
+                for prerequisite in prerequisites { _ = try await prerequisite.value }
+                var notes: [String] = []
+                for dependency in container.dependsOn {
+                    if let note = await waitUntilHealthy(dependency) { notes.append(note) }
+                }
+                let id = try await engine.createContainer(name: container.name, body: container.body)
+                for network in container.extraNetworks {
+                    try await engine.connect(network: network, container: id, aliases: [container.facetName])
+                }
+                try await engine.start(container: id)
+                return notes
             }
-            let id = try await engine.createContainer(name: container.name, body: container.body)
-            for network in container.extraNetworks {
-                try await engine.connect(network: network, container: id, aliases: [container.facetName])
-            }
-            try await engine.start(container: id)
-            report.created.append(container.name)
         }
+        // Bilan dans l'ordre de démarrage ; la première erreur est remontée une fois tout terminé.
+        var failure: Error?
+        for container in order {
+            do {
+                report.notes += try await launches[container.name]!.value
+                report.created.append(container.name)
+            } catch {
+                failure = failure ?? error
+            }
+        }
+        if let failure { throw failure }
         return report
     }
 

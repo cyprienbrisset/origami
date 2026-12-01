@@ -129,6 +129,14 @@ struct SettingsView: View {
             Stepper("", value: Binding(get: { Int(settings.volumesDiskGiB) }, set: { settings.volumesDiskGiB = UInt64(max($0, Int(saved.volumesDiskGiB))) }),
                     in: Int(saved.volumesDiskGiB)...2048, step: 16).labelsHidden()
         }
+        Setting("Écritures disque", value: syncTitle(settings.diskSynchronization),
+                help: "Ce que coûte un fsync des bases dans la VM. Rapide (défaut) : les données survivent à un plantage de la VM ou de l'app, pas forcément à une coupure de courant du Mac (≈ 2 500 fsync/s mesurés). Sûr : survivent à tout, ≈ 50 fsync/s, 2 à 3 fois plus lent au démarrage d'une base.") {
+            Picker("", selection: $settings.diskSynchronization) {
+                ForEach(WorkshopConfiguration.DiskSynchronization.allCases, id: \.self) { Text(syncTitle($0)).tag($0) }
+            }
+            .labelsHidden()
+            .frame(width: 240)
+        }
         Check("Mémoire dense", isOn: $settings.denseMemory,
               help: "Les conteneurs semblables partagent leur mémoire de démarrage. Désactive l'ASLR et l'aléa de hachage dans les conteneurs : adapté au développement local.")
     }
@@ -224,6 +232,14 @@ struct SettingsView: View {
         } catch {
             message = (error.localizedDescription, true)
             return false
+        }
+    }
+
+    private func syncTitle(_ mode: WorkshopConfiguration.DiskSynchronization) -> String {
+        switch mode {
+        case .fsync: "Rapide (fsync)"
+        case .full: "Sûr (synchronisation complète)"
+        case .none: "Sans synchronisation (jetable)"
         }
     }
 

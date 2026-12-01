@@ -42,6 +42,24 @@ public struct WorkshopConfiguration: Sendable, Codable, Equatable {
     public var zramPercent: Int = 50
     /// Pliage profond : hibernation des branches, poids CPU, mémoire juste suffisante, KSM guidé, ballon.
     public var deepFolding = DeepFolding()
+    /// Synchronisation des écritures des disques de la VM sur le Mac.
+    public var diskSynchronization: DiskSynchronization = .fsync
+
+    /// Ce que coûte un `fsync` de l'invité (bases de données, journaux) :
+    /// - `full` : `F_FULLFSYNC` sur le Mac, les données survivent à une coupure de courant (≈ 50 fsync/s mesurés) ;
+    /// - `fsync` : `fsync` du Mac, survivent à un plantage de la VM ou de l'app, pas forcément à une coupure ;
+    /// - `none` : aucune synchronisation, le plus rapide, pour des données jetables.
+    public enum DiskSynchronization: String, Sendable, Codable, CaseIterable {
+        case full, fsync, none
+
+        var mode: VZDiskImageSynchronizationMode {
+            switch self {
+            case .full: .full
+            case .fsync: .fsync
+            case .none: .none
+            }
+        }
+    }
 
     /// Port vsock sur lequel l'invité expose l'API Docker.
     public static let dockerPort: UInt32 = 2375
@@ -114,7 +132,7 @@ public struct WorkshopConfiguration: Sendable, Codable, Equatable {
     private enum CodingKeys: String, CodingKey {
         case cpus, memoryMiB, kernelPath, initialRamdiskPath, commandLine, dataDiskPath, dataDiskGiB
         case volumesDiskPath, volumesDiskGiB
-        case shares, macAddress, consoleLogPath, denseMemory, zramPercent, deepFolding
+        case shares, macAddress, consoleLogPath, denseMemory, zramPercent, deepFolding, diskSynchronization
     }
 
     public init(from decoder: Decoder) throws {
@@ -137,6 +155,7 @@ public struct WorkshopConfiguration: Sendable, Codable, Equatable {
         denseMemory = try container.decodeIfPresent(Bool.self, forKey: .denseMemory) ?? true
         zramPercent = try container.decodeIfPresent(Int.self, forKey: .zramPercent) ?? 50
         deepFolding = try container.decodeIfPresent(DeepFolding.self, forKey: .deepFolding) ?? DeepFolding()
+        diskSynchronization = try container.decodeIfPresent(DiskSynchronization.self, forKey: .diskSynchronization) ?? .fsync
     }
 
     // MARK: Validation
@@ -229,9 +248,11 @@ public struct WorkshopConfiguration: Sendable, Codable, Equatable {
         bootLoader.commandLine = effectiveCommandLine
         configuration.bootLoader = bootLoader
 
-        let disk = try VZDiskImageStorageDeviceAttachment(url: URL(fileURLWithPath: dataDiskPath), readOnly: false)
+        let disk = try VZDiskImageStorageDeviceAttachment(url: URL(fileURLWithPath: dataDiskPath), readOnly: false,
+                                                          cachingMode: .automatic, synchronizationMode: diskSynchronization.mode)
         // Ordre fixe : /dev/vda (données, ext4), /dev/vdb (volumes, btrfs).
-        let volumes = try VZDiskImageStorageDeviceAttachment(url: URL(fileURLWithPath: volumesDiskPath), readOnly: false)
+        let volumes = try VZDiskImageStorageDeviceAttachment(url: URL(fileURLWithPath: volumesDiskPath), readOnly: false,
+                                                             cachingMode: .automatic, synchronizationMode: diskSynchronization.mode)
         configuration.storageDevices = [VZVirtioBlockDeviceConfiguration(attachment: disk), VZVirtioBlockDeviceConfiguration(attachment: volumes)]
 
         let network = VZVirtioNetworkDeviceConfiguration()
