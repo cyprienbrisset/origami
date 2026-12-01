@@ -126,10 +126,10 @@ func monorepo() throws -> Fixture {
     #expect(result.spec("db")["image"] == "postgres:17-alpine")
     #expect(result.spec("web")["image"] == nil)
     #expect(result.spec("web")["build"] == .object([
-        "repository": "shop", "context": "apps/web", "dockerfile": "Dockerfile", "args": .object(["NODE_VERSION": "22"]),
+        "source": .object(["repo": "shop"]), "context": "apps/web", "dockerfile": "Dockerfile", "args": .object(["NODE_VERSION": "22"]),
     ]))
     #expect(result.spec("api")["build"] == .object([
-        "repository": "shop", "context": ".", "dockerfile": "apps/api/Dockerfile", "target": "runtime",
+        "source": .object(["repo": "shop"]), "context": ".", "dockerfile": "apps/api/Dockerfile", "target": "runtime",
     ]))
     #expect(result.spec("web")["ports"] == .array(["3000:3000/tcp"]))
     #expect(result.spec("web")["restart"] == "unless-stopped") // venu de l'ancre x-node
@@ -366,7 +366,7 @@ func monorepo() throws -> Fixture {
     #expect(result.facet(.network, "public") != nil && result.facet(.network, "private") != nil)
     #expect(result.facet(.container, "front")?.dependsOn == ["network/public"])
     let keys = Set(result.report.ignored.map(\.key))
-    #expect(keys.isSuperset(of: ["secrets", "services.front.container_name", "services.front.deploy", "services.back.networks.aliases"]))
+    #expect(keys.isSuperset(of: ["secrets", "services.front.container_name", "services.front.deploy.replicas", "services.back.networks.aliases"]))
 }
 
 @Test func entrypointRestartAndInterpolationEdgeCases() throws {
@@ -390,6 +390,35 @@ func monorepo() throws -> Fixture {
     #expect(result.spec("worker")["restart"] == "on-failure")
     #expect(result.env("worker") == ["GREETING": "", "PRICE": "$5"])
     #expect(result.report.warnings.contains { $0.contains("UNSET") })
+}
+
+@Test func resourceLimitsAreImported() throws {
+    let fixture = try Fixture([
+        "compose.yaml": """
+        services:
+          api:
+            image: api
+            deploy:
+              replicas: 3
+              resources:
+                limits: {memory: 512M, cpus: "0.5", pids: 100}
+                reservations: {memory: 128M}
+          worker:
+            image: worker
+            mem_limit: 1g
+            cpus: 2
+          bad:
+            image: bad
+            mem_limit: beaucoup
+        """,
+    ])
+    let result = try Precreaser.analyze([fixture.stock("repo")])
+    #expect(result.spec("api")["resources"] == .object(["memory": "512M", "cpu": "0.5"]))
+    #expect(result.spec("worker")["resources"] == .object(["memory": "1g", "cpu": "2"]))
+    #expect(result.spec("bad")["resources"] == nil)
+    let keys = Set(result.report.ignored.map(\.key))
+    #expect(keys.isSuperset(of: ["services.api.deploy.replicas", "services.api.deploy.resources.reservations",
+                                 "services.api.deploy.resources.limits.pids", "services.bad.resources"]))
 }
 
 @Test func overrideAndCompetingFilesAreReported() throws {
@@ -448,7 +477,7 @@ func monorepo() throws -> Fixture {
     #expect(result.sketch.facets.filter { $0.kind == .container }.map(\.name) == ["api", "postgres", "redis", "worker"])
     #expect(result.spec("api")["ports"] == .array(["4000:4000/tcp", "9229:9229/tcp"]))
     #expect(result.spec("worker")["ports"] == .array(["7000:7000/tcp"]))
-    #expect(result.spec("api")["build"] == .object(["repository": "platform", "context": "apps/api", "dockerfile": "Dockerfile"]))
+    #expect(result.spec("api")["build"] == .object(["source": .object(["repo": "platform"]), "context": "apps/api", "dockerfile": "Dockerfile"]))
     #expect(result.env("api")["DATABASE_URL"] == "postgres://postgres:secret:postgres-password@postgres:5432/app")
     #expect(result.env("api")["REDIS_URL"] == "redis://redis:6379")
     #expect(result.env("api")["STRIPE_KEY"] == "secret:stripe-key")
@@ -500,11 +529,13 @@ func monorepo() throws -> Fixture {
         """,
         "Dockerfile": "FROM golang:1.23\n",
     ])
-    let result = try Precreaser.analyze([front.stock("front"), back.stock("back")])
+    var backStock = back.stock("back")
+    backStock.ref = "develop"
+    let result = try Precreaser.analyze([front.stock("front"), backStock])
     #expect(result.sketch.facets.filter { $0.kind == .container }.map(\.name) == ["api", "db", "front"])
     #expect(result.env("front")["VITE_API_URL"] == "http://api:8080")
-    #expect(result.spec("front")["build"]?.objectValue?["repository"] == "front")
-    #expect(result.spec("api")["build"]?.objectValue?["repository"] == "back")
+    #expect(result.spec("front")["build"]?.objectValue?["source"] == .object(["repo": "front"]))
+    #expect(result.spec("api")["build"]?.objectValue?["source"] == .object(["repo": "back", "ref": "develop"]))
     #expect(result.report.repositories.map(\.name) == ["front", "back"])
     #expect(result.report.secrets.map(\.name) == ["db-password"])
 }

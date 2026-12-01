@@ -57,6 +57,7 @@ public enum Precreaser {
             throw PrecreaseError.nothingFound(stocks.map(\.root).joined(separator: ", "))
         }
         var assembly = Assembly(sets: sets, ledger: ledger)
+        assembly.refs = Dictionary(stocks.map { ($0.name, $0.ref) }, uniquingKeysWith: { first, _ in first })
         let sketch = try assembly.sketch(report: &report)
         report.secrets = Dictionary(grouping: ledger.uses, by: \.name)
             .map { PrecreaseReport.Secret(name: $0.key, usedBy: $0.value.map(\.usage).sorted()) }
@@ -98,6 +99,8 @@ public enum Precreaser {
 struct Assembly {
     var sets: [BlankSet]
     let ledger: SecretLedger
+    /// Référence Git de chaque dépôt (`spec.build.source.ref`).
+    var refs: [String: String?] = [:]
 
     /// Noms définitifs par portée : nom local → nom dans la configuration.
     private var serviceNames: [String: [String: String]] = [:]
@@ -185,15 +188,10 @@ struct Assembly {
             var dependsOn = Set<String>()
             if let image = blank.image { spec["image"] = .string(image) }
             if let build = blank.build {
-                var object: [String: JSONValue] = [
-                    "repository": .string(blank.repository),
-                    "context": .string(build.context),
-                    "dockerfile": .string(build.dockerfile),
-                ]
-                if !build.args.isEmpty { object["args"] = .object(build.args.mapValues(JSONValue.string)) }
-                if let target = build.target { object["target"] = .string(target) }
-                spec["build"] = .object(object)
+                spec["build"] = BuildRecipe(repository: blank.repository, ref: refs[blank.repository] ?? nil, context: build.context,
+                                            dockerfile: build.dockerfile, args: build.args, target: build.target).jsonValue
             }
+            if !blank.resources.isEmpty { spec["resources"] = .object(blank.resources.mapValues(JSONValue.string)) }
             if !blank.ports.isEmpty { spec["ports"] = .array(blank.ports.map(JSONValue.string)) }
             if !blank.env.isEmpty { spec["env"] = .object(blank.env.mapValues(JSONValue.string)) }
             if let command = blank.command, !command.isEmpty { spec["command"] = .array(command.map(JSONValue.string)) }

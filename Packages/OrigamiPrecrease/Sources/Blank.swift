@@ -30,6 +30,8 @@ struct Blank {
     var entrypoint: [String]?
     var restart: String?
     var healthcheck: JSONValue?
+    /// `spec.resources` : `memory`, `cpu`.
+    var resources: [String: String] = [:]
     /// Point de montage → volume local.
     var volumeMounts: [String: String] = [:]
     /// Point de montage → (chemin absolu dans le dépôt, lecture seule).

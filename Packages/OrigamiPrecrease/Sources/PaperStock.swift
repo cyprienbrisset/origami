@@ -8,6 +8,8 @@ public struct PaperStock: Sendable {
     public let name: String
     /// Racine absolue, liens symboliques résolus.
     public let root: String
+    /// Référence Git à construire (branche suivie à l'import) ; nil : le dossier de travail.
+    public var ref: String?
 
     /// Dossiers jamais parcourus : dépendances, sorties de build, dossiers Git.
     static let skippedDirectories: Set<String> = [
@@ -17,8 +19,9 @@ public struct PaperStock: Sendable {
     static let maxWalkDepth = 5
     static let maxWalkEntries = 20_000
 
-    public init(name: String, root: String) {
+    public init(name: String, root: String, ref: String? = nil) {
         self.name = name
+        self.ref = ref
         self.root = URL(fileURLWithPath: (root as NSString).expandingTildeInPath).resolvingSymlinksInPath().standardizedFileURL.path
     }
 

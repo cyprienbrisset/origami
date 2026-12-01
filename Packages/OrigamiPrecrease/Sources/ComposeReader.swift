@@ -11,7 +11,7 @@ struct ComposeReader {
 
     static let serviceKeys: Set<String> = [
         "image", "build", "ports", "environment", "env_file", "volumes", "depends_on", "command",
-        "entrypoint", "restart", "healthcheck", "networks",
+        "entrypoint", "restart", "healthcheck", "networks", "mem_limit", "cpus",
     ]
     /// Clés sans effet dans Origami, avec la raison donnée dans le rapport.
     static let ineffectiveKeys: [String: String] = [
@@ -20,7 +20,6 @@ struct ComposeReader {
         "expose": "sans effet : les services d'une branche se joignent sur tous leurs ports",
         "profiles": "service ignoré : profils non pris en charge",
         "extends": "non pris en charge : recopier la définition étendue",
-        "deploy": "non pris en charge (répliques, ressources)",
         "labels": "étiquettes réservées à Origami",
         "network_mode": "non pris en charge : chaque branche a son réseau",
         "privileged": "refusé : mode privilégié",
@@ -111,6 +110,7 @@ struct ComposeReader {
                 }
             }
             blank.healthcheck = readHealthcheck(definition["healthcheck"], path: path, ignore: ignore)
+            blank.resources = readResources(definition, path: path, ignore: ignore)
             if let networks = definition["networks"] {
                 blank.networks = (networks.arrayValue?.compactMap(\.stringValue) ?? networks.objectValue.map { Array($0.keys) } ?? []).sorted()
                 if networks.objectValue?.values.contains(where: { $0.objectValue?["aliases"] != nil }) == true {
@@ -397,6 +397,32 @@ struct ComposeReader {
             ignore("\(path).healthcheck.\(key)", "option non prise en charge")
         }
         return check["test"] == nil ? nil : .object(check)
+    }
+
+    /// Limites de ressources : `deploy.resources.limits` (`memory`, `cpus`), ou `mem_limit` et `cpus`.
+    /// Le reste de `deploy` (répliques, réservations, placement) est signalé.
+    func readResources(_ definition: [String: JSONValue], path: String, ignore: (String, String) -> Void) -> [String: String] {
+        var resources: [String: String] = [:]
+        let deploy = definition["deploy"]?.objectValue ?? [:]
+        let limits = deploy["resources"]?.objectValue?["limits"]?.objectValue ?? [:]
+        let memory = limits["memory"]?.stringValue ?? definition["mem_limit"]?.stringValue
+        let cpus = limits["cpus"]?.stringValue ?? definition["cpus"]?.stringValue
+        if let memory {
+            if ResourceLimits.bytes(memory) != nil { resources["memory"] = memory } else { ignore("\(path).resources", "mémoire illisible « \(Self.printable(memory)) »") }
+        }
+        if let cpus {
+            if ResourceLimits.nanoCPUs(cpus) != nil { resources["cpu"] = cpus } else { ignore("\(path).resources", "CPU illisible « \(Self.printable(cpus)) »") }
+        }
+        for key in deploy.keys.sorted() where key != "resources" {
+            ignore("\(path).deploy.\(key)", "non pris en charge (répliques, placement, mises à jour)")
+        }
+        for key in (deploy["resources"]?.objectValue ?? [:]).keys.sorted() where key != "limits" {
+            ignore("\(path).deploy.resources.\(key)", "seules les limites sont appliquées")
+        }
+        for key in limits.keys.sorted() where key != "memory" && key != "cpus" {
+            ignore("\(path).deploy.resources.limits.\(key)", "limite non prise en charge")
+        }
+        return resources
     }
 
     /// Texte lu dans le dépôt, réduit pour le rapport (une ligne, longueur bornée).
