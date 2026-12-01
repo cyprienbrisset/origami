@@ -58,6 +58,13 @@ case $ENGINE in
             wait_for 60 sh -c '! pgrep -f "origami-engine run"'
         }
         container() { echo "origami-wsbench-$1-$2"; } # branche service
+        # Catalogue neuf à chaque passage (le secret kc-db-password reste dans le trousseau).
+        rm -f "$WORK"/bench.db*
+        o import "$WORK/ws-tools-local" --allow-host-mounts >/dev/null
+        reset() {
+            docker ps -aq --filter name=origami-wsbench | xargs docker rm -f >/dev/null 2>&1 || true
+            docker volume ls -q | grep wsbench | xargs docker volume rm >/dev/null 2>&1 || true
+        }
         ;;
     orbstack)
         export DOCKER_HOST="unix://$HOME/.orbstack/run/docker.sock"
@@ -75,6 +82,12 @@ work = sys.argv[1]
 base = json.load(open(f"{work}/compose.json"))
 for service in base["services"].values():
     service.pop("container_name", None)
+# `compose config` écrit les noms complets (ws-tools-local_mongodb-data) : sans les retirer, les trois
+# projets partageraient volumes et réseaux. Retirés, chaque projet a les siens (ws-f1_mongodb-data).
+for section in ("volumes", "networks"):
+    for item in (base.get(section) or {}).values():
+        if isinstance(item, dict):
+            item.pop("name", None)
 for branch in ("main", "f1", "f2"):
     doc = copy.deepcopy(base)
     doc.pop("name", None)
@@ -88,6 +101,7 @@ for branch in ("main", "f1", "f2"):
     json.dump(doc, open(f"{work}/compose-{branch}.json", "w"))
 EOF
         compose() { docker compose -p "ws-$1" -f "$WORK/compose-$1.json" --project-directory "$WORK/ws-tools-local" "${@:2}"; }
+        reset() { for b in f2 f1 main; do compose $b down -v >/dev/null 2>&1 || true; done; }
         ;;
     *) echo "moteur : origami ou orbstack" >&2; exit 2 ;;
 esac
@@ -115,6 +129,7 @@ stop_engine
 sleep 3
 t=$(now); start_engine; wait_for 300 docker info
 record cold_start "$(since "$t")" s
+reset
 memory_point 20 idle
 
 echo "== $ENGINE : images"
@@ -124,7 +139,7 @@ done
 
 echo "== $ENGINE : main"
 t=$(now)
-if [ "$ENGINE" = origami ]; then o up main >/dev/null; else compose main up -d --quiet-pull >/dev/null 2>&1; fi
+if [ "$ENGINE" = origami ]; then o up main >/dev/null; else compose main up -d --quiet-pull 2>&1 | grep -iE "error" || true; fi
 record up_main.command "$(since "$t")" s
 wait_for 400 keycloak_up
 record up_main.keycloak_ready "$(since "$t")" s
@@ -155,7 +170,7 @@ else
     docker stop "$(container main postgres)" >/dev/null
     docker run --rm -v ws-main_postgres-data:/from -v ws-f1_postgres-data:/to alpine cp -a /from/. /to/
     docker start "$(container main postgres)" >/dev/null
-    compose f1 up -d >/dev/null 2>&1
+    compose f1 up -d 2>&1 | grep -iE "error" || true
 fi
 wait_for 120 sql f1 "SELECT count(*) FROM items"
 record branch_with_data "$(since "$t")" s
@@ -177,7 +192,7 @@ EOF
     o commit -f "$WORK/f2.json" -m "logs" -b f2 >/dev/null
     o up f2 >/dev/null
 else
-    compose f2 up -d >/dev/null 2>&1
+    compose f2 up -d 2>&1 | grep -iE "error" || true
 fi
 record up_f2.command "$(since "$t")" s
 memory_point 90 three_branches
