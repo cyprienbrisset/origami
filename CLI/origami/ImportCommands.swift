@@ -1,0 +1,297 @@
+import ArgumentParser
+import Foundation
+import OrigamiBranching
+import OrigamiCore
+import OrigamiDiff
+import OrigamiDomain
+import OrigamiEngine
+import OrigamiGit
+import OrigamiPrecrease
+import OrigamiPrefold
+import OrigamiPress
+
+extension ReamDesk {
+    /// Établi des sources d'un projet ; copies figées dans `ORIGAMI_SOURCE_CACHE` ou `~/.origami/cache/sources`.
+    static func forProject(_ origamist: Origamist, _ sheet: Sheet, fetchMissing: Bool = true) throws -> ReamDesk {
+        let cache = ProcessInfo.processInfo.environment["ORIGAMI_SOURCE_CACHE"] ?? ReamDesk.defaultCache
+        return ReamDesk(reams: try origamist.reams(of: sheet), cache: cache, fetchMissing: fetchMissing)
+    }
+}
+
+// MARK: - Rapport
+
+enum PrecreaseOutput {
+    static func print(_ report: PrecreaseReport, project: String?) {
+        for repository in report.repositories {
+            let found = repository.composeFiles.isEmpty
+                ? (repository.dockerfiles.isEmpty ? "rien de reconnu" : "Dockerfile : " + repository.dockerfiles.joined(separator: ", "))
+                : "Compose : " + repository.composeFiles.joined(separator: ", ")
+            Swift.print("\(Style.bold(repository.name))  \(Style.dim(Style.cleanLine(repository.path)))  \(Style.cleanLine(found))")
+        }
+        Swift.print("")
+        Swift.print(Style.bold("Services"))
+        for service in report.services {
+            var detail: [String] = []
+            if let image = service.image { detail.append(image) }
+            if let build = service.build { detail.append("build \(build)") }
+            if !service.ports.isEmpty { detail.append("ports " + service.ports.joined(separator: ", ")) }
+            if !service.dependsOn.isEmpty { detail.append("→ " + service.dependsOn.joined(separator: ", ")) }
+            let mark = service.inferred ? Style.yellow(" (déduit)") : ""
+            Swift.print("  \(service.name)\(mark)  \(Style.dim(Style.cleanLine(detail.joined(separator: " · "))))")
+        }
+        if !report.secrets.isEmpty {
+            Swift.print("")
+            Swift.print(Style.bold("Secrets à renseigner"))
+            for secret in report.secrets {
+                let command = "origami secret set \(secret.name)" + (project.map { " -p \($0)" } ?? "")
+                Swift.print("  \(command)  \(Style.dim(Style.cleanLine(secret.usedBy.joined(separator: ", "))))")
+            }
+        }
+        if !report.inferred.isEmpty {
+            Swift.print("")
+            Swift.print(Style.bold("Déduit"))
+            for line in report.inferred { Swift.print("  " + Style.cleanLine(line)) }
+        }
+        if !report.ignored.isEmpty {
+            Swift.print("")
+            Swift.print(Style.bold("Non repris"))
+            for item in report.ignored {
+                Swift.print("  \(Style.cleanLine(item.file)) \(Style.yellow(Style.cleanLine(item.key)))  \(Style.dim(Style.cleanLine(item.reason)))")
+            }
+        }
+        if !report.warnings.isEmpty {
+            Swift.print("")
+            Swift.print(Style.bold("Avertissements"))
+            for warning in report.warnings { Swift.print("  " + Style.cleanLine(warning)) }
+        }
+    }
+
+    static func json(_ value: some Encodable) throws -> JSONValue {
+        try CanonicalJSON.decode(JSONValue.self, from: CanonicalJSON.encode(value))
+    }
+}
+
+// MARK: - analyze
+
+struct AnalyzeCommand: ParsableCommand {
+    static let configuration = CommandConfiguration(
+        commandName: "analyze",
+        abstract: "Analyser un ou plusieurs dépôts (Compose, Dockerfile) sans rien créer.",
+        discussion: "Affiche la configuration qu'importerait `origami import` et son rapport. Aucun fichier n'est exécuté."
+    )
+    @Argument(help: "Dossiers des dépôts.") var paths: [String]
+    @Flag(help: "Sortie JSON : {config, report}.") var json = false
+
+    func run() throws {
+        var names = Set<String>()
+        let stocks = try paths.map { path -> PaperStock in
+            guard case .local(let folder, let name) = try ReamAddress.parse(path) else {
+                throw ValidationError("\(path) : analyze lit des dossiers locaux (pour un dépôt distant : origami import)")
+            }
+            return PaperStock(name: unique(name, &names), root: folder)
+        }
+        let result = try Precreaser.analyze(stocks)
+        if json {
+            return try JSONView.print(.object(["config": try PrecreaseOutput.json(result.sketch), "report": try PrecreaseOutput.json(result.report)]))
+        }
+        PrecreaseOutput.print(result.report, project: nil)
+    }
+}
+
+/// Nom unique parmi les dépôts d'un même import (`api`, `api-2`).
+func unique(_ name: String, _ taken: inout Set<String>) -> String {
+    var candidate = name
+    var counter = 2
+    while taken.contains(candidate) { candidate = "\(name)-\(counter)"; counter += 1 }
+    taken.insert(candidate)
+    return candidate
+}
+
+// MARK: - import
+
+struct ImportCommand: AsyncParsableCommand {
+    static let configuration = CommandConfiguration(
+        commandName: "import",
+        abstract: "Importer un ou plusieurs dépôts (GitHub, Git ou dossier) dans un nouveau projet.",
+        discussion: """
+        Accepte https://…, git@hôte:chemin, owner/repo (GitHub) ou un dossier local. Les dépôts distants sont \
+        clonés (--depth 1) dans <dossier>/<dépôt>, par défaut ~/Origami/<projet>/<dépôt>. L'architecture est \
+        déduite des fichiers Compose et des Dockerfile, puis commitée sur main. Les dépôts privés passent par \
+        vos identifiants Git (gestionnaire d'identifiants, agent SSH).
+        """
+    )
+    @OptionGroup var workspace: Workspace
+    @Argument(help: "URL, owner/repo ou dossier, un ou plusieurs.") var sources: [String]
+    @Option(name: .long, help: "Branche Git à cloner (tous les dépôts distants).") var branch: String?
+    @Option(name: .long, help: "Dossier de travail (par défaut ~/Origami/<projet>).") var dir: String?
+    @Option(name: .long, parsing: .singleValue, help: "Référence construite pour un dépôt : <dépôt>=<branche|tag|sha> (répétable).") var ref: [String] = []
+    @Flag(name: .long, help: "Construire et démarrer si tous les secrets sont présents.") var up = false
+    @Flag(help: "Sortie JSON.") var json = false
+
+    func run() async throws {
+        let origamist = try workspace.origamist()
+        guard let first = sources.first else { throw ValidationError("Indiquer au moins un dépôt.") }
+        let project = try workspace.project ?? ReamAddress.parse(first).name
+        guard Naming.isValidResourceName(project) else { throw ValidationError("Nom de projet invalide : \(project) (préciser --project)") }
+        guard try origamist.portfolio.sheet(named: project) == nil else {
+            throw ValidationError("Le projet \(project) existe déjà : choisir un autre nom avec --project.")
+        }
+        var refs: [String: String] = [:]
+        for entry in ref {
+            let parts = entry.split(separator: "=", maxSplits: 1).map(String.init)
+            guard parts.count == 2, Ream.isValidRef(parts[1]) else { throw ValidationError("--ref attend <dépôt>=<référence> : \(entry)") }
+            refs[parts[0]] = parts[1]
+        }
+        let quiet = json
+        // 1. Dépôts ; 2. analyse ; 3. projet, commit, dépôts liés (et démarrage avec --up).
+        let stocks = try await Prefolder.prepare(addresses: sources, project: project, directory: dir, refs: refs, branch: branch) { step in
+            if !quiet { print(Style.dim(Style.cleanLine(step.description))) }
+        }
+        let result = try Precreaser.analyze(stocks)
+        let cache = ProcessInfo.processInfo.environment["ORIGAMI_SOURCE_CACHE"] ?? ReamDesk.defaultCache
+        let engine = up ? await EngineLocator.locate() : nil
+        if up && engine == nil && !quiet { print(Style.yellow("Le moteur Origami n'est pas démarré : import sans démarrage.")) }
+        let outcome = try await Prefolder(origamist: origamist, sourceCache: cache).apply(
+            result, stocks: stocks, project: project, secretStore: KeychainSecretStore(), start: up && engine != nil, engine: engine
+        ) { step in
+            if !quiet { print(Style.dim(Style.cleanLine(step.description))) }
+        }
+
+        if json {
+            return try JSONView.print(.object([
+                "project": .string(outcome.project),
+                "commit": .string(outcome.commit),
+                "repositories": try PrecreaseOutput.json(stocks.map { stock in
+                    ["name": stock.name, "path": stock.root, "remote": stock.remote ?? "", "branch": stock.branch ?? "",
+                     "revision": stock.revision ?? "", "ref": stock.ref ?? ""]
+                }),
+                "outcome": try PrecreaseOutput.json(outcome),
+                "report": try PrecreaseOutput.json(result.report),
+            ]))
+        }
+        print("Projet \(Style.bold(outcome.project)) créé, commit \(Style.yellow(outcome.commit)) sur main")
+        print("")
+        PrecreaseOutput.print(result.report, project: outcome.project)
+        guard up else { return }
+        print("")
+        if !outcome.missingSecrets.isEmpty {
+            print(Style.red("Démarrage reporté : secrets à renseigner d'abord"))
+            for name in outcome.missingSecrets { print("  origami secret set \(name) -p \(outcome.project)") }
+            print("Puis : origami up -p \(outcome.project)")
+            throw ExitCode.failure
+        }
+        for tag in outcome.built { print(Style.green("◆ \(tag)") + Style.dim(" construite")) }
+        for (service, error) in outcome.buildErrors.sorted(by: { $0.key < $1.key }) {
+            print(Style.red("✗ \(service) : \(Style.cleanLine(error))"))
+        }
+        if outcome.started { print(Style.green("\(outcome.project) démarré.")) } else if !outcome.buildErrors.isEmpty { throw ExitCode.failure }
+    }
+}
+
+// MARK: - graph
+
+struct GraphCommand: AsyncParsableCommand {
+    enum Format: String, ExpressibleByArgument, CaseIterable { case text, json, mermaid, dot }
+
+    static let configuration = CommandConfiguration(
+        commandName: "graph",
+        abstract: "Schéma de connexion d'une configuration : services, bases, volumes, secrets et leurs liens."
+    )
+    @OptionGroup var workspace: Workspace
+    @Argument(help: "Branche, tag ou commit (par défaut : la branche active).") var reference: String?
+    @Option(help: "text, json, mermaid ou dot.") var format: Format = .text
+
+    func run() async throws {
+        let (origamist, sheet) = try workspace.open()
+        let ref = try reference ?? origamist.activeFlap(of: sheet).name
+        let pattern = try origamist.pattern(at: ref, in: sheet)
+        let map = FoldMap.make(pattern, revisions: await GraphCommand.revisions(sheet, pattern))
+        switch format {
+        case .text: print(Style.clean(map.text()))
+        case .json: try JSONView.print(try PrecreaseOutput.json(map))
+        case .mermaid: print(map.mermaid())
+        case .dot: print(map.dot())
+        }
+    }
+
+    /// SHA construits des services en marche (étiquettes posées par la presse), si le moteur répond.
+    static func revisions(_ sheet: Sheet, _ pattern: CreasePattern) async -> [String: String] {
+        let names = Dictionary(uniqueKeysWithValues: pattern.facets.map { ($0.id.uuidString, $0.name) })
+        guard let engine = await EngineLocator.locate() else { return [:] }
+        var revisions: [String: String] = [:]
+        for container in (try? await engine.containers()) ?? [] where container.labels["dev.origami.sheet"] == sheet.id.uuidString {
+            guard let sha = container.labels[PressPlan.sourceSHALabel],
+                  let name = container.labels[PressPlan.facetLabel].flatMap({ names[$0] }) else { continue }
+            revisions[name] = sha
+        }
+        return revisions
+    }
+}
+
+// MARK: - service
+
+struct ServiceCommand: ParsableCommand {
+    static let configuration = CommandConfiguration(
+        commandName: "service",
+        abstract: "Référence Git des services construits depuis un dépôt.",
+        subcommands: [Ref.self, Fetch.self]
+    )
+
+    struct Ref: ParsableCommand {
+        static let configuration = CommandConfiguration(
+            abstract: "Construire un service depuis une branche, un tag ou un commit (commit de configuration).",
+            discussion: "Exemple : origami service ref api feature/x -m \"API en feature/x\". --worktree revient au dossier de travail."
+        )
+        @OptionGroup var workspace: Workspace
+        @Argument(help: "Service.") var service: String
+        @Argument(help: "Branche, tag ou SHA.") var ref: String?
+        @Flag(name: .long, help: "Construire depuis le dossier de travail (retire la référence).") var worktree = false
+        @Option(name: .shortAndLong, help: "Branche Origami (par défaut : la branche active).") var branch: String?
+        @Option(name: .shortAndLong, help: "Message du commit.") var message: String?
+
+        func run() throws {
+            let (origamist, sheet) = try workspace.open()
+            guard worktree != (ref != nil) else { throw ValidationError("Indiquer une référence, ou --worktree.") }
+            if let ref, !Ream.isValidRef(ref) { throw ValidationError("Référence Git invalide : \(ref)") }
+            let flapName = try targetFlap(branch, origamist, sheet)
+            let before = try origamist.pattern(at: flapName, in: sheet)
+            var sketch = before.sketch()
+            guard let index = sketch.facets.firstIndex(where: { $0.kind == .container && $0.name == service }) else {
+                throw ValidationError("Service inconnu : \(service)")
+            }
+            let spec = sketch.facets[index].spec ?? .object([:])
+            guard var recipe = try BuildRecipe(spec: spec) else { throw ValidationError("\(service) n'est pas construit depuis un dépôt (pas de spec.build).") }
+            recipe.ref = ref
+            var object = spec.objectValue ?? [:]
+            object["build"] = recipe.jsonValue
+            sketch.facets[index].spec = .object(object)
+            let text = message ?? (ref.map { "\(service) : construit depuis \($0)" } ?? "\(service) : construit depuis le dossier de travail")
+            let crease = try origamist.crease(sketch, on: flapName, in: sheet, message: text)
+            print("[\(flapName) \(Style.yellow(crease.shortID))] \(Style.cleanLine(text))")
+            Output.print(Diagrammer.diagram(from: before, to: try origamist.pattern(at: crease.shortID, in: sheet)))
+        }
+    }
+
+    struct Fetch: ParsableCommand {
+        static let configuration = CommandConfiguration(abstract: "Récupérer (git fetch) la référence des services construits et afficher le SHA résolu.")
+        @OptionGroup var workspace: Workspace
+        @Argument(help: "Services (par défaut : tous ceux qui ont une référence).") var services: [String] = []
+        @Option(name: .shortAndLong, help: "Branche Origami (par défaut : la branche active).") var branch: String?
+
+        func run() throws {
+            let (origamist, sheet) = try workspace.open()
+            let desk = try ReamDesk.forProject(origamist, sheet)
+            let pattern = try origamist.pattern(at: try targetFlap(branch, origamist, sheet), in: sheet)
+            var done = Set<String>()
+            for facet in pattern.facets where facet.kind == .container && (services.isEmpty || services.contains(facet.name)) {
+                guard let recipe = try BuildRecipe(spec: facet.spec), let ref = recipe.ref else { continue }
+                let ream = try desk.ream(recipe.repository)
+                if done.insert("\(ream.name)@\(ref)").inserted {
+                    if ream.remote != nil || (try? GitRepository(path: ream.path)) != nil { try? desk.fetch(ref, in: ream) }
+                }
+                let sha = try desk.resolve(ref, in: ream)
+                print("\(facet.name)  \(ream.name)@\(ref)  \(Style.yellow(String(sha.prefix(12))))")
+            }
+        }
+    }
+}

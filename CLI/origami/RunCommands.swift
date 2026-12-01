@@ -4,6 +4,7 @@ import OrigamiBranching
 import OrigamiCore
 import OrigamiDomain
 import OrigamiEngine
+import OrigamiGit
 import OrigamiPress
 
 /// Accès au moteur Origami et à la presse pour un projet.
@@ -12,6 +13,8 @@ struct Pressroom {
     let sheet: Sheet
     let press: Press
     let secrets = KeychainSecretStore()
+    /// Dépôts du projet, pour les services construits.
+    let sources: ReamDesk
 
     init(_ workspace: Workspace) throws {
         (origamist, sheet) = try workspace.open()
@@ -19,6 +22,7 @@ struct Pressroom {
             throw ValidationError("Le moteur Origami n'est pas démarré (origami-engine run).")
         }
         press = Press(engine: DockerEngine(socketPath: EngineLocator.socketPath))
+        sources = try ReamDesk.forProject(origamist, sheet)
     }
 
     func names(_ ids: Set<UUID>) throws -> [UUID: String] {
@@ -31,7 +35,8 @@ struct Pressroom {
         var patterns: [UUID: CreasePattern] = [:]
         for (id, name) in flaps { patterns[id] = try origamist.pattern(at: name, in: sheet) }
         let active = try origamist.activeFlap(of: sheet).id
-        return try PressPlan.make(project: sheet.name, sheetID: sheet.id, flaps: flaps, active: active, patterns: patterns, secrets: secrets)
+        return try PressPlan.make(project: sheet.name, sheetID: sheet.id, flaps: flaps, active: active, patterns: patterns,
+                                  secrets: secrets, sources: sources)
     }
 
     func ids(_ branches: [String]) throws -> Set<UUID> {
@@ -49,10 +54,12 @@ struct Pressroom {
             plan = try self.plan(for: running)
         } catch let error as MissingSecrets {
             print(Style.red(error.localizedDescription))
-            print("Renseignez-les avec : origami secret set <nom>")
+            for name in error.names { print("  origami secret set \(name) -p \(sheet.name)") }
             throw ExitCode.failure
         }
+        if !plan.builds.isEmpty { print(Style.dim("Construction des images si nécessaire (\(plan.builds.count))…")) }
         let report = try await press.apply(plan)
+        for tag in report.built { print(Style.green("◆ \(tag)") + Style.dim(" construite")) }
         for name in report.created { print(Style.green("+ \(name)")) }
         for name in report.removed { print(Style.red("- \(name)")) }
         for copy in report.clonedVolumes { print(Style.dim("  données copiées : \(copy)")) }
