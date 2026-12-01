@@ -129,7 +129,7 @@ origami project import shop-v2.origami               # plus tard : ajoute ce qui
 - les branches et les tags absents localement sont créés ; un tag qui existe déjà sur un autre commit est conservé et signalé ;
 - un projet local du même nom mais sans lien avec le paquet n'est jamais écrasé : importer sous un autre nom avec `--as`.
 
-Les deux opérations sont inscrites dans l'audit (`project.export`, `project.import`).
+Les deux opérations sont inscrites dans l'audit (`project.export`, `project.import`). L'export n'y figure qu'une fois le paquet effectivement écrit (écriture atomique) : un export qui échoue (dossier absent, non inscriptible, disque plein) n'y laisse aucune trace.
 
 Un **fork** (`origami project fork shop shop-exp`) est un nouveau projet qui reprend l'historique (commits, branches, tags) et garde une référence vers le projet d'origine ; `project list` l'affiche. Les demandes de fusion restent dans le projet d'origine. Un fork exporté puis importé ailleurs conserve son origine. Ouvrir une demande de fusion d'un fork vers son origine n'est pas encore possible ; l'historique commun se retrouve déjà grâce à la lignée des commits (voir [architecture.md](architecture.md#partage-et-forks)).
 

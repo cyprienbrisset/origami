@@ -71,16 +71,27 @@ extension Origamist {
         )
     }
 
-    /// Relie le projet en folio et inscrit l'export dans l'audit.
-    public func exportFolio(_ sheet: Sheet) throws -> Folio {
+    /// Relie le projet en folio, l'écrit dans `url` (écriture atomique), puis inscrit l'export
+    /// dans l'audit. Si l'écriture échoue, rien n'est inscrit : l'audit ne relate que les exports
+    /// effectivement écrits.
+    @discardableResult
+    public func exportFolio(_ sheet: Sheet, to url: URL) throws -> Folio {
+        try exportFolio(sheet) { try $0.write(to: url, options: .atomic) }
+    }
+
+    /// Relie le projet en folio, confie ses octets à `write`, puis, seulement si `write` a réussi,
+    /// inscrit l'export dans l'audit.
+    @discardableResult
+    public func exportFolio(_ sheet: Sheet, writing write: (Data) throws -> Void) throws -> Folio {
+        let folio: Folio = try portfolio.withTransaction { try self.folio(of: sheet) }
+        try write(try folio.encoded())
         try portfolio.withTransaction {
-            let folio = try folio(of: sheet)
             try audit("project.export", sheet: sheet, [
                 "sheet": sheet.name, "format": "\(Folio.version)",
                 "creases": "\(folio.creases.count)", "branches": "\(folio.flaps.count)", "requests": "\(folio.requests.count)",
             ])
-            return folio
         }
+        return folio
     }
 
     // MARK: Import et fork

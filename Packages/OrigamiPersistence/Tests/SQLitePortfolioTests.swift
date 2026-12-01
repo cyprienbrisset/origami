@@ -118,7 +118,7 @@ private let sketch = Sketch(facets: [
     try here.tag("v1", at: "main", in: sheet)
     try here.openRequest("feature/x", into: "main", in: sheet, title: "v2")
     try here.comment(on: 1, in: sheet, "À tester")
-    let data = try here.exportFolio(sheet).encoded()
+    let data = try here.folio(of: sheet).encoded()
 
     let path = temporaryPath()
     do {
