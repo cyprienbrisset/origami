@@ -186,7 +186,7 @@ private struct BranchLine: View {
     }
 
     /// Ports publiés sur le Mac par les conteneurs de cette branche (deux au plus).
-    private var ports: [PublishedPort] {
+    private var ports: [OrigamiEngine.PublishedPort] {
         let branch = flap.id.uuidString
         let containers = desk.containers.filter {
             $0.isRunning && $0.labels["dev.origami.sheet"] == sheet.id.uuidString

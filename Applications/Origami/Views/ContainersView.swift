@@ -204,7 +204,7 @@ struct StateMark: View {
 
 /// Port publié : ouvre le service dans le navigateur.
 struct PortChip: View {
-    let port: PublishedPort
+    let port: OrigamiEngine.PublishedPort
 
     var body: some View {
         Button {
