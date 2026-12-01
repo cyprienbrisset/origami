@@ -1628,4 +1628,19 @@ Exemple : `main` et `feature/auth` ne diffèrent que par l'image de l'API. Le r�
 | Processus | Plis communs (`PlyPlanner`) | Planificateur livré, matérialisation à venir |
 | Images | Couches OCI adressées par contenu, partagées par toutes les branches (overlayfs) | Natif dans le moteur |
 | Volumes | Clones copie à l'écriture des données pour les plis supérieurs | À venir (stockage Btrfs, §5) |
-| Mémoire | Fusion des pages identiques entre instances dupliquées (KSM du noyau invité) | À évaluer |
+| Mémoire (fichiers des couches) | Les fichiers d'une couche commune (runtime, bibliothèques) sont lus une seule fois par le noyau, quel que soit le nombre de conteneurs | Natif, mesuré |
+| Mémoire (pages identiques) | KSM activé dans l'invité, `dockerd` lancé par `origami-ksm-exec` (`PR_SET_MEMORY_MERGE` hérité par tous les conteneurs) | Livré, gain modeste |
+| Mémoire (démarrage du runtime) | **Pli de base chaud** : faire démarrer le runtime une seule fois, puis créer les conteneurs à partir de cet état (voir §21.5) | À concevoir |
+
+### 21.5 Mesures et pli de base chaud
+
+Mesure sur l'atelier (6 conteneurs `python:3.13-alpine` identiques, interpréteur et modules standard chargés) :
+
+| Part de la mémoire d'un processus | Taille | Comportement actuel |
+|-----------------------------------|--------|---------------------|
+| Fichiers de la couche de base (binaire, bibliothèques) | 8,3 Mo | Chargée **une seule fois** pour les 6 conteneurs |
+| Mémoire privée remplie au démarrage (imports, objets) | 17,5 Mo | **Dupliquée** dans chaque conteneur |
+
+KSM ne fusionne que 0,26 Mo par processus : la mémoire privée est presque identique d'un conteneur à l'autre, mais placée à des adresses aléatoires (ASLR) et marquée par des valeurs aléatoires (hachage), donc différente octet par octet.
+
+Le **pli de base chaud** vise ces 17,5 Mo : le runtime d'une image de base (Python, Node, JVM…) démarre une seule fois ; son état mémoire est capturé (CRIU) ; chaque nouveau conteneur est restauré depuis cet état, aux mêmes adresses. Les pages restent identiques tant que le conteneur ne les modifie pas, et KSM les fusionne : seule la couche supérieure (ce que chaque conteneur modifie) occupe de la mémoire propre.

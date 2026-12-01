@@ -22,6 +22,16 @@ ip link set eth0 up
 udhcpc -i eth0 -q -n -t 20 -s /etc/origami/udhcpc.script || log "pas d'adresse DHCP"
 sysctl -q -w net.ipv4.ip_forward=1
 
+# Fusion des pages mémoire identiques entre conteneurs (KSM) : les processus semblables
+# (même runtime, mêmes bibliothèques) ne paient leur mémoire commune qu'une fois.
+if [ -d /sys/kernel/mm/ksm ]; then
+    # Balayage modéré : quelques % d'un cœur au plus, pour ne pas vider la batterie.
+    echo 200 > /sys/kernel/mm/ksm/pages_to_scan
+    echo 100 > /sys/kernel/mm/ksm/sleep_millisecs
+    echo 1 > /sys/kernel/mm/ksm/run
+    log "fusion mémoire (KSM) active"
+fi
+
 log "disque de données"
 mkdir -p /var/lib/origami
 if ! blkid /dev/vda 2>/dev/null | grep -q 'TYPE="ext4"'; then
