@@ -29,9 +29,11 @@ struct CreaseDetailView: View {
     enum Tab: String, CaseIterable {
         case changes = "Changements"
         case configuration = "Configuration"
+        case data = "Données"
     }
 
-    @State private var tab: Tab = .changes
+    /// `ORIGAMI_TAB=Données` (captures, démos) : onglet ouvert d'emblée.
+    @State private var tab: Tab = ProcessInfo.processInfo.environment["ORIGAMI_TAB"].flatMap(Tab.init(rawValue:)) ?? .changes
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -53,6 +55,8 @@ struct CreaseDetailView: View {
                         if let pattern = table.pattern(of: crease) {
                             PatternView(pattern: pattern)
                         }
+                    case .data:
+                        ImprintList(crease: crease)
                     }
                 }
                 .padding(20)
@@ -109,7 +113,8 @@ struct CreaseDetailView: View {
                 Button {
                     tab = item
                 } label: {
-                    Text(item.rawValue)
+                    Text(item == .data && !table.imprints(of: crease).isEmpty
+                         ? "\(item.rawValue) \(table.imprints(of: crease).count)" : item.rawValue)
                         .font(Kami.font(13, tab == item ? .bold : .regular))
                         .foregroundStyle(tab == item ? Kami.ink : Kami.inkSoft)
                         .padding(.bottom, 9)

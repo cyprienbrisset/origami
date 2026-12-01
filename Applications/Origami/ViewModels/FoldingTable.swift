@@ -129,6 +129,26 @@ final class FoldingTable {
         return flaps[selection.sheetID]?.first { $0.id == selection.flapID }
     }
 
+    /// Instantanés de données du projet sélectionné, les plus récents d'abord.
+    var imprints: [Imprint] {
+        _ = revision
+        guard let origamist, let sheet = selectedSheet else { return [] }
+        return (try? origamist.imprints(in: sheet)) ?? []
+    }
+
+    /// Instantanés pris sur un commit donné.
+    func imprints(of crease: Crease) -> [Imprint] {
+        imprints.filter { $0.creaseID == crease.id }
+    }
+
+    /// Un instantané a été pris ou supprimé : les vues qui les listent se mettent à jour.
+    func noteImprintsChanged() { revision += 1 }
+
+    func select(flap: Flap) {
+        selection = FlapSelection(sheetID: flap.sheetID, flapID: flap.id)
+        place = .project
+    }
+
     var selectedRow: FoldRow? {
         rows.first { $0.crease.id == selectedCreaseID }
     }

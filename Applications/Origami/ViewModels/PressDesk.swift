@@ -26,6 +26,12 @@ final class PressDesk {
 
     func isBusy(_ sheet: Sheet) -> Bool { busy.contains(sheet.id) }
 
+    /// La presse avec l'agent invité s'il est joignable : volumes copie-à-l'écriture (btrfs),
+    /// instantanés de données. Sans lui, volumes Docker ordinaires et copie complète.
+    static func press(_ engine: any ContainerEngine) -> Press {
+        Press(engine: engine, desk: SocketWorkshopDesk.standard())
+    }
+
     /// Plan de plis (sans secrets) des branches en marche, pour l'affichage.
     func plies(for sheet: Sheet, running: Set<UUID>, table: FoldingTable) -> PlyPlan? {
         guard !running.isEmpty, let patterns = table.patterns(of: running, in: sheet) else { return nil }
@@ -40,24 +46,30 @@ final class PressDesk {
         await apply(desk.runningFlaps(sheet: sheet.id).subtracting([flap.id]), in: sheet, table: table, desk: desk)
     }
 
-    func apply(_ running: Set<UUID>, in sheet: Sheet, table: FoldingTable, desk: EngineDesk) async {
+    /// - Parameters:
+    ///   - imprinted: sous-volumes d'un instantané dont partent les volumes à créer ;
+    ///   - receiving: branche qui reçoit ces données (ses volumes sont épinglés, jamais mutualisés).
+    func apply(_ running: Set<UUID>, in sheet: Sheet, table: FoldingTable, desk: EngineDesk,
+               imprinted: [UUID: String] = [:], receiving: UUID? = nil) async {
         guard let engine = desk.engine, !busy.contains(sheet.id) else { return }
         busy.insert(sheet.id)
         defer { busy.remove(sheet.id) }
-        let press = Press(engine: engine)
+        let press = Self.press(engine)
         do {
             if running.isEmpty {
                 try await press.stopAll(sheetID: sheet.id)
             } else {
                 guard let patterns = table.patterns(of: running, in: sheet) else { return }
                 let names = Dictionary(uniqueKeysWithValues: table.flaps(of: sheet).filter { running.contains($0.id) }.map { ($0.id, $0.name) })
+                var pinned = try await press.pinned(sheetID: sheet.id)
+                if let receiving { pinned[receiving, default: []].formUnion(imprinted.keys) }
                 let plan = try PressPlan.make(
                     project: sheet.name, sheetID: sheet.id, flaps: names,
                     active: sheet.activeFlapID, patterns: patterns, secrets: secrets,
-                    pinned: try await press.pinned(sheetID: sheet.id),
+                    pinned: pinned,
                     sharedFolders: EngineLocator.sharedFolders()
                 )
-                try await press.apply(plan)
+                try await press.apply(plan, imprinted: imprinted)
             }
         } catch let missing as MissingSecrets {
             secretRequest = SecretRequest(project: PressPlan.dns(sheet.name), names: missing.names, sheet: sheet, running: running)
@@ -81,7 +93,7 @@ final class PressDesk {
         guard let engine = desk.engine, !busy.contains(sheet.id) else { return }
         busy.insert(sheet.id)
         defer { busy.remove(sheet.id) }
-        let press = Press(engine: engine)
+        let press = Self.press(engine)
         do {
             if wake { try await press.wake(flaps: [flap.id], sheetID: sheet.id) }
             else { try await press.sleep(flaps: [flap.id], sheetID: sheet.id) }

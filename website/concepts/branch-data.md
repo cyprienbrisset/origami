@@ -43,6 +43,8 @@ origami restore recette-1 --with-data              # sur la branche active : con
 origami checkout -b essai recette-1 --with-data    # nouvelle branche sur ces données
 ```
 
+Dans l'app, le bouton **Figer les données** du bandeau d'une branche en marche fait la même prise ; l'onglet **Données** d'un commit liste ses instantanés et permet de les restaurer, d'en partir pour une nouvelle branche ou de les supprimer ([visite de l'app](/guide/app-tour#instantanes-de-donnees)).
+
 La taille affichée par `snapshot list` est ce que l'instantané occupe **en propre** : les blocs qui ne sont plus partagés avec la branche. Avec `restore --with-data`, un volume partagé avec une autre branche n'est jamais touché, et c'est signalé. Détail des options : [restore et snapshot](/reference/history#origami-snapshot), [checkout](/reference/project#origami-checkout).
 
 ## Volumes épinglés {#volumes-epingles}

@@ -15,6 +15,9 @@ Origami se règle surtout par ses options et par `~/.origami/engine.json`. Quelq
 | `ORIGAMI_ACTOR` | `origami mcp` | Nom de l'agent : ses actions sont signées `agent:<nom>` (par défaut `agent:mcp`) | |
 | `ORIGAMI_APPEARANCE` | app | `light` ou `dark` : force l'apparence | |
 | `ORIGAMI_SNAPSHOT` | app | Enregistre la fenêtre dans un PNG (chemin donné), puis quitte | |
+| `ORIGAMI_SNAPSHOT_DELAY` | app | Secondes d'attente avant la capture (`ORIGAMI_SNAPSHOT`) | |
+| `ORIGAMI_PLACE` | app | Vue ouverte au lancement : `graph` (schéma), `requests` (demandes)… | |
+| `ORIGAMI_TAB` | app | Onglet de l'inspecteur ouvert d'emblée : `Changements`, `Configuration` ou `Données` | |
 | `NO_COLOR` | CLI | Désactive les couleurs, même dans un terminal | |
 | `ORIGAMI_SOURCE_CACHE` | CLI, `origami mcp` | Dossier des copies de commit pour les images construites, à la place de `~/.origami/cache/sources` | |
 

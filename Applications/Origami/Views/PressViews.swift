@@ -58,6 +58,7 @@ struct PressStrip: View {
                             .buttonStyle(PaperButtonStyle(prominence: .filled(paper)))
                             .help("Dégèle les conteneurs de la branche.")
                     } else {
+                        SnapshotButton(sheet: sheet, flap: flap)
                         Button("Endormir") { Task { await press.sleep(flap, in: sheet, desk: desk) } }
                             .buttonStyle(PaperButtonStyle())
                             .help("Gèle les conteneurs propres de la branche et rend leur mémoire ; les services communs à une branche éveillée continuent. Une connexion sur un port publié la réveille.")

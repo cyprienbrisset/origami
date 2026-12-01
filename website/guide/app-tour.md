@@ -51,7 +51,7 @@ Les vues Images, Volumes et Réseaux listent les ressources correspondantes ; on
 
 Sélectionner une branche affiche son graphe de commits, dessiné en notation de pliage. Le sélecteur de la barre d'outils passe d'une vue du projet à l'autre : **Historique**, **Schéma** et **Demandes**.
 
-En tête, un bandeau montre l'état de la branche : « Démarrer la branche » quand elle est arrêtée ; **Endormir** et « Arrêter la branche » quand elle tourne ; **Réveiller** et « Arrêter la branche » quand elle dort.
+En tête, un bandeau montre l'état de la branche : « Démarrer la branche » quand elle est arrêtée ; **Figer les données**, **Endormir** et « Arrêter la branche » quand elle tourne ; **Réveiller** et « Arrêter la branche » quand elle dort.
 
 | État | Bandeau |
 |---|---|
@@ -60,7 +60,21 @@ En tête, un bandeau montre l'état de la branche : « Démarrer la branche » q
 
 Endormir gèle les conteneurs propres de la branche et rend leur mémoire ; les services communs à une branche éveillée continuent. Le moteur endort aussi de lui-même une branche inactive depuis 15 minutes. Voir [Pliage profond](/concepts/deep-folding).
 
-À droite du graphe, l'inspecteur montre le commit choisi avec deux onglets, **Changements** (diff par ressource et par champ) et **Configuration** (la configuration complète à ce commit). Pour un commit de fusion, les changements sont affichés par rapport à la branche qui a reçu la fusion.
+À droite du graphe, l'inspecteur montre le commit choisi avec trois onglets, **Changements** (diff par ressource et par champ), **Configuration** (la configuration complète à ce commit) et **Données** (les instantanés de données pris sur ce commit, avec leur nombre). Pour un commit de fusion, les changements sont affichés par rapport à la branche qui a reçu la fusion.
+
+### Instantanés de données
+
+**Figer les données**, dans le bandeau d'une branche en marche, prend un instantané de ses volumes (bases, fichiers) rattaché à son commit courant, avec un message facultatif. Il apparaît dans l'onglet **Données** de ce commit :
+
+![Onglet Données d'un commit](/assets/data-dark.png)
+
+Chaque instantané indique sa branche, sa date, ses volumes et ce qu'il occupe en propre dans la VM, et propose :
+
+- **Restaurer sur « branche »…** : remet ces données dans les volumes de la branche sélectionnée (ce qui a été écrit depuis est perdu ; un volume partagé avec une autre branche n'est jamais touché) ;
+- **Nouvelle branche…** : crée une branche depuis ce commit et la démarre sur ces données, qui lui restent propres ([volumes épinglés](/concepts/branch-data#volumes-epingles)) ;
+- **Supprimer** : efface les données figées de la VM.
+
+Mêmes opérations qu'en ligne de commande : `origami snapshot`, `restore --with-data`, `checkout -b … --with-data`. Voir [Données par branche](/concepts/branch-data).
 
 Le clic droit sur un commit propose :
 
@@ -130,5 +144,6 @@ Toute opération sensible sur une branche protégée (fusion, revert, restore, r
 | `ORIGAMI_PORTFOLIO` | Ouvre un autre catalogue : `open -n --env ORIGAMI_PORTFOLIO=/tmp/demo.sqlite build/Origami.app` |
 | `ORIGAMI_APPEARANCE` | `light` ou `dark` : force l'apparence |
 | `ORIGAMI_SNAPSHOT` | Enregistre la fenêtre dans un PNG, puis quitte (captures de cette documentation) |
+| `ORIGAMI_TAB` | Onglet ouvert d'emblée dans l'inspecteur : `Changements`, `Configuration` ou `Données` |
 
 La liste complète est dans [Variables d'environnement](/reference/environment).
