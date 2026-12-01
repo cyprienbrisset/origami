@@ -1,5 +1,6 @@
 import Foundation
 import OrigamiCore
+import Synchronization
 import Testing
 @testable import OrigamiVirtualization
 
@@ -130,22 +131,6 @@ private func configuration(in root: URL) throws -> WorkshopConfiguration {
     #expect((attributes[.posixPermissions] as? Int) == 0o600)
 }
 
-@Test func guestAddressIsFoundByNormalisedMAC() {
-    let leases = """
-    {
-    \tname=autre
-    \tip_address=192.168.64.5
-    \thw_address=1,aa:bb:cc:dd:ee:ff
-    }
-    {
-    \tip_address=192.168.64.2
-    \thw_address=1,ca:1:ed:51:84:7d
-    }
-    """
-    #expect(GuestAddress.parse(leases, mac: "ca:01:ed:51:84:7d") == "192.168.64.2")
-    #expect(GuestAddress.parse(leases, mac: "00:00:00:00:00:01") == nil)
-}
-
 /// Un service du Mac écoute déjà sur 127.0.0.1:P : le port ne doit pas être relayé du tout,
 /// même si ::1 est libre (sinon les clients IPv6 de ce service seraient détournés).
 @Test func portForwarderNeverHijacksAnExistingService() throws {
@@ -160,7 +145,7 @@ private func configuration(in root: URL) throws -> WorkshopConfiguration {
     let port = Int(UInt16(bigEndian: address.sin_port))
     defer { close(service) }
 
-    let forwarder = PortForwarder(guestAddress: "192.168.64.2")
+    let forwarder = PortForwarder { _ in throw CancellationError() }
     defer { forwarder.closeAll() }
     #expect(forwarder.ensure([port]) == [port])
     #expect(forwarder.forwardedPorts.isEmpty)
@@ -168,26 +153,48 @@ private func configuration(in root: URL) throws -> WorkshopConfiguration {
     #expect(forwarder.ensure([0, 70_000, -1]).isEmpty)
 }
 
-@Test func forwarderWaitsForAGuestAddress() {
+@Test func forwarderWaitsForTheGuest() {
     let forwarder = PortForwarder()
     #expect(forwarder.ensure([45_678]).isEmpty)
-    #expect(forwarder.forwardedPorts.isEmpty, "aucun port ouvert tant que l'adresse de l'invité est inconnue")
+    #expect(forwarder.forwardedPorts.isEmpty, "aucun port ouvert tant que l'invité n'est pas joignable")
 }
 
-@Test func guestAddressIsStrict() {
-    #expect(GuestAddress.normalize("ca:1:ed:51:84:7d") == "ca:1:ed:51:84:7d")
-    #expect(GuestAddress.normalize("zz:01:ed:51:84:7d") == nil)
-    #expect(GuestAddress.normalize("ca:01:ed:51:84") == nil)
-    #expect(GuestAddress.isIPv4("192.168.64.2"))
-    #expect(!GuestAddress.isIPv4("192.168.64"))
-    #expect(!GuestAddress.isIPv4("255.255.255.255 "))
-    #expect(PortForwarder.connectTCP(host: "::1", port: 80) == nil, "seule une adresse IPv4 stricte est acceptée")
-    #expect(PortForwarder.connectTCP(host: "127.0.0.1", port: 70_000) == nil)
+/// Le relais transmet le flux au tunnel ouvert pour le port demandé (ici une paire de sockets locale).
+@Test func forwarderDialsTheRequestedPort() async throws {
+    final class Pair { let fds: [Int32]; init(_ fds: [Int32]) { self.fds = fds }; deinit { fds.forEach { close($0) } } }
+    let dialed = Mutex<[Int]>([])
+    let remote = Mutex<Int32>(-1)
+    let forwarder = PortForwarder { port in
+        var fds: [Int32] = [0, 0]
+        socketpair(AF_UNIX, SOCK_STREAM, 0, &fds)
+        dialed.withLock { $0.append(port) }
+        remote.withLock { $0 = fds[1] }
+        return (fds[0], Pair([fds[0]]))
+    }
+    defer { forwarder.closeAll() }
+    let port = 48_000 + Int.random(in: 0..<1000)
+    #expect(forwarder.ensure([port]).isEmpty)
+
+    let client = socket(AF_INET, SOCK_STREAM, 0)
+    defer { close(client) }
+    var address = sockaddr_in()
+    address.sin_family = sa_family_t(AF_INET)
+    address.sin_port = UInt16(port).bigEndian
+    address.sin_addr = in_addr(s_addr: in_addr_t(INADDR_LOOPBACK).bigEndian)
+    let connected = withUnsafePointer(to: &address) { $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { connect(client, $0, socklen_t(MemoryLayout<sockaddr_in>.size)) } }
+    #expect(connected == 0)
+    _ = write(client, "ping", 4)
+    for _ in 0..<50 where remote.withLock({ $0 }) < 0 { try await Task.sleep(for: .milliseconds(20)) }
+    var buffer = [UInt8](repeating: 0, count: 4)
+    let count = read(remote.withLock { $0 }, &buffer, 4)
+    #expect(count == 4 && String(decoding: buffer, as: UTF8.self) == "ping")
+    #expect(dialed.withLock { $0 } == [port])
+    close(remote.withLock { $0 })
 }
 
 /// Un port retiré est réellement libéré (il peut être réouvert aussitôt par un autre service).
 @Test func removedPortsAreReleased() throws {
-    let forwarder = PortForwarder(guestAddress: "192.168.64.2")
+    let forwarder = PortForwarder { _ in throw CancellationError() }
     let port = 47_000 + Int.random(in: 0..<1000)
     #expect(forwarder.ensure([port]).isEmpty)
     #expect(forwarder.forwardedPorts == [port])

@@ -58,13 +58,23 @@ public struct PressPlan: Sendable {
     ///   - project: nom du projet (sert aux noms et au coffre de secrets) ;
     ///   - flaps: branches en marche (identifiant → nom) ;
     ///   - active: branche active : ses services publient les ports canoniques sur l'hôte.
+    /// Publication des ports sur l'hôte.
+    public enum PortPolicy: Sendable {
+        /// Ports canoniques (`8080:80`) pour la seule branche active.
+        case canonical
+        /// Tous les ports publiés sur des ports libres choisis par le moteur (bacs à sable, tests e2e en parallèle).
+        case ephemeral
+    }
+
     public static func make(
         project: String,
         sheetID: UUID,
         flaps: [UUID: String],
         active: UUID?,
         patterns: [UUID: CreasePattern],
-        secrets: SecretStore
+        secrets: SecretStore,
+        ports policy: PortPolicy = .canonical,
+        labels extraLabels: [String: String] = [:]
     ) throws -> PressPlan {
         let running = patterns.filter { flaps[$0.key] != nil }
         let plan = PlyPlanner.plan(running)
@@ -96,7 +106,7 @@ public struct PressPlan: Sendable {
             let name = "\(base)-\(plyKey(ply.flaps))-\(dns(facet.name))"
             let memberNetworks = ply.flaps.map(networkName)
 
-            var labels = labels(sheet: sheetID)
+            var labels = labels(sheet: sheetID).merging(extraLabels) { own, _ in own }
             labels[flapsLabel] = ply.flaps.map(\.uuidString).joined(separator: ",")
             labels[facetLabel] = facet.id.uuidString
 
@@ -112,14 +122,16 @@ public struct PressPlan: Sendable {
             }
 
             var hostConfig: [String: JSONValue] = ["NetworkMode": .string(memberNetworks[0])]
-            // Ports : seulement pour la branche active, qui détient les ports canoniques de l'hôte.
-            if let active, ply.flaps.contains(active), let ports = spec["ports"]?.arrayValue {
+            // Ports : canoniques pour la branche active seulement, ou libres partout (bac à sable).
+            let publishes = policy == .ephemeral || (active.map { ply.flaps.contains($0) } ?? false)
+            if publishes, let ports = spec["ports"]?.arrayValue {
                 var exposed: [String: JSONValue] = [:]
                 var bindings: [String: JSONValue] = [:]
                 for port in ports.compactMap(\.stringValue) {
                     guard let (host, target) = parsePort(port) else { continue }
                     exposed[target] = .object([:])
-                    bindings[target] = .array([.object(["HostPort": .string(host)])])
+                    // HostPort vide : le moteur choisit un port libre.
+                    bindings[target] = .array([.object(["HostPort": .string(policy == .ephemeral ? "" : host)])])
                 }
                 body["ExposedPorts"] = .object(exposed)
                 hostConfig["PortBindings"] = .object(bindings)

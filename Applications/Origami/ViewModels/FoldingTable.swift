@@ -496,7 +496,9 @@ final class FoldingTable {
             failure = Failure(title: "Essai impossible", message: "Résolvez d'abord les conflits de la demande.")
             return
         }
-        let outcome = await Trial(engine: engine).run(project: sheet.name, id: UUID(), pattern: plan.result.pattern, secrets: KeychainSecretStore())
+        let baseline = try? origamist.pattern(at: target.name, in: sheet)
+        let outcome = await Trial(engine: engine).run(project: sheet.name, id: UUID(), pattern: plan.result.pattern, baseline: baseline,
+                                                      secrets: KeychainSecretStore())
         perform("Enregistrement de l'essai impossible") {
             _ = try $0.recordInspection(request.number, in: sheet, passed: outcome.passed, detail: outcome.detail,
                                         source: source.headCreaseID, target: target.headCreaseID)

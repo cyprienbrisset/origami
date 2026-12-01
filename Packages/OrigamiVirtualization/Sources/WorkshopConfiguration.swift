@@ -38,6 +38,8 @@ public struct WorkshopConfiguration: Sendable, Codable, Equatable {
     public static let dockerPort: UInt32 = 2375
     /// Port vsock de contrôle : une connexion demande l'arrêt propre de l'invité.
     public static let controlPort: UInt32 = 2377
+    /// Port vsock du relais des ports publiés : l'hôte écrit « <port>\n », puis le flux TCP.
+    public static let forwardPort: UInt32 = 2378
 
     public init(
         cpus: Int,

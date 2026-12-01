@@ -161,3 +161,36 @@ private let secrets = MemorySecretStore(["shop/db-password": "pg-s3cret", "shop/
     try await press.stopAll(sheetID: sheet)
     #expect(engine.names.isEmpty)
 }
+
+@Test func ephemeralPortsAreFreeAndLabelled() throws {
+    let plan = try PressPlan.make(project: "shop", sheetID: sheet, flaps: [main: "main"], active: nil,
+                                  patterns: [main: pattern(api: "api:1")], secrets: secrets,
+                                  ports: .ephemeral, labels: ["dev.origami.sandbox": "1"])
+    let api = try #require(plan.containers.first { $0.facetName == "api" }).body.objectValue!
+    #expect(api["HostConfig"]?.objectValue?["PortBindings"] == .object(["80/tcp": .array([.object(["HostPort": .string("")])])]))
+    #expect(api["Labels"]?.objectValue?["dev.origami.sandbox"] == .string("1"))
+    // Les étiquettes propres à la presse ne peuvent pas être écrasées.
+    let forged = try PressPlan.make(project: "shop", sheetID: sheet, flaps: [main: "main"], active: nil,
+                                    patterns: [main: pattern(api: "api:1")], secrets: secrets,
+                                    labels: ["dev.origami.sheet": "autre"])
+    #expect(forged.containers[0].body.objectValue?["Labels"]?.objectValue?["dev.origami.sheet"] == .string(sheet.uuidString))
+}
+
+@Test func trialRefusesNewHostMountsAndSecrets() {
+    let target = pattern(api: "api:1")
+    #expect(Trial.refusal(target, baseline: target) == nil)
+    func with(api spec: JSONValue) -> CreasePattern {
+        CreasePattern(kind: .full, facets: target.facets.dropLast() + [Facet(id: api, kind: .container, name: "api", spec: spec, dependencies: [db])])
+    }
+    let hostile = with(api: .object(["image": .string("api:1"),
+                                     "mounts": .object(["/h": .object(["bind": .string("/Users"), "readOnly": .bool(false)])])]))
+    #expect(Trial.refusal(hostile, baseline: target)?.contains("/Users") == true)
+    let leaky = with(api: .object(["image": .string("api:1"), "env": .object(["X": .string("secret:aws-key")])]))
+    #expect(Trial.refusal(leaky, baseline: target)?.contains("aws-key") == true)
+    #expect(Trial.secretNames(target) == ["db-password", "api-token"])
+}
+
+@Test func trialDetailIsRedacted() {
+    #expect(Trial.redact("db: auth pg-s3cret failed", values: ["pg-s3cret"]) == "db: auth ••• failed")
+    #expect(Trial.redact(String(repeating: "x", count: 900), values: []).count == 601)
+}

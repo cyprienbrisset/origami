@@ -29,6 +29,8 @@ struct OrigamiCommand: AsyncParsableCommand {
             PliesCommand.self,
             SecretCommand.self,
             RequestCommand.self,
+            SandboxCommand.self,
+            MCPCommand.self,
         ]
     )
 }

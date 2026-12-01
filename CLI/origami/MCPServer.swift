@@ -1,0 +1,429 @@
+import ArgumentParser
+import Foundation
+import OrigamiBranching
+import OrigamiCore
+import OrigamiDiff
+import OrigamiDomain
+import OrigamiEngine
+import OrigamiMerge
+import OrigamiPress
+
+/// `origami mcp` : serveur Model Context Protocol (JSON-RPC 2.0 sur stdin/stdout).
+/// Il expose Origami comme une boîte à outils pour un agent IA : projets, branches, commits,
+/// diff, branches en marche, bacs à sable pour les tests e2e, conteneurs, journaux, demandes de fusion.
+///
+/// Garde-fou : le serveur ne confirme jamais une opération sur une branche protégée ; un agent ne
+/// peut pas fusionner dans une branche protégée (par exemple main) sans un humain.
+struct MCPCommand: AsyncParsableCommand {
+    static let configuration = CommandConfiguration(
+        commandName: "mcp",
+        abstract: "Serveur MCP (stdio) : Origami comme boîte à outils pour un agent IA."
+    )
+
+    @Option(name: .long, help: "Chemin du catalogue SQLite (ou ORIGAMI_PORTFOLIO).")
+    var portfolio: String?
+
+    func run() async throws {
+        var workspace = Workspace()
+        workspace.portfolio = portfolio
+        let server = MCPServer(origamist: try workspace.origamist())
+        for try await line in FileHandle.standardInput.bytes.lines where !line.isEmpty {
+            if let response = await server.handle(line) {
+                FileHandle.standardOutput.write(Data((response + "\n").utf8))
+            }
+        }
+    }
+}
+
+/// Erreur renvoyée à l'agent sous forme lisible.
+struct ToolError: Error {
+    let message: String
+    init(_ message: String) { self.message = message }
+}
+
+final class MCPServer {
+    static let protocolVersion = "2025-06-18"
+    let origamist: Origamist
+
+    init(origamist: Origamist) {
+        self.origamist = origamist
+    }
+
+    // MARK: JSON-RPC
+
+    func handle(_ line: String) async -> String? {
+        guard let message = try? CanonicalJSON.decode(JSONValue.self, from: Data(line.utf8)).objectValue else {
+            return encode(["jsonrpc": "2.0", "id": .null, "error": .object(["code": .number(-32700), "message": "JSON invalide"])])
+        }
+        let id = message["id"]
+        let method = message["method"]?.stringValue ?? ""
+        let params = message["params"]?.objectValue ?? [:]
+        guard let id else { return nil } // notification (ex. notifications/initialized)
+
+        switch method {
+        case "initialize":
+            let requested = params["protocolVersion"]?.stringValue ?? Self.protocolVersion
+            return reply(id, [
+                "protocolVersion": .string(requested),
+                "capabilities": .object(["tools": .object([:])]),
+                "serverInfo": .object(["name": "origami", "title": "Origami", "version": "0.1.0"]),
+                "instructions": .string(Self.instructions),
+            ])
+        case "ping":
+            return reply(id, [:])
+        case "tools/list":
+            return reply(id, ["tools": .array(Self.tools.map(\.descriptor))])
+        case "tools/call":
+            let name = params["name"]?.stringValue ?? ""
+            let arguments = params["arguments"]?.objectValue ?? [:]
+            do {
+                let result = try await call(name, Arguments(arguments))
+                return reply(id, ["content": .array([.object(["type": "text", "text": .string(result.description)])]), "isError": false])
+            } catch let error as ToolError {
+                return reply(id, ["content": .array([.object(["type": "text", "text": .string(error.message)])]), "isError": true])
+            } catch {
+                return reply(id, ["content": .array([.object(["type": "text", "text": .string(error.localizedDescription)])]), "isError": true])
+            }
+        default:
+            return encode(["jsonrpc": "2.0", "id": id, "error": .object(["code": .number(-32601), "message": .string("méthode inconnue : \(method)")])])
+        }
+    }
+
+    private func reply(_ id: JSONValue, _ result: [String: JSONValue]) -> String {
+        encode(["jsonrpc": "2.0", "id": id, "result": .object(result)])
+    }
+
+    private func encode(_ object: [String: JSONValue]) -> String {
+        (try? String(decoding: CanonicalJSON.encode(JSONValue.object(object)), as: UTF8.self)) ?? "{}"
+    }
+
+    static let instructions = """
+        Origami fait tourner des environnements (conteneurs) sur ce Mac et les versionne comme du code : \
+        projets, branches, commits de configuration, diff, demandes de fusion. Pour des tests e2e : \
+        sandbox_create démarre une copie isolée d'une branche et renvoie les URL de ses services ; \
+        lancez vos tests contre ces URL, puis sandbox_destroy. Les branches protégées (souvent main) \
+        ne peuvent pas recevoir de fusion par ce serveur : ouvrez une demande de fusion et laissez un humain fusionner.
+        """
+
+    // MARK: Outils
+
+    struct Tool {
+        let name: String
+        let description: String
+        let properties: [String: JSONValue]
+        let required: [String]
+
+        var descriptor: JSONValue {
+            .object([
+                "name": .string(name),
+                "description": .string(description),
+                "inputSchema": .object([
+                    "type": "object",
+                    "properties": .object(properties),
+                    "required": .array(required.map(JSONValue.string)),
+                ]),
+            ])
+        }
+    }
+
+    static func string(_ description: String) -> JSONValue { .object(["type": "string", "description": .string(description)]) }
+    static func integer(_ description: String) -> JSONValue { .object(["type": "integer", "description": .string(description)]) }
+    static func strings(_ description: String) -> JSONValue {
+        .object(["type": "array", "items": .object(["type": "string"]), "description": .string(description)])
+    }
+
+    static let project = string("Nom du projet")
+
+    static let tools: [Tool] = [
+        Tool(name: "engine_status", description: "État du moteur Origami (version, ressources).", properties: [:], required: []),
+        Tool(name: "list_projects", description: "Lister les projets versionnés.", properties: [:], required: []),
+        Tool(name: "create_project", description: "Créer un projet (branche main vide).",
+             properties: ["name": string("Nom du projet (minuscules, chiffres, -)"), "kind": string("full (défaut) ou kubernetes")], required: ["name"]),
+        Tool(name: "list_branches", description: "Lister les branches d'un projet, avec la branche active et celles en marche.",
+             properties: ["project": project], required: ["project"]),
+        Tool(name: "create_branch", description: "Créer une branche depuis une branche, un tag ou un commit (défaut : branche active).",
+             properties: ["project": project, "name": string("Nom de la branche (ex. feature/auth)"), "from": string("Référence de départ")],
+             required: ["project", "name"]),
+        Tool(name: "show_config", description: "Configuration (services, ports, volumes…) d'une branche, d'un tag ou d'un commit, au format éditable.",
+             properties: ["project": project, "ref": string("Référence")], required: ["project", "ref"]),
+        Tool(name: "commit_config", description: "Enregistrer une nouvelle version de la configuration d'une branche (même format que show_config).",
+             properties: ["project": project, "branch": string("Branche"), "config": .object(["type": "object", "description": "Configuration {\"facets\": [...]}"]),
+                          "message": string("Ce qui change")],
+             required: ["project", "branch", "config", "message"]),
+        Tool(name: "diff", description: "Différences de configuration entre deux références.",
+             properties: ["project": project, "from": string("Référence de départ"), "to": string("Référence d'arrivée")], required: ["project", "from", "to"]),
+        Tool(name: "history", description: "Historique des commits d'une référence (défaut : branche active).",
+             properties: ["project": project, "ref": string("Référence"), "limit": integer("Nombre maximal (défaut 20)")], required: ["project"]),
+        Tool(name: "start_branches", description: "Démarrer des branches (services identiques partagés entre branches).",
+             properties: ["project": project, "branches": strings("Branches à démarrer")], required: ["project", "branches"]),
+        Tool(name: "stop_branches", description: "Arrêter des branches (toutes si la liste est vide).",
+             properties: ["project": project, "branches": strings("Branches à arrêter")], required: ["project"]),
+        Tool(name: "sandbox_create", description: "Tests e2e : démarrer une copie isolée d'une référence (volumes neufs, ports libres). Renvoie l'id et les URL des services.",
+             properties: ["project": project, "ref": string("Référence (défaut : branche active)")], required: ["project"]),
+        Tool(name: "sandbox_list", description: "Lister les bacs à sable en marche et leurs URL.", properties: [:], required: []),
+        Tool(name: "sandbox_destroy", description: "Supprimer un bac à sable (conteneurs, réseau, volumes).",
+             properties: ["id": string("Identifiant du bac à sable")], required: ["id"]),
+        Tool(name: "containers", description: "Lister les conteneurs du moteur (état, ports, URL).", properties: [:], required: []),
+        Tool(name: "logs", description: "Dernières lignes du journal d'un conteneur.",
+             properties: ["container": string("Nom ou identifiant du conteneur"), "tail": integer("Nombre de lignes (défaut 100)")], required: ["container"]),
+        Tool(name: "request_open", description: "Ouvrir une demande de fusion.",
+             properties: ["project": project, "source": string("Branche source"), "target": string("Branche cible"),
+                          "title": string("Titre"), "body": string("Description")],
+             required: ["project", "source", "target"]),
+        Tool(name: "request_list", description: "Lister les demandes de fusion d'un projet.",
+             properties: ["project": project, "all": .object(["type": "boolean", "description": "Inclure fusionnées et fermées"])], required: ["project"]),
+        Tool(name: "request_show", description: "Détail d'une demande : changements, conflits, vérifications, discussion.",
+             properties: ["project": project, "number": integer("Numéro")], required: ["project", "number"]),
+        Tool(name: "request_test", description: "Essai d'exécution d'une demande : démarre l'environnement fusionné à part et vérifie sa stabilité.",
+             properties: ["project": project, "number": integer("Numéro")], required: ["project", "number"]),
+        Tool(name: "request_comment", description: "Commenter une demande.",
+             properties: ["project": project, "number": integer("Numéro"), "body": string("Message")], required: ["project", "number", "body"]),
+        Tool(name: "request_merge", description: "Fusionner une demande (refusé si la cible est protégée ou si des changements ont été demandés).",
+             properties: ["project": project, "number": integer("Numéro"),
+                          "resolutions": .object(["type": "object", "description": "Résolution des conflits : id → \"source\", \"target\" ou valeur JSON"])],
+             required: ["project", "number"]),
+    ]
+
+    // MARK: Exécution
+
+    struct Arguments {
+        let values: [String: JSONValue]
+        init(_ values: [String: JSONValue]) { self.values = values }
+
+        func string(_ key: String) throws -> String {
+            guard let value = values[key]?.stringValue, !value.isEmpty else { throw ToolError("paramètre « \(key) » manquant") }
+            return value
+        }
+        func optionalString(_ key: String) -> String? { values[key]?.stringValue.flatMap { $0.isEmpty ? nil : $0 } }
+        func integer(_ key: String) throws -> Int {
+            guard case .number(let value)? = values[key] else { throw ToolError("paramètre « \(key) » manquant") }
+            return Int(value)
+        }
+        func strings(_ key: String) -> [String] { (values[key]?.arrayValue ?? []).compactMap(\.stringValue) }
+    }
+
+    private func sheet(_ arguments: Arguments) throws -> Sheet {
+        try origamist.sheet(named: arguments.string("project"))
+    }
+
+    private func engine() throws -> DockerEngine {
+        guard FileManager.default.fileExists(atPath: EngineLocator.socketPath) else {
+            throw ToolError("Le moteur Origami n'est pas démarré : lancez l'application Origami ou origami-engine run.")
+        }
+        return DockerEngine(socketPath: EngineLocator.socketPath)
+    }
+
+    private func json<T: Encodable>(_ value: T) throws -> JSONValue {
+        try CanonicalJSON.decode(JSONValue.self, from: CanonicalJSON.encode(value))
+    }
+
+    private func diagram(_ diagram: FoldDiagram) -> JSONValue {
+        .array(diagram.steps.map { step in
+            .object([
+                "resource": .string("\(step.kind.rawValue)/\(step.name)"),
+                "change": .string(step.action.rawValue),
+                "fields": .array(step.fields.filter { $0.path != .name }.map {
+                    .object(["path": .string($0.path.description), "before": $0.before ?? .null, "after": $0.after ?? .null])
+                }),
+            ])
+        })
+    }
+
+    func call(_ name: String, _ arguments: Arguments) async throws -> JSONValue {
+        switch name {
+        case "engine_status":
+            let info = try await engine().info()
+            return .object(["product": .string(info.product), "version": .string(info.version), "cpus": .number(Double(info.cpus)),
+                            "memoryBytes": .number(Double(info.memory)), "socket": .string(info.socketPath)])
+
+        case "list_projects":
+            return .array(try origamist.portfolio.sheets().map { .object(["name": .string($0.name), "kind": .string($0.kind.rawValue)]) })
+
+        case "create_project":
+            let kind = EnvironmentKind(rawValue: arguments.optionalString("kind") ?? "full") ?? .full
+            let sheet = try origamist.createSheet(named: try arguments.string("name"), kind: kind)
+            return .object(["name": .string(sheet.name), "activeBranch": "main"])
+
+        case "list_branches":
+            let sheet = try sheet(arguments)
+            let running = (try? await Press(engine: engine()).runningFlaps(sheetID: sheet.id)) ?? []
+            return .array(try origamist.portfolio.flaps(sheetID: sheet.id).map { flap in
+                .object(["name": .string(flap.name), "active": .bool(flap.id == sheet.activeFlapID),
+                         "protected": .bool(flap.protected), "running": .bool(running.contains(flap.id)),
+                         "head": .string(String(flap.headCreaseID.uuidString.prefix(8)).lowercased())])
+            })
+
+        case "create_branch":
+            let sheet = try sheet(arguments)
+            let flap = try origamist.createFlap(named: try arguments.string("name"), in: sheet, from: arguments.optionalString("from"))
+            return .object(["name": .string(flap.name), "from": .string(String(flap.forkCreaseID.uuidString.prefix(8)).lowercased())])
+
+        case "show_config":
+            let sheet = try sheet(arguments)
+            return try json(try origamist.pattern(at: try arguments.string("ref"), in: sheet).sketch())
+
+        case "commit_config":
+            let sheet = try sheet(arguments)
+            guard let config = arguments.values["config"] else { throw ToolError("paramètre « config » manquant") }
+            let sketch = try CanonicalJSON.decode(Sketch.self, from: CanonicalJSON.encode(config))
+            let branch = try arguments.string("branch")
+            let before = try origamist.pattern(at: branch, in: sheet)
+            let crease = try origamist.crease(sketch, on: branch, in: sheet, message: try arguments.string("message"))
+            let after = try origamist.pattern(at: crease.id.uuidString, in: sheet)
+            return .object(["commit": .string(crease.shortID), "changes": diagram(Diagrammer.diagram(from: before, to: after))])
+
+        case "diff":
+            let sheet = try sheet(arguments)
+            return diagram(try origamist.diagram(from: try arguments.string("from"), to: try arguments.string("to"), in: sheet))
+
+        case "history":
+            let sheet = try sheet(arguments)
+            let ref = try arguments.optionalString("ref") ?? origamist.activeFlap(of: sheet).name
+            let limit = (try? arguments.integer("limit")) ?? 20
+            return .array(try origamist.history(of: ref, in: sheet).prefix(limit).map { crease in
+                .object(["commit": .string(crease.shortID), "message": .string(crease.message), "author": .string(crease.author),
+                         "kind": .string(crease.kind.rawValue), "date": .string(ISO8601DateFormatter().string(from: crease.createdAt))])
+            })
+
+        case "start_branches", "stop_branches":
+            let sheet = try sheet(arguments)
+            let press = Press(engine: try engine())
+            let named = Set(try arguments.strings("branches").map { try origamist.flap($0, in: sheet).id })
+            let current = try await press.runningFlaps(sheetID: sheet.id)
+            let running = name == "start_branches" ? current.union(named) : (named.isEmpty ? [] : current.subtracting(named))
+            if running.isEmpty {
+                try await press.stopAll(sheetID: sheet.id)
+                return .object(["running": .array([])])
+            }
+            let flaps = try origamist.portfolio.flaps(sheetID: sheet.id).filter { running.contains($0.id) }
+            var patterns: [UUID: CreasePattern] = [:]
+            for flap in flaps { patterns[flap.id] = try origamist.pattern(at: flap.name, in: sheet) }
+            let plan = try PressPlan.make(project: sheet.name, sheetID: sheet.id,
+                                          flaps: Dictionary(uniqueKeysWithValues: flaps.map { ($0.id, $0.name) }),
+                                          active: sheet.activeFlapID, patterns: patterns, secrets: KeychainSecretStore())
+            let report = try await press.apply(plan)
+            let containers = plan.plies.plies.filter { $0.kind == .container }
+            return .object([
+                "running": .array(flaps.map { .string($0.name) }),
+                "created": .array(report.created.map(JSONValue.string)),
+                "removed": .array(report.removed.map(JSONValue.string)),
+                "containers": .number(Double(containers.count)),
+                "sharedServices": .number(Double(containers.reduce(0) { $0 + $1.flaps.count } - containers.count)),
+            ])
+
+        case "sandbox_create":
+            let sheet = try sheet(arguments)
+            let ref = try arguments.optionalString("ref") ?? origamist.activeFlap(of: sheet).name
+            let info = try await Sandboxes(engine: try engine())
+                .create(project: sheet.name, ref: ref, pattern: try origamist.pattern(at: ref, in: sheet), secrets: KeychainSecretStore())
+            return try json(info)
+
+        case "sandbox_list":
+            return try json(try await Sandboxes(engine: try engine()).list())
+
+        case "sandbox_destroy":
+            await Sandboxes(engine: try engine()).destroy(try arguments.string("id"))
+            return .object(["destroyed": .string(try arguments.string("id"))])
+
+        case "containers":
+            return .array(try await engine().containers().map { container in
+                .object(["name": .string(container.name), "image": .string(container.image), "state": .string(container.state.rawValue),
+                         "status": .string(container.status),
+                         "urls": .array(container.ports.compactMap(\.localURL).map { .string($0.absoluteString) })])
+            })
+
+        case "logs":
+            let engine = try engine()
+            let wanted = try arguments.string("container")
+            guard let container = try await engine.containers().first(where: { $0.name == wanted || $0.id.hasPrefix(wanted) }) else {
+                throw ToolError("conteneur introuvable : \(wanted)")
+            }
+            let lines = try await engine.logs(container: container.id, tail: (try? arguments.integer("tail")) ?? 100)
+            return .array(lines.map { .object(["stream": .string($0.stream == .stderr ? "stderr" : "stdout"), "text": .string($0.text)]) })
+
+        case "request_open":
+            let sheet = try sheet(arguments)
+            let request = try origamist.openRequest(try arguments.string("source"), into: try arguments.string("target"), in: sheet,
+                                                    title: arguments.optionalString("title") ?? "", body: arguments.optionalString("body") ?? "")
+            return .object(["number": .number(Double(request.number)), "title": .string(request.title)])
+
+        case "request_list":
+            let sheet = try sheet(arguments)
+            let all = arguments.values["all"] == .bool(true)
+            return .array(try origamist.requests(in: sheet, status: all ? nil : .open).map { request in
+                let (source, target) = (try? origamist.flaps(of: request)) ?? (nil, nil)
+                return .object(["number": .number(Double(request.number)), "title": .string(request.title), "status": .string(request.status.rawValue),
+                                "source": .string(source?.name ?? ""), "target": .string(target?.name ?? "")])
+            })
+
+        case "request_show":
+            let sheet = try sheet(arguments)
+            let request = try origamist.request(try arguments.integer("number"), in: sheet)
+            var result: [String: JSONValue] = [
+                "number": .number(Double(request.number)), "title": .string(request.title), "body": .string(request.body),
+                "status": .string(request.status.rawValue),
+                "checks": .array(origamist.checks(for: request, in: sheet).map {
+                    .object(["check": .string($0.title), "status": .string($0.status.rawValue), "detail": .string($0.detail)])
+                }),
+                "notes": .array(try origamist.portfolio.notes(requestID: request.id).map { .object(["author": .string($0.author), "body": .string($0.body)]) }),
+                "reviews": .array(try origamist.portfolio.reviews(requestID: request.id).map {
+                    .object(["author": .string($0.author), "verdict": .string($0.verdict.rawValue), "body": .string($0.body)])
+                }),
+            ]
+            if request.status == .open, let plan = try? origamist.plan(of: request, in: sheet), let target = try origamist.flaps(of: request).target {
+                result["changes"] = diagram(Diagrammer.diagram(from: try origamist.pattern(at: target.name, in: sheet), to: plan.result.pattern))
+                result["conflicts"] = .array(plan.result.tears.map {
+                    .object(["id": .string($0.id), "kind": .string($0.kind.rawValue), "base": $0.base ?? .null,
+                             "source": $0.source ?? .null, "target": $0.target ?? .null])
+                })
+            }
+            return .object(result)
+
+        case "request_test":
+            let sheet = try sheet(arguments)
+            let number = try arguments.integer("number")
+            let request = try origamist.request(number, in: sheet)
+            let (source, target) = try origamist.flaps(of: request)
+            guard let source, let target else { throw ToolError("une branche de la demande a été supprimée") }
+            let plan = try origamist.plan(of: request, in: sheet)
+            guard plan.result.isClean else { throw ToolError("la demande a des conflits : résolvez-les avant l'essai") }
+            let outcome = await Trial(engine: try engine()).run(project: sheet.name, id: UUID(), pattern: plan.result.pattern,
+                                                               baseline: try origamist.pattern(at: target.name, in: sheet), secrets: KeychainSecretStore())
+            try origamist.recordInspection(number, in: sheet, passed: outcome.passed, detail: outcome.detail,
+                                           source: source.headCreaseID, target: target.headCreaseID)
+            return .object(["passed": .bool(outcome.passed), "detail": .string(outcome.detail)])
+
+        case "request_comment":
+            let sheet = try sheet(arguments)
+            try origamist.comment(on: try arguments.integer("number"), in: sheet, try arguments.string("body"))
+            return .object(["commented": .bool(true)])
+
+        case "request_merge":
+            let sheet = try sheet(arguments)
+            var mends: [String: Mend] = [:]
+            for (id, value) in arguments.values["resolutions"]?.objectValue ?? [:] {
+                switch value.stringValue {
+                case "source": mends[id] = .keepSource
+                case "target": mends[id] = .keepTarget
+                default: mends[id] = .manual(value)
+                }
+            }
+            do {
+                // confirmed: false — jamais de confirmation automatique sur une branche protégée.
+                let crease = try origamist.merge(request: try arguments.integer("number"), in: sheet, mends: mends, confirmed: false)
+                return .object(["merged": .bool(true), "commit": .string(crease.shortID)])
+            } catch let tears as UnmendedTears {
+                throw ToolError("conflits à résoudre : " + tears.tears.map(\.id).joined(separator: ", "))
+            }
+
+        default:
+            throw ToolError("outil inconnu : \(name)")
+        }
+    }
+}
+
+// Littéraux pour écrire les réponses JSON-RPC de façon lisible.
+extension JSONValue: ExpressibleByStringLiteral, ExpressibleByBooleanLiteral {
+    public init(stringLiteral value: String) { self = .string(value) }
+    public init(booleanLiteral value: Bool) { self = .bool(value) }
+}

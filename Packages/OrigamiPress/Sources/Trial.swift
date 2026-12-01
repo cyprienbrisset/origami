@@ -23,8 +23,13 @@ public struct Trial: Sendable {
 
     /// - Parameter id: identifiant propre à l'essai ; sert d'étiquette de feuille, ce qui isole
     ///   totalement ses conteneurs, réseaux et volumes de ceux des branches en marche.
-    public func run(project: String, id: UUID, pattern: CreasePattern, secrets: SecretStore) async -> Outcome {
-        let outcome = await attempt(project: project, id: id, pattern: pattern, secrets: secrets)
+    /// - Parameter baseline: configuration déjà admise (la branche cible). Une demande peut venir
+    ///   d'un tiers : l'essai refuse les montages de l'hôte et les secrets que la cible n'utilise pas déjà.
+    public func run(project: String, id: UUID, pattern: CreasePattern, baseline: CreasePattern?, secrets: SecretStore) async -> Outcome {
+        if let refusal = Self.refusal(pattern, baseline: baseline) { return Outcome(passed: false, detail: refusal) }
+        let recorder = RecordingSecretStore(secrets)
+        var outcome = await attempt(project: project, id: id, pattern: pattern, secrets: recorder)
+        outcome = Outcome(passed: outcome.passed, detail: Self.redact(outcome.detail, values: recorder.values))
         await cleanUp(id)
         return outcome
     }
@@ -81,6 +86,54 @@ public struct Trial: Sendable {
         }
     }
 
+    /// Montages de l'hôte et secrets nouveaux par rapport à la configuration admise.
+    static func refusal(_ pattern: CreasePattern, baseline: CreasePattern?) -> String? {
+        let binds = hostBinds(pattern).subtracting(baseline.map(hostBinds) ?? [])
+        if !binds.isEmpty {
+            return "Essai refusé : nouveau(x) montage(s) de l'hôte (\(binds.sorted().joined(separator: ", "))). Démarrez la branche vous-même pour l'essayer."
+        }
+        let names = secretNames(pattern).subtracting(baseline.map(secretNames) ?? [])
+        if !names.isEmpty {
+            return "Essai refusé : secret(s) absent(s) de la branche cible (\(names.sorted().joined(separator: ", ")))."
+        }
+        return nil
+    }
+
+    static func hostBinds(_ pattern: CreasePattern) -> Set<String> {
+        Set(pattern.facets.flatMap { facet in
+            facet.mounts.values.compactMap { value -> String? in
+                if case .bind(let path, let readOnly)? = Mount(value) { return path + (readOnly ? ":ro" : "") }
+                return nil
+            }
+        })
+    }
+
+    static func secretNames(_ pattern: CreasePattern) -> Set<String> {
+        var names = Set<String>()
+        func scan(_ value: JSONValue) {
+            switch value {
+            case .string(let text):
+                var missing = Set<String>()
+                _ = PressPlan.resolve(text, project: "", secrets: MemorySecretStore(), missing: &missing)
+                names.formUnion(missing)
+            case .array(let items): items.forEach(scan)
+            case .object(let fields): fields.values.forEach(scan)
+            default: break
+            }
+        }
+        pattern.facets.forEach { scan($0.spec) }
+        return names
+    }
+
+    /// Retire les valeurs secrètes du texte conservé et le borne en longueur.
+    static func redact(_ text: String, values: Set<String>) -> String {
+        var text = text
+        for value in values.sorted(by: { $0.count > $1.count }) where !value.isEmpty {
+            text = text.replacingOccurrences(of: value, with: "•••")
+        }
+        return text.count > 600 ? String(text.prefix(600)) + "…" : text
+    }
+
     private func service(_ container: Container) -> String {
         container.labels["dev.origami.facet"].flatMap { _ in container.name.split(separator: "-").last.map(String.init) } ?? container.name
     }
@@ -92,5 +145,26 @@ public struct Trial: Sendable {
         var detail = "\(service(container)) s'est arrêté (code \(code))."
         if !lines.isEmpty { detail += " Journal : " + lines.suffix(3).joined(separator: " / ") }
         return detail
+    }
+}
+
+/// Coffre qui retient les valeurs servies, pour les retirer ensuite des journaux.
+final class RecordingSecretStore: SecretStore, @unchecked Sendable {
+    private let base: SecretStore
+    private let lock = NSLock()
+    private var served = Set<String>()
+
+    init(_ base: SecretStore) { self.base = base }
+
+    var values: Set<String> { lock.withLock { served } }
+
+    func value(project: String, name: String) throws -> String? {
+        let value = try base.value(project: project, name: name)
+        if let value { lock.withLock { _ = served.insert(value) } }
+        return value
+    }
+
+    func store(_ value: String, project: String, name: String) throws {
+        try base.store(value, project: project, name: name)
     }
 }
