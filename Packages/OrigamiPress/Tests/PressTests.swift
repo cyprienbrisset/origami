@@ -486,3 +486,58 @@ final class FakeDesk: WorkshopDesk, @unchecked Sendable {
     #expect(Datastore.postgres.checkpoint(environment: ["POSTGRES_USER": "-c reboot"]) == nil)
     #expect(Datastore.mysql.checkpoint(environment: [:]) == nil)
 }
+
+@Test func imprintFreezesAndRestoresABranchData() async throws {
+    let engine = FakeEngine()
+    let desk = FakeDesk()
+    let press = Press(engine: engine, desk: desk)
+    try await press.apply(try PressPlan.make(project: "shop", sheetID: sheet, flaps: [main: "main"], active: main,
+                                             patterns: [main: pattern(api: "api:1")], secrets: secrets))
+    let id = UUID()
+    let taken = try await press.imprint(id: id, sheetID: sheet, flapID: main, facetNames: [volume: "pgdata"])
+    let layer = try #require(taken.layers.first)
+    #expect(layer.subvolume == Imprint.subvolumeName(imprint: id, facetName: "pgdata"))
+    #expect(desk.readOnly == [layer.subvolume], "instantané figé en lecture seule")
+    #expect(engine.execs.count == 1, "point de contrôle Postgres avant l'instantané")
+
+    let imprint = Imprint(id: id, sheetID: sheet, flapID: main, creaseID: UUID(), message: "", author: "t", layers: taken.layers)
+    #expect(await press.exclusiveBytes(of: imprint) == 10)
+
+    let restored = try await press.restore(imprint, sheetID: sheet, flapID: main)
+    #expect(restored.restored == ["pgdata"])
+    // Le volume Docker garde son nom mais pointe un nouvel instantané accessible en écriture ;
+    // l'ancien sous-volume est supprimé, la base qui le montait retirée (la presse la recrée).
+    let current = try #require(engine.volumeList.first { $0.name == "origami-shop-main-pgdata" })
+    let fresh = try #require(current.labels[Press.subvolumeLabel])
+    #expect(fresh != "origami-shop-main-pgdata" && desk.subvolumes.contains(fresh) && !desk.readOnly.contains(fresh))
+    #expect(!desk.subvolumes.contains("origami-shop-main-pgdata"))
+    #expect(engine.volumeOptions["origami-shop-main-pgdata"]?["device"] == "/var/lib/origami/volumes/" + fresh)
+    #expect(engine.byName("origami-shop-main-db") == nil)
+    #expect(desk.subvolumes.contains(layer.subvolume), "l'empreinte reste disponible")
+
+    // Une nouvelle branche peut partir de l'empreinte (checkout -b … --with-data).
+    let report = try await press.apply(try PressPlan.make(project: "shop", sheetID: sheet, flaps: flaps, active: main,
+                                                          patterns: [main: pattern(api: "api:1"), feature: pattern(api: "api:2")], secrets: secrets),
+                                       imprinted: [volume: layer.subvolume])
+    #expect(report.snapshotVolumes.contains("\(layer.subvolume) → origami-shop-feature-auth-pgdata"))
+
+    try await press.discard(imprint)
+    #expect(!desk.subvolumes.contains(layer.subvolume))
+}
+
+@Test func sharedVolumesAreNeverRestored() async throws {
+    let engine = FakeEngine()
+    let desk = FakeDesk()
+    let press = Press(engine: engine, desk: desk)
+    // Deux branches identiques : un seul volume, partagé.
+    try await press.apply(try PressPlan.make(project: "shop", sheetID: sheet, flaps: flaps, active: main,
+                                             patterns: [main: pattern(api: "api:1"), feature: pattern(api: "api:1")], secrets: secrets))
+    let taken = try await press.imprint(id: UUID(), sheetID: sheet, flapID: main, facetNames: [volume: "pgdata"])
+    let imprint = Imprint(sheetID: sheet, flapID: main, creaseID: UUID(), message: "", author: "t", layers: taken.layers)
+    let outcome = try await press.restore(imprint, sheetID: sheet, flapID: main)
+    #expect(outcome.restored.isEmpty && outcome.skipped.first?.contains("partagé") == true)
+    // Sans agent invité, pas d'empreinte.
+    await #expect(throws: ImprintError.unsupported) {
+        try await Press(engine: engine).imprint(id: UUID(), sheetID: sheet, flapID: main, facetNames: [:])
+    }
+}

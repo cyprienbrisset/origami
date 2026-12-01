@@ -8,7 +8,7 @@ public final class SQLitePortfolio: Portfolio {
     private let db: SQLiteDatabase
     private var transactionDepth = 0
 
-    public static let schemaVersion = 7
+    public static let schemaVersion = 8
 
     /// Ouvre (ou crée) le catalogue. `":memory:"` donne une base éphémère.
     public init(path: String) throws {
@@ -39,6 +39,7 @@ public final class SQLitePortfolio: Portfolio {
             if version < 4 { try db.execute(Self.schemaV4) }
             if version < 6 { try migrateV6() }
             if version < 7 { try db.execute(Self.schemaV7) }
+            if version < 8 { try db.execute(Self.schemaV8) }
             try db.execute("PRAGMA user_version = \(Self.schemaVersion)")
         }
     }
@@ -504,6 +505,46 @@ public final class SQLitePortfolio: Portfolio {
         }
     }
 
+    // MARK: - Empreintes
+
+    public func insertImprint(_ imprint: Imprint) throws {
+        let layers = String(decoding: try JSONEncoder().encode(imprint.layers), as: UTF8.self)
+        try db.run(
+            """
+            INSERT INTO imprints (id, sheet_id, flap_id, crease_id, message, author, layers, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            [.text(imprint.id.uuidString), .text(imprint.sheetID.uuidString), .optional(imprint.flapID?.uuidString),
+             .text(imprint.creaseID.uuidString), .text(imprint.message), .text(imprint.author), .text(layers),
+             .real(imprint.createdAt.timeIntervalSinceReferenceDate)]
+        )
+    }
+
+    public func deleteImprint(id: UUID) throws {
+        try db.run("DELETE FROM imprints WHERE id = ?", [.text(id.uuidString)])
+    }
+
+    public func imprints(sheetID: UUID) throws -> [Imprint] {
+        try db.query(
+            """
+            SELECT id, sheet_id, flap_id, crease_id, message, author, layers, created_at
+            FROM imprints WHERE sheet_id = ? ORDER BY created_at DESC
+            """,
+            [.text(sheetID.uuidString)]
+        ) { row in
+            let layers: [Imprint.Layer]
+            do {
+                layers = try JSONDecoder().decode([Imprint.Layer].self, from: Data(row.text(6).utf8))
+            } catch {
+                throw OrigamiError.storage("volumes de l'empreinte \(row.text(0)) illisibles")
+            }
+            return Imprint(id: try Self.uuid(row.text(0)), sheetID: try Self.uuid(row.text(1)),
+                           flapID: try row.optionalText(2).map(Self.uuid), creaseID: try Self.uuid(row.text(3)),
+                           message: row.text(4), author: row.text(5), layers: layers,
+                           createdAt: Date(timeIntervalSinceReferenceDate: row.real(7)))
+        }
+    }
+
     // MARK: - Décodage
 
     private static func uuid(_ text: String) throws -> UUID {
@@ -517,6 +558,21 @@ public final class SQLitePortfolio: Portfolio {
     }
 
     // MARK: - Schéma
+
+    /// v8 : empreintes (instantanés de données rattachés aux commits). Rejouable sans effet.
+    private static let schemaV8 = """
+        CREATE TABLE IF NOT EXISTS imprints (
+            id TEXT PRIMARY KEY,
+            sheet_id TEXT NOT NULL REFERENCES sheets(id) ON DELETE CASCADE,
+            flap_id TEXT,
+            crease_id TEXT NOT NULL,
+            message TEXT NOT NULL,
+            author TEXT NOT NULL,
+            layers TEXT NOT NULL,
+            created_at REAL NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS imprints_crease ON imprints(sheet_id, crease_id);
+        """
 
     /// v7 : dépôts de code d'un projet (multi-repo). Rejouable sans effet (catalogue déjà en v6 ou plus).
     private static let schemaV7 = """

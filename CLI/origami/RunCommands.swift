@@ -44,7 +44,8 @@ struct Pressroom {
         Set(try branches.map { try origamist.flap($0, in: sheet).id })
     }
 
-    func apply(_ running: Set<UUID>) async throws {
+    /// - Parameter imprinted: sous-volumes d'une empreinte dont partent les volumes à créer.
+    func apply(_ running: Set<UUID>, imprinted: [UUID: String] = [:]) async throws {
         if running.isEmpty {
             try await press.stopAll(sheetID: sheet.id)
             print("Plus aucune branche en marche pour \(sheet.name).")
@@ -59,7 +60,7 @@ struct Pressroom {
             throw ExitCode.failure
         }
         if !plan.builds.isEmpty { print(Style.dim("Construction des images si nécessaire (\(plan.builds.count))…")) }
-        let report = try await press.apply(plan)
+        let report = try await press.apply(plan, imprinted: imprinted)
         for tag in report.built { print(Style.green("◆ \(tag)") + Style.dim(" construite")) }
         for name in report.created { print(Style.green("+ \(name)")) }
         for name in report.removed { print(Style.red("- \(name)")) }

@@ -198,3 +198,26 @@ struct OrigamistTests {
         #expect(try origamist.verifyAuditChain())
     }
 }
+
+@Test func imprintsFollowTheirCommit() throws {
+    let origamist = makeOrigamist()
+    let sheet = try origamist.createSheet(named: "shop", kind: .full)
+    try origamist.crease(stack(), on: "main", in: sheet, message: "v1")
+    let main = try origamist.flap("main", in: sheet)
+    let layer = Imprint.Layer(facetID: UUID(), facetName: "pgdata", volume: "v", subvolume: "imprint-a-pgdata")
+    #expect(throws: OrigamiError.self) { try origamist.recordImprint(of: main, in: sheet, message: "", layers: []) }
+    let first = try origamist.recordImprint(of: main, in: sheet, message: "jeu de données v1", layers: [layer])
+    try origamist.tag("v1", at: "main", in: sheet)
+    try origamist.crease(stack(api: "api:2"), on: "main", in: sheet, message: "v2")
+    // Le tag désigne toujours le commit de l'empreinte ; la branche a avancé sans empreinte.
+    #expect(try origamist.imprint("v1", in: sheet) == first)
+    #expect(throws: OrigamiError.self) { try origamist.imprint("main", in: sheet) }
+    #expect(first.creaseID == main.headCreaseID)
+}
+
+@Test func imprintSubvolumeNamesAreSafe() {
+    let name = Imprint.subvolumeName(imprint: UUID(), facetName: "../Données PG/../../etc")
+    #expect(name.hasPrefix("imprint-"))
+    #expect(name.allSatisfy { $0.isASCII && ($0.isLowercase || $0.isNumber || $0 == "-") })
+    #expect(name.count <= 128)
+}

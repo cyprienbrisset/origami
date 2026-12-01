@@ -228,15 +228,40 @@ struct BranchCommand: ParsableCommand {
     }
 }
 
-struct CheckoutCommand: ParsableCommand {
-    static let configuration = CommandConfiguration(commandName: "checkout", abstract: "Changer de branche active.")
+struct CheckoutCommand: AsyncParsableCommand {
+    static let configuration = CommandConfiguration(
+        commandName: "checkout",
+        abstract: "Changer de branche active, ou créer une branche depuis un tag ou un commit (-b).",
+        discussion: "Avec -b et --with-data, la nouvelle branche démarre sur les données figées du tag ou du commit (origami snapshot)."
+    )
     @OptionGroup var workspace: Workspace
-    @Argument var name: String
+    @Argument(help: "Branche ; avec -b : tag, commit ou branche de départ.") var name: String
+    @Option(name: .customShort("b"), help: "Créer cette branche depuis la référence, et l'activer.") var create: String?
+    @Flag(name: .customLong("with-data"), help: "Avec -b : démarrer la branche sur l'instantané de données de la référence.")
+    var withData = false
 
-    func run() throws {
+    func run() async throws {
+        guard let create else {
+            guard !withData else {
+                throw ValidationError("--with-data demande -b <nouvelle branche> ; pour une branche existante : origami restore <réf> --with-data")
+            }
+            let (origamist, sheet) = try workspace.open()
+            try origamist.checkout(name, in: sheet)
+            print("Branche active : \(Style.bold(name))")
+            return
+        }
         let (origamist, sheet) = try workspace.open()
-        try origamist.checkout(name, in: sheet)
-        print("Branche active : \(Style.bold(name))")
+        // L'empreinte est cherchée avant de créer quoi que ce soit : pas de branche à moitié prête.
+        let imprint = withData ? try origamist.imprint(name, in: sheet) : nil
+        let room = withData ? try Pressroom(workspace) : nil
+        let flap = try origamist.createFlap(named: create, in: sheet, from: name)
+        try origamist.checkout(create, in: sheet)
+        print("Branche \(Style.bold(create)) créée depuis \(name) et activée")
+        guard let imprint, let room else { return }
+        let running = try await room.press.runningFlaps(sheetID: sheet.id).union([flap.id])
+        let layers = Dictionary(imprint.layers.map { ($0.facetID, $0.subvolume) }, uniquingKeysWith: { first, _ in first })
+        try await room.apply(running, imprinted: layers)
+        try origamist.recordImprintRestore(imprint, on: flap, in: sheet, volumes: imprint.layers.map(\.facetName))
     }
 }
 
@@ -399,19 +424,34 @@ struct RevertCommand: ParsableCommand {
     }
 }
 
-struct RestoreCommand: ParsableCommand {
-    static let configuration = CommandConfiguration(commandName: "restore", abstract: "Revenir à la configuration d'un commit antérieur par un nouveau commit.")
+struct RestoreCommand: AsyncParsableCommand {
+    static let configuration = CommandConfiguration(
+        commandName: "restore",
+        abstract: "Revenir à la configuration d'un commit antérieur par un nouveau commit (et à ses données avec --with-data)."
+    )
     @OptionGroup var workspace: Workspace
     @Argument var reference: String
     @Option(name: .shortAndLong, help: "Branche (par défaut : la branche active).") var branch: String?
+    @Flag(name: .customLong("with-data"), help: "Restaurer aussi les données figées de ce commit (origami snapshot).")
+    var withData = false
     @Flag(name: .shortAndLong) var yes = false
 
-    func run() throws {
+    func run() async throws {
         let (origamist, sheet) = try workspace.open()
         let flap = try origamist.flap(targetFlap(branch, origamist, sheet), in: sheet)
         guard confirm(flap, yes: yes, action: "restore") else { throw ExitCode.failure }
-        let crease = try origamist.restore(reference, on: flap.name, in: sheet, confirmed: true)
-        print("[\(flap.name) \(Style.yellow(crease.shortID))] \(crease.message)")
+        // Données : empreinte et moteur vérifiés avant tout changement de configuration.
+        let imprint = withData ? try origamist.imprint(reference, in: sheet) : nil
+        let room = withData ? try Pressroom(workspace) : nil
+        do {
+            let crease = try origamist.restore(reference, on: flap.name, in: sheet, confirmed: true)
+            print("[\(flap.name) \(Style.yellow(crease.shortID))] \(crease.message)")
+        } catch OrigamiError.alreadyUpToDate where withData {
+            print(Style.dim("Configuration déjà identique : seules les données sont restaurées."))
+        }
+        if let imprint, let room {
+            try await room.restoreData(imprint, on: try origamist.flap(flap.name, in: sheet))
+        }
     }
 }
 

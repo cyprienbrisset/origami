@@ -53,8 +53,10 @@ public struct Press: Sendable {
     /// - Parameter seeds: volumes d'un autre environnement dont partir quand la feuille n'a pas
     ///   encore d'instance de la face (essai ou bac à sable sur une copie des données réelles) ;
     ///   seulement par instantané, jamais par copie complète.
+    /// - Parameter imprinted: sous-volumes d'une empreinte (face → sous-volume) dont partent les
+    ///   volumes à créer, avant toute autre source (nouvelle branche tirée d'un tag avec ses données).
     @discardableResult
-    public func apply(_ plan: PressPlan, seeds: [UUID: Volume] = [:]) async throws -> PressReport {
+    public func apply(_ plan: PressPlan, seeds: [UUID: Volume] = [:], imprinted: [UUID: String] = [:]) async throws -> PressReport {
         var report = PressReport()
         let sheet = plan.sheetID.uuidString
         let wanted = Dictionary(uniqueKeysWithValues: plan.containers.map { ($0.name, $0) })
@@ -108,6 +110,18 @@ public struct Press: Sendable {
             let subvolume = Self.subvolumeName(for: volume.name)
             // Un sous-volume orphelin (volume Docker supprimé à la main) ne doit pas être repris.
             if store.existing.contains(subvolume) { try await store.desk.deleteSubvolume(subvolume) }
+            if let layer = imprinted[volume.facetID], store.existing.contains(layer) {
+                try await store.desk.snapshotSubvolume(layer, to: subvolume)
+                labels[Self.subvolumeLabel] = subvolume
+                do {
+                    try await engine.createVolume(name: volume.name, labels: labels, options: Self.bindOptions(store.root, subvolume))
+                } catch {
+                    try? await store.desk.deleteSubvolume(subvolume)
+                    throw error
+                }
+                report.snapshotVolumes.append("\(layer) → \(volume.name)")
+                continue
+            }
             let snapshotSource = source?.labels[Self.subvolumeLabel]
             if let source, let snapshotSource {
                 if let note = await quiesce(volume: source.name) { report.notes.append(note) }

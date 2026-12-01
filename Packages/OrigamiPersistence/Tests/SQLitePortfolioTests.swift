@@ -188,3 +188,31 @@ private let sketch = Sketch(facets: [
     #expect(try reopened.reams(of: sheet) == reams.sorted { $0.name < $1.name })
     #expect(try reopened.portfolio.auditEvents(sheetID: sheet.id).last?.action == "reams.set")
 }
+
+@Test func imprintsArePersistedAndV7CataloguesGainTheTable() throws {
+    let path = temporaryPath()
+    let sheet: Sheet
+    do {
+        let origamist = Origamist(portfolio: try SQLitePortfolio(path: path), actor: "tests")
+        sheet = try origamist.createSheet(named: "shop", kind: .full)
+    }
+    // Catalogue en v7 (sans la table des empreintes) : la migration v8 doit l'ajouter.
+    var handle: OpaquePointer?
+    sqlite3_open(path, &handle)
+    #expect(sqlite3_exec(handle, "DROP TABLE imprints; PRAGMA user_version = 7;", nil, nil, nil) == SQLITE_OK)
+    sqlite3_close(handle)
+
+    let origamist = Origamist(portfolio: try SQLitePortfolio(path: path), actor: "tests")
+    let main = try origamist.flap("main", in: sheet)
+    let layer = Imprint.Layer(facetID: UUID(), facetName: "pgdata", volume: "origami-shop-main-pgdata",
+                              subvolume: "imprint-x-pgdata")
+    let imprint = try origamist.recordImprint(of: main, in: sheet, message: "avant migration", layers: [layer])
+    let reopened = Origamist(portfolio: try SQLitePortfolio(path: path), actor: "tests")
+    let stored = try reopened.imprints(in: sheet)
+    #expect(stored == [imprint])
+    #expect(try reopened.imprint("main", in: sheet) == imprint)
+    #expect(try reopened.imprint(imprint.shortID, in: sheet) == imprint)
+    try reopened.forgetImprint(imprint, in: sheet)
+    #expect(try reopened.imprints(in: sheet).isEmpty)
+    #expect(try reopened.portfolio.auditEvents(sheetID: sheet.id).suffix(2).map(\.action) == ["imprint", "imprint.delete"])
+}
