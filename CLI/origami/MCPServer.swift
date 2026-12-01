@@ -105,7 +105,9 @@ final class MCPServer {
         Origami fait tourner des environnements (conteneurs) sur ce Mac et les versionne comme du code : \
         projets, branches, commits de configuration, diff, demandes de fusion. Pour des tests e2e : \
         sandbox_create démarre une copie isolée d'une branche et renvoie les URL de ses services ; \
-        lancez vos tests contre ces URL, puis sandbox_destroy. Les branches protégées (souvent main) \
+        lancez vos tests contre ces URL, puis sandbox_destroy. Pour repartir de données connues entre deux \
+        tests sur une branche en marche : snapshot_create une fois, puis snapshot_restore avant chaque test \
+        (jamais sur une branche protégée). Les branches protégées (souvent main) \
         ne peuvent pas recevoir de fusion par ce serveur : ouvrez une demande de fusion et laissez un humain fusionner.
         """
 
@@ -142,7 +144,9 @@ final class MCPServer {
     /// Volontairement absents : l'export et l'import de projets (un paquet importé écrit un
     /// historique arbitraire dans le catalogue ; un export écrit un fichier sur le Mac) et l'état
     /// du lien Git (il lit un dépôt local). Ces opérations restent réservées à un humain, par la CLI.
-    static let withheld: Set<String> = ["project_export", "project_import", "project_fork", "git_status"]
+    /// La suppression d'un instantané de données aussi : elle détruit pour de bon des données figées,
+    /// sans retour possible (`origami snapshot delete`).
+    static let withheld: Set<String> = ["project_export", "project_import", "project_fork", "git_status", "snapshot_delete"]
 
     static let tools: [Tool] = [
         Tool(name: "engine_status", description: "État du moteur Origami (version, ressources).", properties: [:], required: []),
@@ -174,6 +178,19 @@ final class MCPServer {
              properties: ["project": project, "branches": strings("Branches à démarrer")], required: ["project", "branches"]),
         Tool(name: "stop_branches", description: "Arrêter des branches (toutes si la liste est vide).",
              properties: ["project": project, "branches": strings("Branches à arrêter")], required: ["project"]),
+        Tool(name: "branch_sleep", description: "Endormir des branches en marche sans les arrêter : leurs conteneurs propres sont gelés (0 % de CPU), leur mémoire part en zram. Une connexion sur un port publié, branch_wake ou start_branches les réveille. Renvoie les conteneurs gelés.",
+             properties: ["project": project, "branches": strings("Branches à endormir")], required: ["project", "branches"]),
+        Tool(name: "branch_wake", description: "Réveiller des branches endormies (défaut : la branche active). Renvoie les conteneurs dégelés.",
+             properties: ["project": project, "branches": strings("Branches à réveiller")], required: ["project"]),
+        Tool(name: "snapshot_create", description: "Figer les données (volumes) d'une branche en marche, rattachées à son commit courant (instantané btrfs en lecture seule). Renvoie l'id court, le commit, les volumes figés et des notes.",
+             properties: ["project": project, "branch": string("Branche en marche"), "message": string("Message (facultatif)")],
+             required: ["project", "branch"]),
+        Tool(name: "snapshot_list", description: "Lister les instantanés de données d'un projet (lecture seule), avec leur taille exclusive si le moteur répond.",
+             properties: ["project": project], required: ["project"]),
+        Tool(name: "snapshot_restore", description: "Remettre les données d'un instantané sur une branche (par exemple réinitialiser une base entre deux tests e2e), puis redémarrer ce qui tournait. Toujours refusé sur une branche protégée ; les volumes partagés avec d'autres branches ne sont pas touchés.",
+             properties: ["project": project, "snapshot": string("Identifiant de l'instantané (préfixe), ou référence de son commit"),
+                          "branch": string("Branche qui reçoit les données")],
+             required: ["project", "snapshot", "branch"]),
         Tool(name: "branch_cost", description: "Coût des branches en marche d'un projet (lecture seule) : état (active, endormie), mémoire propre (coût marginal), part des services communs, mémoire compressée (zram), économisée (KSM), CPU ; ballon mémoire rendu à macOS.",
              properties: ["project": project], required: ["project"]),
         Tool(name: "sandbox_create", description: "Tests e2e : démarrer une copie isolée d'une référence (volumes neufs, ports libres). Renvoie l'id et les URL des services.",
@@ -231,6 +248,33 @@ final class MCPServer {
             throw ToolError("Le moteur Origami n'est pas démarré : lancez l'application Origami ou origami-engine run.")
         }
         return DockerEngine(socketPath: EngineLocator.socketPath)
+    }
+
+    /// La presse d'un projet, comme pour la CLI, mais muette : ses messages sont recueillis
+    /// (stdout est ici le canal JSON-RPC).
+    private func pressroom(_ sheet: Sheet) throws -> Pressroom {
+        try Pressroom(origamist: origamist, sheet: sheet, engine: engine(), log: PressLog(echo: false))
+    }
+
+    /// Instantané désigné pour une restauration, toujours pris dans le projet demandé : un instantané
+    /// d'un autre projet est refusé, même désigné par un préfixe de son identifiant.
+    func ownImprint(_ reference: String, in sheet: Sheet) throws -> Imprint {
+        let imprint: Imprint
+        do {
+            imprint = try origamist.imprint(reference, in: sheet)
+        } catch {
+            let prefix = reference.lowercased()
+            for other in try origamist.portfolio.sheets() where other.id != sheet.id {
+                if prefix.count >= 4, try origamist.imprints(in: other).contains(where: { $0.id.uuidString.lowercased().hasPrefix(prefix) }) {
+                    throw ToolError("Refusé : l'instantané \(reference) appartient au projet \(other.name), pas à \(sheet.name).")
+                }
+            }
+            throw error
+        }
+        guard imprint.sheetID == sheet.id else {
+            throw ToolError("Refusé : l'instantané \(imprint.shortID) n'appartient pas au projet \(sheet.name).")
+        }
+        return imprint
     }
 
     private func json<T: Encodable>(_ value: T) throws -> JSONValue {
@@ -390,6 +434,55 @@ final class MCPServer {
                 "removed": .array(report.removed.map(JSONValue.string)),
                 "containers": .number(Double(containers.count)),
                 "sharedServices": .number(Double(containers.reduce(0) { $0 + $1.flaps.count } - containers.count)),
+            ])
+
+        case "branch_sleep":
+            let sheet = try sheet(arguments)
+            let branches = arguments.strings("branches")
+            guard !branches.isEmpty else { throw ToolError("paramètre « branches » manquant") }
+            let room = try pressroom(sheet)
+            let frozen = try await room.press.sleep(flaps: try room.ids(branches), sheetID: sheet.id)
+            return .object(["branches": .array(branches.map(JSONValue.string)), "frozen": .array(frozen.map(JSONValue.string))])
+
+        case "branch_wake":
+            let sheet = try sheet(arguments)
+            let requested = arguments.strings("branches")
+            let branches = requested.isEmpty ? [try origamist.activeFlap(of: sheet).name] : requested
+            let room = try pressroom(sheet)
+            let thawed = try await room.press.wake(flaps: try room.ids(branches), sheetID: sheet.id)
+            return .object(["branches": .array(branches.map(JSONValue.string)), "thawed": .array(thawed.map(JSONValue.string))])
+
+        case "snapshot_create":
+            let sheet = try sheet(arguments)
+            let flap = try origamist.flap(try arguments.string("branch"), in: sheet)
+            let (taken, outcome) = try await pressroom(sheet).imprint(flap, message: arguments.optionalString("message") ?? "")
+            guard let imprint = taken else {
+                throw ToolError(([Pressroom.nothingToImprint(flap)] + outcome.skipped).joined(separator: "\n"))
+            }
+            return SnapshotCommand.view(imprint, branch: flap.name, exclusive: nil, notes: outcome.notes + outcome.skipped)
+
+        case "snapshot_list":
+            let sheet = try sheet(arguments)
+            return .array(try await SnapshotCommand.inventory(origamist, sheet).map {
+                SnapshotCommand.view($0.imprint, branch: $0.branch, exclusive: $0.exclusive, notes: [])
+            })
+
+        case "snapshot_restore":
+            let sheet = try sheet(arguments)
+            let flap = try origamist.flap(try arguments.string("branch"), in: sheet)
+            // Jamais sur une branche protégée, quel que soit `confirmed` : écraser les données d'une
+            // branche protégée reste une décision humaine (origami restore <réf> --with-data).
+            guard !flap.protected else {
+                throw ToolError("Refusé : la branche « \(flap.name) » est protégée ; un agent ne peut pas y restaurer de données. Restaurez sur une autre branche, ou demandez à l'utilisateur.")
+            }
+            let imprint = try ownImprint(try arguments.string("snapshot"), in: sheet)
+            let room = try pressroom(sheet)
+            let outcome = try await room.restoreData(imprint, on: flap)
+            return .object([
+                "snapshot": .string(imprint.shortID), "branch": .string(flap.name),
+                "restored": .array(outcome.restored.map(JSONValue.string)),
+                "skipped": .array(outcome.skipped.map(JSONValue.string)),
+                "notes": .array(room.log.lines.map(JSONValue.string)),
             ])
 
         case "branch_cost":

@@ -47,6 +47,8 @@ Dans l'app, le bouton **Figer les données** du bandeau d'une branche en marche 
 
 La taille affichée par `snapshot list` est ce que l'instantané occupe **en propre** : les blocs qui ne sont plus partagés avec la branche. Avec `restore --with-data`, un volume partagé avec une autre branche n'est jamais touché, et c'est signalé. Détail des options : [restore et snapshot](/reference/history#origami-snapshot), [checkout](/reference/project#origami-checkout).
 
+Un agent IA dispose de [`snapshot_create`, `snapshot_list` et `snapshot_restore`](/ai/tools#instantanes-de-donnees), par exemple pour remettre une base à zéro entre deux tests e2e. La restauration est toujours refusée sur une branche protégée, et aucun outil MCP ne supprime d'instantané : c'est réservé à l'humain ([garde-fous](/ai/guardrails#instantanes-de-donnees)).
+
 ## Volumes épinglés {#volumes-epingles}
 
 D'ordinaire, deux branches dont un volume a la même configuration peuvent le partager (s'il n'a aucun consommateur divergent). Mais quand les données d'une branche viennent d'un instantané (`restore --with-data`, `checkout -b … --with-data`), elles ont divergé de celles des autres branches, même si la configuration est identique. Ces volumes sont donc **épinglés** à leur branche :

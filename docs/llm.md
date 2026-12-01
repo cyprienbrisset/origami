@@ -79,10 +79,15 @@ Chaque outil renvoie un texte JSON dans `content[0].text`. En cas d'erreur, `isE
 | `audit_log` | `project`, `limit?` (50 par défaut, 200 au plus) | `[{sequence, action, actor, date, details}]`, du plus ancien au plus récent |
 | `start_branches` | `project`, `branches[]` | `{running, created, removed, containers, sharedServices}` |
 | `stop_branches` | `project`, `branches[]?` (vide : toutes) | `{running}` |
+| `branch_sleep` | `project`, `branches[]` | `{branches, frozen}` : endort sans arrêter (conteneurs propres gelés, mémoire vers zram) ; une connexion sur un port publié la réveille |
+| `branch_wake` | `project`, `branches[]?` (défaut : branche active) | `{branches, thawed}` |
 | `branch_cost` | `project` | coûts des branches en marche (lecture seule) : `{sampledAt, branches: [{branch, state, marginalBytes, sharedBytes, swappedBytes, ksmMergedBytes, cpuPercent, …}], ksm, zram, balloon}`, ou `null` si le moteur n'a pas de relevé récent ; `state` vaut `active` ou `endormie` |
 | `sandbox_create` | `project`, `ref?` | `{id, project, ref, services: [{name, container, state, urls}]}` |
 | `sandbox_list` | — | liste des bacs à sable |
 | `sandbox_destroy` | `id` | `{destroyed}` |
+| `snapshot_create` | `project`, `branch`, `message?` | `{id, commit, branch, message, author, date, volumes, exclusiveBytes, notes}` : fige les volumes d'une branche en marche, rattachés à son commit |
+| `snapshot_list` | `project` | `[{id, commit, branch, volumes, exclusiveBytes, …}]` ; `exclusiveBytes` vaut `null` sans moteur |
+| `snapshot_restore` | `project`, `snapshot`, `branch` | `{snapshot, branch, restored, skipped, notes}` : remet les données d'un instantané sur une branche (jamais une branche protégée) |
 | `containers` | — | `[{name, image, state, status, urls}]` |
 | `logs` | `container`, `tail?` | `[{stream, text}]` |
 | `request_open` | `project`, `source`, `target`, `title?`, `body?` | `{number, title}` |
@@ -95,7 +100,7 @@ Chaque outil renvoie un texte JSON dans `content[0].text`. En cas d'erreur, `isE
 
 `urls` est un objet indexé par port du conteneur : `{"80/tcp": "http://localhost:32768"}`.
 
-`audit_log` ne renvoie pas le chemin des dépôts Git liés. Certaines opérations ne sont **pas** proposées par MCP et restent réservées à un humain, par la CLI : l'export et l'import de projets (`origami project export|import`), le fork (`origami project fork`) et l'état du lien Git (`origami git status`). Un import écrit un historique arbitraire dans le catalogue, et un export écrit un fichier sur le Mac. Si une tâche en a besoin, demandez-le à l'utilisateur.
+`audit_log` ne renvoie pas le chemin des dépôts Git liés. Certaines opérations ne sont **pas** proposées par MCP et restent réservées à un humain, par la CLI : l'export et l'import de projets (`origami project export|import`), le fork (`origami project fork`) et l'état du lien Git (`origami git status`) et la suppression d'un instantané de données (`origami snapshot delete`, destructive et sans retour). Un import écrit un historique arbitraire dans le catalogue, et un export écrit un fichier sur le Mac. Si une tâche en a besoin, demandez-le à l'utilisateur.
 
 ## Format de configuration
 
@@ -194,6 +199,16 @@ L'analyse lit les fichiers Compose (y compris dans les sous-dossiers d'un monore
 
 Plusieurs bacs à sable peuvent tourner en parallèle : ports, réseaux et volumes leur sont propres.
 
+### Réinitialiser une base entre deux tests e2e
+
+Sur une branche de travail en marche (pas une branche protégée) :
+
+1. `snapshot_create {project, branch: "e2e", message: "base de référence"}` une fois, avec les données de départ ; notez `id`.
+2. Avant chaque test : `snapshot_restore {project, snapshot: id, branch: "e2e"}`. Les services qui montent ces volumes sont recréés ; attendez qu'ils répondent.
+3. Vérifiez `skipped` : un volume partagé avec une autre branche n'est jamais restauré (démarrez la branche seule, ou changez sa configuration pour qu'elle ait son propre volume).
+
+Laissez l'instantané en place : sa suppression est réservée à l'utilisateur.
+
 ### Proposer un changement d'environnement
 
 1. `create_branch {project, name: "feature/redis"}`
@@ -214,7 +229,7 @@ Plusieurs bacs à sable peuvent tourner en parallèle : ports, réseaux et volum
 - Une demande avec des **changements demandés** par un relecteur ne peut pas être fusionnée par l'agent.
 - **Essai d'exécution** : il refuse les montages de l'hôte et les secrets que la branche cible n'utilise pas déjà. Les journaux conservés sont expurgés des valeurs secrètes.
 - **Bacs à sable** : rien n'est publié sur les ports canoniques ; vos tests ne gênent pas la branche active de l'utilisateur. Ils partent toujours de volumes neufs par MCP : la copie des données réelles (`--with-data`) est réservée à la CLI, et seulement pour une configuration identique à celle de la branche copiée.
-- **Données** : les instantanés de données (`origami snapshot`, `restore --with-data`) ne sont pas exposés par MCP ; ils modifient ou figent les données de l'utilisateur.
+- **Données** : `snapshot_restore` est toujours refusé sur une branche protégée (même avec `confirmed`), refuse un instantané d'un autre projet et ne touche jamais un volume partagé avec d'autres branches ; chaque prise et chaque restauration est inscrite au journal d'audit au nom de l'agent. Il n'y a pas d'outil de suppression d'instantané : c'est à l'utilisateur (`origami snapshot delete`). `restore --with-data` (configuration et données) reste dans la CLI.
 - L'historique est en ajout seul : `revert` et `restore` créent de nouveaux commits, rien n'est réécrit.
 - Chaque action est inscrite dans un journal d'audit chaîné (`origami audit`).
 
@@ -225,6 +240,7 @@ Plusieurs bacs à sable peuvent tourner en parallèle : ports, réseaux et volum
 | `Le moteur Origami n'est pas démarré` | La VM est arrêtée | Demander à l'utilisateur d'ouvrir Origami, ou lancer `origami-engine run` |
 | `Secrets à renseigner avant de démarrer : …` | Valeur absente du trousseau | Demander à l'utilisateur `origami secret set <nom> -p <projet>` |
 | `Confirmation requise : …` | Branche protégée ou changements demandés | Laisser un humain décider |
+| `Refusé : la branche « … » est protégée ; un agent ne peut pas y restaurer de données` | `snapshot_restore` sur une branche protégée | Restaurer sur une branche de travail, ou demander à l'utilisateur |
 | `conflits à résoudre : …` | Fusion à trois voies en conflit | `request_show`, puis `request_merge` avec `resolutions` |
 | `Essai refusé : nouveau(x) montage(s) de l'hôte` | La source ajoute un montage du Mac | Retirer le montage, ou laisser l'humain démarrer la branche |
 | `Refusé : un agent ne peut pas ajouter …` | Montage du Mac ou référence de secret nouveaux | Demander à l'utilisateur de faire ce changement |

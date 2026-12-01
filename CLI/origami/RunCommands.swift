@@ -15,14 +15,23 @@ struct Pressroom {
     let secrets = KeychainSecretStore()
     /// Dépôts du projet, pour les services construits.
     let sources: ReamDesk
+    /// Messages de la presse : affichés par la CLI, recueillis par le serveur MCP (dont stdout est le canal JSON-RPC).
+    let log: PressLog
 
     init(_ workspace: Workspace) throws {
-        (origamist, sheet) = try workspace.open()
+        let (origamist, sheet) = try workspace.open()
         guard FileManager.default.fileExists(atPath: EngineLocator.socketPath) else {
             throw ValidationError("Le moteur Origami n'est pas démarré (origami-engine run).")
         }
+        try self.init(origamist: origamist, sheet: sheet, engine: DockerEngine(socketPath: EngineLocator.socketPath))
+    }
+
+    init(origamist: Origamist, sheet: Sheet, engine: DockerEngine, log: PressLog = PressLog()) throws {
+        self.origamist = origamist
+        self.sheet = sheet
+        self.log = log
         // Agent invité (volumes copie-à-l'écriture) s'il est publié par le moteur ; sinon copie complète.
-        press = Press(engine: DockerEngine(socketPath: EngineLocator.socketPath), desk: SocketWorkshopDesk.standard())
+        press = Press(engine: engine, desk: SocketWorkshopDesk.standard())
         sources = try ReamDesk.forProject(origamist, sheet)
     }
 
@@ -51,7 +60,7 @@ struct Pressroom {
     func apply(_ running: Set<UUID>, imprinted: [UUID: String] = [:], for flap: UUID? = nil) async throws {
         if running.isEmpty {
             try await press.stopAll(sheetID: sheet.id)
-            print("Plus aucune branche en marche pour \(sheet.name).")
+            log("Plus aucune branche en marche pour \(sheet.name).")
             return
         }
         let plan: PressPlan
@@ -59,27 +68,39 @@ struct Pressroom {
             var pinned = try await press.pinned(sheetID: sheet.id)
             if let flap { pinned[flap, default: []].formUnion(imprinted.keys) }
             plan = try self.plan(for: running, pinned: pinned)
-        } catch let error as MissingSecrets {
-            print(Style.red(error.localizedDescription))
-            for name in error.names { print("  origami secret set \(name) -p \(sheet.name)") }
+        } catch let error as MissingSecrets where log.echo {
+            log(Style.red(error.localizedDescription))
+            for name in error.names { log("  origami secret set \(name) -p \(sheet.name)") }
             throw ExitCode.failure
         }
-        if !plan.builds.isEmpty { print(Style.dim("Construction des images si nécessaire (\(plan.builds.count))…")) }
+        if !plan.builds.isEmpty { log(Style.dim("Construction des images si nécessaire (\(plan.builds.count))…")) }
         let report = try await press.apply(plan, imprinted: imprinted)
-        for tag in report.built { print(Style.green("◆ \(tag)") + Style.dim(" construite")) }
-        for name in report.created { print(Style.green("+ \(name)")) }
-        for name in report.removed { print(Style.red("- \(name)")) }
-        for copy in report.clonedVolumes { print(Style.dim("  données copiées : \(copy)")) }
-        for snapshot in report.snapshotVolumes { print(Style.dim("  données branchées par instantané : \(snapshot)")) }
-        for note in report.notes { print(Style.yellow("  \(note)")) }
+        for tag in report.built { log(Style.green("◆ \(tag)") + Style.dim(" construite")) }
+        for name in report.created { log(Style.green("+ \(name)")) }
+        for name in report.removed { log(Style.red("- \(name)")) }
+        for copy in report.clonedVolumes { log(Style.dim("  données copiées : \(copy)")) }
+        for snapshot in report.snapshotVolumes { log(Style.dim("  données branchées par instantané : \(snapshot)")) }
+        for note in report.notes { log(Style.yellow("  \(note)")) }
         printSavings(plan.plies)
     }
 
     func printSavings(_ plies: PlyPlan) {
         let containers = plies.plies.filter { $0.kind == .container }
         let naive = plies.naiveInstances - plies.plies.filter { $0.kind != .container }.reduce(0) { $0 + $1.flaps.count }
-        print("\(containers.count) conteneur\(containers.count > 1 ? "s" : "") pour \(naive) service\(naive > 1 ? "s" : "") de branche"
+        log("\(containers.count) conteneur\(containers.count > 1 ? "s" : "") pour \(naive) service\(naive > 1 ? "s" : "") de branche"
               + (naive > containers.count ? Style.green(" (\(naive - containers.count) mutualisé\(naive - containers.count > 1 ? "s" : ""))") : ""))
+    }
+}
+
+/// Sortie de la presse : sur le terminal pour la CLI ; recueillie (sans couleurs) pour le serveur MCP.
+final class PressLog {
+    let echo: Bool
+    private(set) var lines: [String] = []
+
+    init(echo: Bool = true) { self.echo = echo }
+
+    func callAsFunction(_ line: String) {
+        if echo { print(line) } else { lines.append(line) }
     }
 }
 

@@ -27,6 +27,8 @@ Origami donne à un agent IA, ou à un script de test, des environnements comple
 | Tester une branche de bout en bout | `sandbox_create`, `sandbox_destroy`, `logs` | `sandbox up`, `sandbox down` |
 | Vérifier une demande de fusion | `request_test`, `request_show` | `request test`, `request show` |
 | Démarrer ou arrêter des branches | `start_branches`, `stop_branches` | `up`, `down` |
+| Endormir ou réveiller des branches | `branch_sleep`, `branch_wake`, `branch_cost` | `sleep`, `wake`, `cost` |
+| Réinitialiser des données entre deux tests | `snapshot_create`, `snapshot_list`, `snapshot_restore` | `snapshot`, `snapshot list`, `restore --with-data` |
 | Observer le moteur | `engine_status`, `containers`, `logs` | `docker ps`, `docker logs` |
 
 La liste complète, avec arguments et résultats, est dans [Outils MCP](/ai/tools).

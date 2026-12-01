@@ -86,7 +86,7 @@ Le serveur répond aux méthodes `initialize`, `ping`, `tools/list` et `tools/ca
   "id": 1, "jsonrpc": "2.0",
   "result": {
     "capabilities": { "tools": {} },
-    "instructions": "Origami fait tourner des environnements (conteneurs) sur ce Mac et les versionne comme du code : projets, branches, commits de configuration, diff, demandes de fusion. Pour des tests e2e : sandbox_create démarre une copie isolée d'une branche et renvoie les URL de ses services ; lancez vos tests contre ces URL, puis sandbox_destroy. Les branches protégées (souvent main) ne peuvent pas recevoir de fusion par ce serveur : ouvrez une demande de fusion et laissez un humain fusionner.",
+    "instructions": "Origami fait tourner des environnements (conteneurs) sur ce Mac et les versionne comme du code : projets, branches, commits de configuration, diff, demandes de fusion. Pour des tests e2e : sandbox_create démarre une copie isolée d'une branche et renvoie les URL de ses services ; lancez vos tests contre ces URL, puis sandbox_destroy. Pour repartir de données connues entre deux tests sur une branche en marche : snapshot_create une fois, puis snapshot_restore avant chaque test (jamais sur une branche protégée). Les branches protégées (souvent main) ne peuvent pas recevoir de fusion par ce serveur : ouvrez une demande de fusion et laissez un humain fusionner.",
     "protocolVersion": "2025-06-18",
     "serverInfo": { "name": "origami", "title": "Origami", "version": "0.1.0" }
   }
@@ -97,7 +97,7 @@ Le serveur reprend la version de protocole demandée par le client (`2025-06-18`
 
 ### Liste des outils
 
-`tools/list` renvoie les 27 outils avec leur schéma d'entrée :
+`tools/list` renvoie les 32 outils avec leur schéma d'entrée :
 
 ```json
 {"jsonrpc":"2.0","id":2,"method":"tools/list"}

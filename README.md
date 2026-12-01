@@ -10,7 +10,7 @@ Une branche de plus ne coûte presque rien : ni en mémoire, ni en disque.
 [![Swift 6](https://img.shields.io/badge/Swift-6-DE7A2E?style=flat-square&logo=swift&logoColor=white)](Package.swift)
 [![Intel & Apple Silicon](https://img.shields.io/badge/Intel%20%26%20Apple%20Silicon-oui-2C8FC9?style=flat-square)](#installation)
 [![Docker API](https://img.shields.io/badge/Docker%20API-1.51-2A4D9E?style=flat-square&logo=docker&logoColor=white)](https://cyprienbrisset.github.io/origami/engine/docker)
-[![MCP](https://img.shields.io/badge/MCP-27%20outils-7A4E9E?style=flat-square)](https://cyprienbrisset.github.io/origami/ai/tools)
+[![MCP](https://img.shields.io/badge/MCP-32%20outils-7A4E9E?style=flat-square)](https://cyprienbrisset.github.io/origami/ai/tools)
 [![Tests](https://img.shields.io/badge/tests-212%20réussis-3F8F4E?style=flat-square)](scripts/test.sh)
 [![Statut](https://img.shields.io/badge/statut-alpha-D39A12?style=flat-square)](https://cyprienbrisset.github.io/origami/help/roadmap)
 
@@ -45,7 +45,7 @@ Docker Desktop et OrbStack font tourner des conteneurs. Origami fait la même ch
 | **Import GitHub** | `origami import owner/repo…` : architecture déduite des fichiers Compose (overrides, `extends`, profils) et Dockerfile, monorepo et multi-dépôts, bases déduites, ports en conflit réaffectés, dossiers du Mac montés sur accord explicite (`--allow-host-mounts`), secrets jamais copiés ; une branche Git et des limites mémoire/CPU par service ; schéma de connexion (`origami graph`) |
 | **Logique GitHub** | Demandes de fusion avec vérifications (conflits, validité, essai d'exécution, revues), commentaires sur une ressource, approbation, changements demandés, branches protégées |
 | **Mutualisation** | Plis partagés entre branches, mémoire dense (KSM et ASLR désactivée : 6 conteneurs Python passent de 130 à 70 Mo) |
-| **Accès IA** | Serveur MCP (`origami mcp`, 27 outils), bacs à sable éphémères avec URL, sorties JSON, actions signées `agent:<nom>` |
+| **Accès IA** | Serveur MCP (`origami mcp`, 32 outils), bacs à sable éphémères avec URL, sorties JSON, actions signées `agent:<nom>` |
 | **Interface** | App SwiftUI, direction **Sumi-e** (encre de nuit, or, sceaux), graphe en notation de pliage, endormir ou réveiller une branche et voir son coût (propre, commun, compressé, fusionné, CPU), schéma de connexion des services à la Railway (plan en bandes par famille au-delà de 12 services, bases partagées en pastilles ; santé de chaque service, redémarrage, terminal et journaux en direct), instantanés de données par commit, diff de schéma des bases dans les demandes, écran des bacs à sable des agents, Réglages (⌘, : machine, pliage profond, dossiers partagés, contexte docker), journal d'activité (humains et agents IA, chaîne d'audit vérifiée), palette de commandes ⌘K, barre des menus, onboarding, animation de lancement |
 | **Secrets** | Trousseau macOS ; la configuration ne contient que des noms (`secret:db-password`) ; jamais affichés dans le schéma, saisis service par service |
 
