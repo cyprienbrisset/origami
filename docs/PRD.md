@@ -1661,7 +1661,17 @@ Mise en œuvre, active pour tous les conteneurs (y compris lancés directement p
 
 Compromis : le mode dense retire l'ASLR et l'aléa de hachage dans les conteneurs. Il est adapté au développement local (ports exposés sur la boucle locale seulement) ; il se désactive par `"denseMemory": false` dans `~/.origami/engine.json`.
 
-Prochaines extensions : réglages de déterminisme vérifiés pour d'autres runtimes (Node/V8, Ruby, JVM avec archives CDS partagées) ; affichage de la mémoire économisée dans l'interface.
+Mesures Node.js 22 (6 conteneurs identiques, `http`, `crypto`, `zlib`, `stream` chargés) :
+
+| Configuration | Pages fusionnées | Mémoire privée par processus |
+|---------------|------------------|------------------------------|
+| Mémoire dense (ASLR désactivée) | 25 Mo | 5,6 Mo |
+| + `--hash-seed=1` | 26 Mo | 5,9 Mo |
+| + `--hash-seed=1 --random-seed=1` | 53 Mo | 0,2 Mo |
+
+Décision : aucun réglage Node n'est injecté automatiquement. `--hash-seed` n'apporte rien, et `--random-seed` (seul vrai gain : disposition du tas V8) fixe aussi la graine de `Math.random()`, ce qui ferait produire les mêmes valeurs « aléatoires » à toutes les instances (identifiants en collision). Il pourra devenir une option explicite par service. `NODE_OPTIONS` refuse ces options : l'injection passerait par la ligne de commande.
+
+Prochaines extensions : JVM (archives CDS partagées), Ruby ; option explicite par service pour les réglages à effet de bord ; affichage de la mémoire économisée dans l'interface.
 
 #### Pli de base chaud (piste suivante)
 
