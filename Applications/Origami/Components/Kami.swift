@@ -23,6 +23,8 @@ enum Kami {
     static let inkFaint = dynamic(light: 0x80848B, dark: 0x8D8F96)
     /// Or (kin) : sélection, action principale, commit consulté.
     static let kin = dynamic(light: 0x8C6A1F, dark: 0xD9B66A)
+    /// L'or comme « papier » d'un bouton principal (texte d'encre sur or).
+    static let kinPaper = Paper(name: "kin", face: kin, shade: kin, text: dynamic(light: 0xFFFFFF, dark: 0x131418))
     /// Vermillon des sceaux (hanko) : réservé aux tampons d'état, jamais aux boutons.
     static let shu = dynamic(light: 0xC23B2C, dark: 0xE8705E)
     /// Texte posé sur une feuille de couleur : blanc en clair, encre de la planche en sombre.

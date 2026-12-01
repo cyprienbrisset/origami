@@ -197,6 +197,10 @@ struct GraphView: View {
             .frame(width: map.size.width, height: map.size.height, alignment: .topLeading)
         }
         .background { DotGrid() }
+        .safeAreaInset(edge: .top, spacing: 0) {
+            // État de la branche et services partagés avec les autres branches en marche.
+            PressStrip().padding(.bottom, 10)
+        }
         .safeAreaInset(edge: .bottom, spacing: 0) { legend }
     }
 

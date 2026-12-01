@@ -38,8 +38,8 @@ struct PressStrip: View {
             .background {
                 PaperSheet(fold: 10, back: paper.face) { Color.clear }
             }
-            .padding(.horizontal, 28)
-            .padding(.top, 14)
+            .padding(.horizontal, 20)
+            .padding(.top, 12)
         }
     }
 
