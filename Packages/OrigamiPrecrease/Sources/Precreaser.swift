@@ -184,6 +184,24 @@ struct Assembly {
         for volume in volumes.sorted() { facets.append(FacetSketch(kind: .volume, name: volume)) }
         for network in networks.sorted() { facets.append(FacetSketch(kind: .network, name: network)) }
 
+        // Ports de l'hôte : deux services ne peuvent pas publier le même port sur le Mac. Le premier
+        // (par nom) le garde, les suivants reçoivent le premier port libre au-dessus, signalé.
+        let requested = Set(blanks.flatMap { blank in blank.ports.compactMap { PortTab.parse(.string($0))?.first?.host } })
+        var takenPorts = Set<Int>()
+        for index in blanks.indices.sorted(by: { finalName(blanks[$0]) < finalName(blanks[$1]) }) {
+            blanks[index].ports = blanks[index].ports.map { entry in
+                guard let tabs = PortTab.parse(.string(entry)), tabs.count == 1, let tab = tabs.first,
+                      let host = tab.host, tab.isRelayed else { return entry }
+                if takenPorts.insert(host).inserted { return entry }
+                var candidate = host + 1
+                while candidate <= 65_535 && (takenPorts.contains(candidate) || requested.contains(candidate)) { candidate += 1 }
+                guard candidate <= 65_535 else { return entry }
+                takenPorts.insert(candidate)
+                report.warnings.append("\(finalName(blanks[index])) : port \(host) déjà publié par un autre service, publié sur \(candidate)")
+                return "\(candidate):\(tab.container)/\(tab.proto)"
+            }
+        }
+
         for blank in blanks.sorted(by: { finalName($0) < finalName($1) }) {
             let name = finalName(blank)
             var spec: [String: JSONValue] = [:]
@@ -253,8 +271,25 @@ struct Assembly {
         let needed = Set(blanks.flatMap(\.links.values)).sorted()
         guard !needed.isEmpty else { return }
         for kit in needed {
-            // Un service existant du même type (image postgres…) est réutilisé.
-            let existing = blanks.first { !$0.links.values.contains(kit) && $0.image.map(kit.matches) == true }
+            // Un service existant du même type (image postgres…) est réutilisé. S'il y en a plusieurs,
+            // on préfère celui d'un fichier Compose d'infrastructure pure (aucun service construit,
+            // comme un dépôt « infra locale » partagé), puis le premier ; les autres sont signalés.
+            let candidates = blanks.filter { !$0.links.values.contains(kit) && $0.image.map(kit.matches) == true }
+            let scopes = Dictionary(grouping: blanks, by: \.scope)
+            let infraScopes = Set(scopes.filter { _, members in
+                members.allSatisfy { $0.build == nil } && !members.allSatisfy(\.inferred)
+            }.keys)
+            // À égalité, la plus grande infrastructure (le dépôt d'infra partagé plutôt qu'une base
+            // de développement propre à un module).
+            let existing = candidates.min { lhs, rhs in
+                let left = (infraScopes.contains(lhs.scope) ? 0 : 1, -(scopes[lhs.scope]?.count ?? 0))
+                let right = (infraScopes.contains(rhs.scope) ? 0 : 1, -(scopes[rhs.scope]?.count ?? 0))
+                return left < right
+            }
+            if let existing, candidates.count > 1 {
+                let others = candidates.filter { $0.scope != existing.scope || $0.name != existing.name }.map(finalName).sorted()
+                report.warnings.append("Variables \(kit.rawValue) : \(finalName(existing)) retenu ; autres candidats possibles : \(others.joined(separator: ", ")) (à changer dans la configuration au besoin)")
+            }
             var target: Blank
             if let existing {
                 target = existing

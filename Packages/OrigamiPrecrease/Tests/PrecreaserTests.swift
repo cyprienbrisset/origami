@@ -693,3 +693,36 @@ extension JSONValue: ExpressibleByStringLiteral, ExpressibleByBooleanLiteral {
     #expect(result.defaultEdits(profiles: ["seed"]).excluded.isEmpty)
     #expect(try result.editing(result.defaultEdits()).sketch.facets.contains { $0.name == "seed" } == false)
 }
+
+@Test func settingsAndTrivialValuesAreNeverSecrets() {
+    #expect(!Watermark.isSensitive("CORS_CREDENTIALS"))
+    #expect(!Watermark.isSensitive("JWT_SECRET_MIN_LENGTH"))
+    #expect(!Watermark.isSensitive("API_KEY_CACHE_TTL"))
+    #expect(!Watermark.isSensitive("KC_REALM_ACCESS_TOKEN_LIFESPAN"))
+    #expect(Watermark.isSensitive("JWT_SECRET"))
+    #expect(Watermark.isSensitive("KEYCLOAK_THEME_S3_SECRET_ACCESS_KEY"))
+    #expect(!Watermark.isSecret("ENCRYPTION_KEY", value: "true"))
+    #expect(!Watermark.isSecret("API_TOKEN", value: "3600"))
+    #expect(Watermark.isSecret("API_TOKEN", value: "tok-123"))
+}
+
+@Test func sharedInfrastructureWinsAndHostPortsAreSpread() throws {
+    let base = FileManager.default.temporaryDirectory.appendingPathComponent("origami-multi-\(UUID().uuidString)").path
+    defer { try? FileManager.default.removeItem(atPath: base) }
+    func repo(_ name: String, files: [String: String]) throws -> PaperStock {
+        let root = base + "/" + name
+        try FileManager.default.createDirectory(atPath: root, withIntermediateDirectories: true)
+        for (file, text) in files { try text.write(toFile: root + "/" + file, atomically: true, encoding: .utf8) }
+        return PaperStock(name: name, root: root)
+    }
+    // Un module avec sa petite base de dev, une infra partagée plus grande, deux services sur 3000.
+    let module = try repo("module", files: ["compose.yaml": "services:\n  postgres:\n    image: postgres:16\n"])
+    let infra = try repo("infra-local", files: ["compose.yaml": "services:\n  postgres:\n    image: postgres:16\n  cache:\n    image: redis:7\n"])
+    let api = try repo("api", files: ["Dockerfile": "FROM node:20\nEXPOSE 3000\n", ".env.example": "DATABASE_URL=postgres://u:p@localhost:5432/app\n"])
+    let web = try repo("web", files: ["Dockerfile": "FROM node:20\nEXPOSE 3000\n"])
+    let result = try Precreaser.analyze([module, infra, api, web])
+    let apiService = try #require(result.report.services.first { $0.name == "api" })
+    #expect(apiService.dependsOn.contains("infra-local-postgres"))
+    let hostPorts = result.report.services.flatMap(\.ports).compactMap { PortTab.parse(.string($0))?.first?.host }
+    #expect(Set(hostPorts).count == hostPorts.count, "aucun port de l'hôte publié deux fois")
+}
