@@ -217,7 +217,10 @@ public struct PressPlan: Sendable {
             if let restart = spec["restart"]?.stringValue { hostConfig["RestartPolicy"] = .object(["Name": .string(restart)]) }
             if let memory = limits?.memoryBytes {
                 hostConfig["Memory"] = .number(Double(memory))
-                hostConfig["MemorySwap"] = .number(Double(memory)) // pas de swap au-delà de la limite
+                // Mémoire + swap : le double de la limite, soit autant de swap que de mémoire. Le swap
+                // de l'atelier est zram (compressé en RAM) : c'est là que vont les pages froides et
+                // la mémoire des branches endormies (PRD §23.3). Avec un swap nul, elles resteraient en RAM.
+                hostConfig["MemorySwap"] = .number(Double(memory * 2))
             }
             if let cpus = limits?.nanoCPUs { hostConfig["NanoCpus"] = .number(Double(cpus)) }
             body["HostConfig"] = .object(hostConfig)

@@ -158,7 +158,7 @@ private let secrets = MemorySecretStore(["shop/npm-token": "npm-xyz"])
     let limited = try container(["memory": .string("512Mi"), "cpu": .string("500m")])
     let host = limited.body.objectValue?["HostConfig"]?.objectValue ?? [:]
     #expect(host["Memory"] == .number(512 * 1024 * 1024))
-    #expect(host["MemorySwap"] == .number(512 * 1024 * 1024))
+    #expect(host["MemorySwap"] == .number(2 * 512 * 1024 * 1024), "autant de swap (zram) que de mémoire")
     #expect(host["NanoCpus"] == .number(500_000_000))
     #expect(try container(["memory": .string("1Gi"), "cpu": .string("500m")]).fingerprint != limited.fingerprint)
     #expect(try container(nil).body.objectValue?["HostConfig"]?.objectValue?["Memory"] == nil)

@@ -2,6 +2,7 @@ import Foundation
 import OrigamiBranching
 import OrigamiCore
 import OrigamiDomain
+import OrigamiEngine
 import OrigamiPersistence
 import Testing
 @testable import origami
@@ -89,6 +90,29 @@ struct JSONViewTests {
         #expect(view["containers"] == .number(3))
         #expect(view["sharedServices"] == .number(1))
         #expect(view["memory"] == .null)
+        #expect(view["costs"] == .null)
+    }
+
+    @Test func branchCostsAreNamedAndLimitedToTheProject() throws {
+        let (origamist, sheet) = try shop()
+        let main = try origamist.flap("main", in: sheet), feature = try origamist.flap("feature/api", in: sheet)
+        var ledger = FlapLedger(flaps: [
+            FlapCost(flap: main.id, sheet: sheet.id, ownBytes: 40 << 20, sharedBytes: 10 << 20, cpuPercent: 3.14159, ownContainers: 1),
+            FlapCost(flap: feature.id, sheet: sheet.id, state: .asleep, ownBytes: 5 << 20, swappedBytes: 30 << 20),
+            FlapCost(flap: UUID(), sheet: UUID(), ownBytes: 1),
+        ], sampledAt: Date(timeIntervalSince1970: 0))
+        ledger.balloonTargetBytes = 3 << 30
+        ledger.configuredBytes = 4 << 30
+        let view = JSONView.costs(ledger, sheet: sheet.id, names: [main.id: "main", feature.id: "feature/api"]).objectValue ?? [:]
+        let branches = try #require(view["branches"]?.arrayValue)
+        #expect(branches.map { $0.objectValue?["branch"] } == [.string("feature/api"), .string("main")])
+        #expect(branches[0].objectValue?["state"] == .string("endormie"))
+        #expect(branches[1].objectValue?["marginalBytes"] == .number(Double(40 << 20)))
+        #expect(branches[1].objectValue?["attributedBytes"] == .number(Double(50 << 20)))
+        #expect(branches[1].objectValue?["cpuPercent"] == .number(3.1))
+        #expect(view["balloon"]?.objectValue?["returnedBytes"] == .number(Double(1 << 30)))
+        #expect(view["sampledAt"] == .string("1970-01-01T00:00:00Z"))
+        #expect(JSONView.costs(nil, sheet: sheet.id, names: [:]) == .null)
     }
 }
 
@@ -96,7 +120,7 @@ struct MCPReadOnlyToolsTests {
     @Test func sensitiveOperationsAreNotExposed() {
         let names = Set(MCPServer.tools.map(\.name))
         #expect(names.isDisjoint(with: MCPServer.withheld))
-        #expect(names.isSuperset(of: ["audit_log", "list_tags"]))
+        #expect(names.isSuperset(of: ["audit_log", "list_tags", "branch_cost"]))
     }
 
     @Test func auditLogIsLimitedAndHidesRepositoryPaths() async throws {

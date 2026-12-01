@@ -110,7 +110,9 @@ struct PliesCommand: AsyncParsableCommand {
         if json {
             let plan = running.isEmpty ? PlyPlanner.plan([:]) : try room.plan(for: running).plies
             let memory = WorkshopMemory.current().map { ($0.usedBytes, $0.totalBytes, $0.mergedBytes) }
-            return try JSONView.print(JSONView.plies(plan, names: try room.names(running), memory: memory))
+            let names = try room.names(running)
+            return try JSONView.print(JSONView.plies(plan, names: names, memory: memory,
+                                                     costs: JSONView.costs(FlapLedger.current(), sheet: room.sheet.id, names: names)))
         }
         guard !running.isEmpty else {
             print("Aucune branche en marche. Démarrer avec : origami up [branches]")
@@ -127,6 +129,70 @@ struct PliesCommand: AsyncParsableCommand {
         if let memory = WorkshopMemory.current() {
             let size = { (bytes: Int64) in ByteCountFormatter.string(fromByteCount: bytes, countStyle: .memory) }
             print(Style.dim("Mémoire de la VM : \(size(memory.usedBytes)) utilisés sur \(size(memory.totalBytes)), \(size(memory.mergedBytes)) économisés par la fusion des pages identiques."))
+        }
+    }
+}
+
+/// Pliage profond (PRD §23.3) : endormir une branche gèle ses conteneurs propres (0 % de CPU) ;
+/// le moteur pousse ensuite leur mémoire vers zram. Une connexion entrante, `wake` ou `up` la réveille.
+struct SleepCommand: AsyncParsableCommand {
+    static let configuration = CommandConfiguration(commandName: "sleep", abstract: "Endormir des branches en marche (gel, mémoire compressée), sans les arrêter.")
+    @OptionGroup var workspace: Workspace
+    @Argument(help: "Branches à endormir.") var branches: [String]
+
+    func run() async throws {
+        let room = try Pressroom(workspace)
+        let frozen = try await room.press.sleep(flaps: try room.ids(branches), sheetID: room.sheet.id)
+        guard !frozen.isEmpty else {
+            print("Rien à geler : branches déjà endormies, ou services partagés avec une branche éveillée.")
+            return
+        }
+        for name in frozen { print(Style.dim("❄ \(name)")) }
+        print("Branche\(branches.count > 1 ? "s" : "") endormie\(branches.count > 1 ? "s" : "") : \(branches.joined(separator: ", ")). Réveil : origami wake, origami up, ou une connexion sur un port publié.")
+    }
+}
+
+struct WakeCommand: AsyncParsableCommand {
+    static let configuration = CommandConfiguration(commandName: "wake", abstract: "Réveiller des branches endormies (par défaut : la branche active).")
+    @OptionGroup var workspace: Workspace
+    @Argument var branches: [String] = []
+
+    func run() async throws {
+        let room = try Pressroom(workspace)
+        let wanted = branches.isEmpty ? [try room.origamist.activeFlap(of: room.sheet).name] : branches
+        let thawed = try await room.press.wake(flaps: try room.ids(wanted), sheetID: room.sheet.id)
+        if thawed.isEmpty { return print("Aucun conteneur endormi pour \(wanted.joined(separator: ", ")).") }
+        for name in thawed { print(Style.green("☀ \(name)")) }
+    }
+}
+
+struct CostCommand: ParsableCommand {
+    static let configuration = CommandConfiguration(commandName: "cost", abstract: "Coût de chaque branche en marche : mémoire propre (marginale), part des services communs, CPU, état.")
+    @OptionGroup var workspace: Workspace
+    @Flag(help: "Sortie JSON.") var json = false
+
+    func run() throws {
+        let (origamist, sheet) = try workspace.open()
+        let names = Dictionary(uniqueKeysWithValues: try origamist.portfolio.flaps(sheetID: sheet.id).map { ($0.id, $0.name) })
+        let ledger = FlapLedger.current()
+        if json { return try JSONView.print(JSONView.costs(ledger, sheet: sheet.id, names: names)) }
+        guard let ledger else {
+            print("Aucun relevé : le moteur Origami est arrêté, ou n'a pas encore mesuré les branches (origami-engine run).")
+            return
+        }
+        let costs = ledger.flaps.filter { $0.sheet == sheet.id }
+        guard !costs.isEmpty else { return print("Aucune branche en marche pour \(sheet.name).") }
+        let size = { (bytes: Int64) in ByteCountFormatter.string(fromByteCount: bytes, countStyle: .memory) }
+        for cost in costs.sorted(by: { (names[$0.flap] ?? "") < (names[$1.flap] ?? "") }) {
+            let state = cost.state == .asleep ? Style.dim("endormie") : Style.green("active")
+            var line = "\(names[cost.flap] ?? JSONView.short(cost.flap))  \(state)  +\(size(cost.marginalBytes)) propres"
+            line += Style.dim(", \(size(cost.sharedBytes)) de services communs, \(String(format: "%.1f", cost.cpuPercent)) % CPU")
+            if cost.swappedBytes > 0 { line += Style.dim(", \(size(cost.swappedBytes)) compressés (zram)") }
+            if cost.ksmMergedBytes > 0 { line += Style.dim(", \(size(cost.ksmMergedBytes)) économisés (KSM)") }
+            print(line)
+        }
+        if let target = ledger.balloonTargetBytes, let configured = ledger.configuredBytes, target < configured {
+            print(Style.dim("Ballon mémoire : \(size(Int64(configured - target))) rendus à macOS."))
         }
     }
 }

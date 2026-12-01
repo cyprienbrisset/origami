@@ -33,6 +33,11 @@ public struct WorkshopConfiguration: Sendable, Codable, Equatable {
     /// pour que la mémoire commune d'une image de base ne soit occupée qu'une fois (PRD §21.5).
     /// Retire l'ASLR et l'aléa de hachage des conteneurs : adapté au développement local.
     public var denseMemory: Bool = true
+    /// Swap compressé en mémoire (zram) de l'invité, en % de la mémoire de la VM (0 : aucun).
+    /// Reçoit la mémoire des branches endormies et les pages froides (PRD §23.3).
+    public var zramPercent: Int = 50
+    /// Pliage profond : hibernation des branches, poids CPU, mémoire juste suffisante, KSM guidé, ballon.
+    public var deepFolding = DeepFolding()
 
     /// Port vsock sur lequel l'invité expose l'API Docker.
     public static let dockerPort: UInt32 = 2375
@@ -42,6 +47,8 @@ public struct WorkshopConfiguration: Sendable, Codable, Equatable {
     public static let forwardPort: UInt32 = 2378
     /// Port vsock des compteurs mémoire de l'invité (une ligne JSON par connexion).
     public static let statsPort: UInt32 = 2379
+    /// Port vsock de l'agent invité `origami-guestd` (une ligne par requête, une ligne JSON par réponse).
+    public static let guestPort: UInt32 = 2380
 
     public init(
         cpus: Int,
@@ -88,12 +95,13 @@ public struct WorkshopConfiguration: Sendable, Codable, Equatable {
 
     /// Ligne de commande effectivement transmise au noyau de l'invité.
     public var effectiveCommandLine: String {
-        denseMemory ? "\(commandLine) origami.dense=1" : commandLine
+        let line = "\(commandLine) origami.zram=\(zramPercent)"
+        return denseMemory ? "\(line) origami.dense=1" : line
     }
 
     private enum CodingKeys: String, CodingKey {
         case cpus, memoryMiB, kernelPath, initialRamdiskPath, commandLine, dataDiskPath, dataDiskGiB
-        case shares, macAddress, consoleLogPath, denseMemory
+        case shares, macAddress, consoleLogPath, denseMemory, zramPercent, deepFolding
     }
 
     public init(from decoder: Decoder) throws {
@@ -110,6 +118,8 @@ public struct WorkshopConfiguration: Sendable, Codable, Equatable {
         consoleLogPath = try container.decode(String.self, forKey: .consoleLogPath)
         // Les configurations antérieures à cette option passent en mémoire dense.
         denseMemory = try container.decodeIfPresent(Bool.self, forKey: .denseMemory) ?? true
+        zramPercent = try container.decodeIfPresent(Int.self, forKey: .zramPercent) ?? 50
+        deepFolding = try container.decodeIfPresent(DeepFolding.self, forKey: .deepFolding) ?? DeepFolding()
     }
 
     // MARK: Validation
@@ -129,6 +139,12 @@ public struct WorkshopConfiguration: Sendable, Codable, Equatable {
         guard memoryMiB % 4 == 0 else { throw OrigamiError.invalidManifest("la mémoire doit être un multiple de 4 Mio") }
         guard (4...2048).contains(dataDiskGiB) else {
             throw OrigamiError.invalidManifest("disque de données \(dataDiskGiB) Gio hors limites (4 à 2048)")
+        }
+        guard (0...200).contains(zramPercent) else {
+            throw OrigamiError.invalidManifest("zramPercent \(zramPercent) hors limites (0 à 200 % de la mémoire)")
+        }
+        if let problem = deepFolding.problems.first {
+            throw OrigamiError.invalidManifest("deepFolding.\(problem)")
         }
         guard VZMACAddress(string: macAddress) != nil else { throw OrigamiError.invalidManifest("adresse MAC invalide \(macAddress)") }
         var tags = Set<String>()

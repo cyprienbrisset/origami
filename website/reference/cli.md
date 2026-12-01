@@ -17,7 +17,7 @@ USAGE: origami <subcommand>
 | Projets et branches | `project create`, `project list`, `branch [list]`, `branch create`, `branch rename`, `branch delete`, `branch protect`, `checkout` | [project, branch, checkout](/reference/project) |
 | Versions | `commit`, `status`, `show`, `log`, `diff` | [commit, status, show, log, diff](/reference/versions) |
 | Historique | `merge`, `revert`, `restore`, `tag`, `audit` | [merge, revert, restore, tag, audit](/reference/history) |
-| Exécution | `up`, `down`, `plies`, `secret set` | [up, down, plies, secret](/reference/run) |
+| Exécution | `up`, `down`, `plies`, `cost`, `sleep`, `wake`, `secret set` | [up, down, plies, cost, sleep, wake, secret](/reference/run) |
 | Demandes de fusion | `request list`, `open`, `show`, `test`, `comment`, `approve`, `request-changes`, `merge`, `close`, `reopen` | [request](/reference/request) |
 | Bacs à sable | `sandbox up`, `sandbox list`, `sandbox down` | [sandbox](/reference/sandbox) |
 | Lien Git | `git link`, `git unlink`, `git status`, `git pull`, `git write`, `git sync`, `git hook` | [git](/reference/git) |
