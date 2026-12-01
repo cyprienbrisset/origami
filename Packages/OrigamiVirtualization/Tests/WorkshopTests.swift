@@ -227,3 +227,30 @@ private func configuration(in root: URL) throws -> WorkshopConfiguration {
     let legacy = try JSONDecoder().decode(WorkshopConfiguration.self, from: JSONSerialization.data(withJSONObject: json))
     #expect(legacy.denseMemory)
 }
+
+@Test func volumesDiskIsCreatedForLegacyConfigurations() throws {
+    let root = try temporaryDirectory()
+    let config = try configuration(in: root)
+    #expect(config.volumesDiskPath.hasSuffix(".origami/data/volumes.img"))
+    #expect(config.volumesDiskGiB == 64)
+
+    // Un engine.json écrit avant le disque des volumes reste lisible : le disque est ajouté au besoin.
+    var json = try JSONSerialization.jsonObject(with: JSONEncoder().encode(config)) as! [String: Any]
+    json.removeValue(forKey: "volumesDiskPath")
+    json.removeValue(forKey: "volumesDiskGiB")
+    let legacy = try JSONDecoder().decode(WorkshopConfiguration.self, from: JSONSerialization.data(withJSONObject: json))
+    #expect(legacy == config)
+
+    var small = legacy
+    small.volumesDiskGiB = 4
+    try small.prepareDataDisk()
+    let attributes = try FileManager.default.attributesOfItem(atPath: small.volumesDiskPath)
+    #expect((attributes[.size] as? NSNumber)?.uint64Value == 4 << 30)
+    #expect((attributes[.posixPermissions] as? Int) == 0o600)
+
+    small.volumesDiskPath = small.dataDiskPath
+    #expect(throws: OrigamiError.self) { try small.validate() }
+    small = legacy
+    small.volumesDiskGiB = 1
+    #expect(throws: OrigamiError.self) { try small.validate() }
+}

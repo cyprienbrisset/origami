@@ -25,6 +25,10 @@ public struct WorkshopConfiguration: Sendable, Codable, Equatable {
     /// Disque de données (image brute) : images, conteneurs et volumes.
     public var dataDiskPath: String
     public var dataDiskGiB: UInt64
+    /// Disque des volumes copie-à-l'écriture (image brute creuse, formatée en btrfs par l'invité) :
+    /// chaque volume d'Origami y est un sous-volume, et brancher une base en fait un instantané.
+    public var volumesDiskPath: String
+    public var volumesDiskGiB: UInt64 = 64
     public var shares: [Share]
     /// Adresse MAC fixe, pour que la VM garde la même adresse IP d'un démarrage à l'autre.
     public var macAddress: String
@@ -42,6 +46,8 @@ public struct WorkshopConfiguration: Sendable, Codable, Equatable {
     public static let forwardPort: UInt32 = 2378
     /// Port vsock des compteurs mémoire de l'invité (une ligne JSON par connexion).
     public static let statsPort: UInt32 = 2379
+    /// Port vsock de l'agent invité `origami-guestd` (une ligne par requête, une ligne JSON par réponse).
+    public static let guestPort: UInt32 = 2380
 
     public init(
         cpus: Int,
@@ -62,6 +68,7 @@ public struct WorkshopConfiguration: Sendable, Codable, Equatable {
         self.commandLine = commandLine
         self.dataDiskPath = dataDiskPath
         self.dataDiskGiB = dataDiskGiB
+        self.volumesDiskPath = Self.volumesDiskPath(besides: dataDiskPath)
         self.shares = shares
         self.macAddress = macAddress
         self.consoleLogPath = consoleLogPath
@@ -86,6 +93,11 @@ public struct WorkshopConfiguration: Sendable, Codable, Equatable {
         )
     }
 
+    /// Emplacement par défaut du disque des volumes : à côté du disque de données.
+    static func volumesDiskPath(besides dataDiskPath: String) -> String {
+        URL(fileURLWithPath: dataDiskPath).deletingLastPathComponent().appendingPathComponent("volumes.img").path
+    }
+
     /// Ligne de commande effectivement transmise au noyau de l'invité.
     public var effectiveCommandLine: String {
         denseMemory ? "\(commandLine) origami.dense=1" : commandLine
@@ -93,6 +105,7 @@ public struct WorkshopConfiguration: Sendable, Codable, Equatable {
 
     private enum CodingKeys: String, CodingKey {
         case cpus, memoryMiB, kernelPath, initialRamdiskPath, commandLine, dataDiskPath, dataDiskGiB
+        case volumesDiskPath, volumesDiskGiB
         case shares, macAddress, consoleLogPath, denseMemory
     }
 
@@ -105,6 +118,10 @@ public struct WorkshopConfiguration: Sendable, Codable, Equatable {
         commandLine = try container.decode(String.self, forKey: .commandLine)
         dataDiskPath = try container.decode(String.self, forKey: .dataDiskPath)
         dataDiskGiB = try container.decode(UInt64.self, forKey: .dataDiskGiB)
+        // Configurations antérieures au disque des volumes : il est créé au besoin à côté du disque de données.
+        volumesDiskPath = try container.decodeIfPresent(String.self, forKey: .volumesDiskPath)
+            ?? Self.volumesDiskPath(besides: dataDiskPath)
+        volumesDiskGiB = try container.decodeIfPresent(UInt64.self, forKey: .volumesDiskGiB) ?? 64
         shares = try container.decode([Share].self, forKey: .shares)
         macAddress = try container.decode(String.self, forKey: .macAddress)
         consoleLogPath = try container.decode(String.self, forKey: .consoleLogPath)
@@ -130,6 +147,12 @@ public struct WorkshopConfiguration: Sendable, Codable, Equatable {
         guard (4...2048).contains(dataDiskGiB) else {
             throw OrigamiError.invalidManifest("disque de données \(dataDiskGiB) Gio hors limites (4 à 2048)")
         }
+        guard (4...2048).contains(volumesDiskGiB) else {
+            throw OrigamiError.invalidManifest("disque des volumes \(volumesDiskGiB) Gio hors limites (4 à 2048)")
+        }
+        guard URL(fileURLWithPath: volumesDiskPath).standardizedFileURL != URL(fileURLWithPath: dataDiskPath).standardizedFileURL else {
+            throw OrigamiError.invalidManifest("le disque des volumes doit être distinct du disque de données")
+        }
         guard VZMACAddress(string: macAddress) != nil else { throw OrigamiError.invalidManifest("adresse MAC invalide \(macAddress)") }
         var tags = Set<String>()
         for share in shares {
@@ -149,23 +172,30 @@ public struct WorkshopConfiguration: Sendable, Codable, Equatable {
 
     // MARK: Fichiers
 
-    /// Crée le disque de données (fichier creux : n'occupe que l'espace réellement écrit).
+    /// Crée le disque de données et celui des volumes (fichiers creux : n'occupent que l'espace réellement écrit).
     /// Les données des conteneurs ne sont accessibles qu'à l'utilisateur (dossiers 700, fichiers 600).
     public func prepareDataDisk() throws {
         let url = URL(fileURLWithPath: dataDiskPath)
-        for directory in [url.deletingLastPathComponent(), URL(fileURLWithPath: consoleLogPath).deletingLastPathComponent()] {
+        let directories = [url, URL(fileURLWithPath: volumesDiskPath), URL(fileURLWithPath: consoleLogPath)].map { $0.deletingLastPathComponent() }
+        for directory in Set(directories) {
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
             chmod(directory.path, 0o700)
             chmod(directory.deletingLastPathComponent().path, 0o700)
         }
-        let size = dataDiskGiB * 1024 * 1024 * 1024
-        if !FileManager.default.fileExists(atPath: dataDiskPath) {
-            FileManager.default.createFile(atPath: dataDiskPath, contents: nil, attributes: [.posixPermissions: 0o600])
+        try Self.prepareSparseDisk(at: dataDiskPath, gib: dataDiskGiB)
+        try Self.prepareSparseDisk(at: volumesDiskPath, gib: volumesDiskGiB)
+    }
+
+    /// Crée (ou agrandit, jamais ne réduit) une image disque creuse, lisible par l'utilisateur seul.
+    static func prepareSparseDisk(at path: String, gib: UInt64) throws {
+        let size = gib * 1024 * 1024 * 1024
+        if !FileManager.default.fileExists(atPath: path) {
+            FileManager.default.createFile(atPath: path, contents: nil, attributes: [.posixPermissions: 0o600])
         }
-        chmod(dataDiskPath, 0o600)
-        let attributes = try FileManager.default.attributesOfItem(atPath: dataDiskPath)
+        chmod(path, 0o600)
+        let attributes = try FileManager.default.attributesOfItem(atPath: path)
         if ((attributes[.size] as? NSNumber)?.uint64Value ?? 0) < size {
-            let handle = try FileHandle(forWritingTo: url)
+            let handle = try FileHandle(forWritingTo: URL(fileURLWithPath: path))
             try handle.truncate(atOffset: size)
             try handle.close()
         }
@@ -184,7 +214,9 @@ public struct WorkshopConfiguration: Sendable, Codable, Equatable {
         configuration.bootLoader = bootLoader
 
         let disk = try VZDiskImageStorageDeviceAttachment(url: URL(fileURLWithPath: dataDiskPath), readOnly: false)
-        configuration.storageDevices = [VZVirtioBlockDeviceConfiguration(attachment: disk)]
+        // Ordre fixe : /dev/vda (données, ext4), /dev/vdb (volumes, btrfs).
+        let volumes = try VZDiskImageStorageDeviceAttachment(url: URL(fileURLWithPath: volumesDiskPath), readOnly: false)
+        configuration.storageDevices = [VZVirtioBlockDeviceConfiguration(attachment: disk), VZVirtioBlockDeviceConfiguration(attachment: volumes)]
 
         let network = VZVirtioNetworkDeviceConfiguration()
         network.attachment = VZNATNetworkDeviceAttachment()
