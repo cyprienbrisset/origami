@@ -61,7 +61,7 @@ struct Run: AsyncParsableCommand {
         if console { followConsole(configuration.consoleLogPath) }
 
         // Ports publiés par les conteneurs → localhost sur le Mac.
-        let forwarder = PortForwarder(guestAddress: "0.0.0.0")
+        let forwarder = PortForwarder()
         let ports = Task {
             let engine = DockerEngine(socketPath: Paths.socket)
             var reported = Set<Int>()
@@ -69,7 +69,11 @@ struct Run: AsyncParsableCommand {
                 if let address = GuestAddress.lookup(mac: configuration.macAddress) {
                     forwarder.update(guestAddress: address)
                     if let containers = try? await engine.containers() {
-                        let published = Set(containers.filter(\.isRunning).flatMap(\.ports).filter { $0.proto == "tcp" }.compactMap(\.publicPort))
+                        // Seuls les ports publiés sur toutes les interfaces de la VM (-p 8080:80) sont
+                        // relayés ; un port réservé à la VM (-p 127.0.0.1:8080:80) reste dans la VM.
+                        let published = Set(containers.filter(\.isRunning).flatMap(\.ports)
+                            .filter { $0.proto == "tcp" && [nil, "", "0.0.0.0", "::"].contains($0.hostIP) }
+                            .compactMap(\.publicPort))
                         let unavailable = forwarder.ensure(published)
                         for port in unavailable.subtracting(reported) {
                             FileHandle.standardError.write(Data("port \(port) déjà utilisé sur le Mac : non relayé\n".utf8))
