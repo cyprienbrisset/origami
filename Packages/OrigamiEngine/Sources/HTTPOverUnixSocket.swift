@@ -1,0 +1,171 @@
+import Foundation
+import OrigamiCore
+
+/// Requête vers l'API d'un moteur (chemin relatif, ex. `/containers/json?all=1`).
+public struct EngineRequest: Sendable, Equatable {
+    public var method: String
+    public var path: String
+    public var body: Data?
+
+    public init(_ method: String = "GET", _ path: String, body: Data? = nil) {
+        self.method = method
+        self.path = path
+        self.body = body
+    }
+}
+
+public struct EngineResponse: Sendable {
+    public let status: Int
+    public let headers: [String: String]
+    public let body: Data
+
+    public init(status: Int, headers: [String: String] = [:], body: Data) {
+        self.status = status
+        self.headers = headers
+        self.body = body
+    }
+}
+
+/// Transport des requêtes : socket Unix en production, simulé dans les tests.
+public protocol EngineTransport: Sendable {
+    func send(_ request: EngineRequest) async throws -> EngineResponse
+}
+
+/// HTTP/1.1 minimal sur un socket Unix (l'API Docker Engine n'est pas exposée en TCP par défaut).
+/// Une connexion par requête (`Connection: close`) ; gère les réponses `chunked`.
+public struct UnixSocketTransport: EngineTransport {
+    public let socketPath: String
+    public let timeout: TimeInterval
+
+    public init(socketPath: String, timeout: TimeInterval = 10) {
+        self.socketPath = socketPath
+        self.timeout = timeout
+    }
+
+    public func send(_ request: EngineRequest) async throws -> EngineResponse {
+        let path = socketPath
+        let timeout = timeout
+        return try await Task.detached {
+            try Self.exchange(request, socketPath: path, timeout: timeout)
+        }.value
+    }
+
+    static func exchange(_ request: EngineRequest, socketPath: String, timeout: TimeInterval) throws -> EngineResponse {
+        let fd = socket(AF_UNIX, SOCK_STREAM, 0)
+        guard fd >= 0 else { throw OrigamiError.storage("socket() : \(String(cString: strerror(errno)))") }
+        defer { close(fd) }
+
+        var tv = timeval(tv_sec: Int(timeout), tv_usec: 0)
+        setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, socklen_t(MemoryLayout<timeval>.size))
+        setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, socklen_t(MemoryLayout<timeval>.size))
+        var noSigPipe: Int32 = 1
+        setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &noSigPipe, socklen_t(MemoryLayout<Int32>.size))
+
+        var address = sockaddr_un()
+        address.sun_family = sa_family_t(AF_UNIX)
+        let capacity = MemoryLayout.size(ofValue: address.sun_path)
+        guard socketPath.utf8.count < capacity else { throw OrigamiError.storage("chemin de socket trop long") }
+        withUnsafeMutableBytes(of: &address.sun_path) { buffer in
+            buffer.copyBytes(from: socketPath.utf8)
+            buffer[socketPath.utf8.count] = 0
+        }
+        let connected = withUnsafePointer(to: &address) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                connect(fd, $0, socklen_t(MemoryLayout<sockaddr_un>.size))
+            }
+        }
+        guard connected == 0 else {
+            throw EngineError.unreachable(socketPath, String(cString: strerror(errno)))
+        }
+
+        var head = "\(request.method) \(request.path) HTTP/1.1\r\nHost: docker\r\nUser-Agent: Origami\r\nConnection: close\r\n"
+        if let body = request.body {
+            head += "Content-Type: application/json\r\nContent-Length: \(body.count)\r\n"
+        } else if request.method != "GET" {
+            head += "Content-Length: 0\r\n"
+        }
+        head += "\r\n"
+        try writeAll(fd, Data(head.utf8) + (request.body ?? Data()))
+
+        var raw = Data()
+        var buffer = [UInt8](repeating: 0, count: 64 * 1024)
+        while true {
+            let count = read(fd, &buffer, buffer.count)
+            if count > 0 {
+                raw.append(buffer, count: count)
+            } else if count == 0 {
+                break
+            } else {
+                throw OrigamiError.storage("lecture du socket : \(String(cString: strerror(errno)))")
+            }
+        }
+        return try HTTPResponseParser.parse(raw)
+    }
+
+    private static func writeAll(_ fd: Int32, _ data: Data) throws {
+        try data.withUnsafeBytes { buffer in
+            var offset = 0
+            while offset < buffer.count {
+                let written = write(fd, buffer.baseAddress! + offset, buffer.count - offset)
+                guard written > 0 else { throw OrigamiError.storage("écriture du socket : \(String(cString: strerror(errno)))") }
+                offset += written
+            }
+        }
+    }
+}
+
+enum HTTPResponseParser {
+    static func parse(_ raw: Data) throws -> EngineResponse {
+        guard let separator = raw.range(of: Data("\r\n\r\n".utf8)) else {
+            throw OrigamiError.storage("réponse HTTP incomplète")
+        }
+        let headText = String(decoding: raw[raw.startIndex..<separator.lowerBound], as: UTF8.self)
+        var lines = headText.components(separatedBy: "\r\n")
+        let statusLine = lines.removeFirst().split(separator: " ")
+        guard statusLine.count >= 2, let status = Int(statusLine[1]) else {
+            throw OrigamiError.storage("ligne de statut HTTP invalide")
+        }
+        var headers: [String: String] = [:]
+        for line in lines {
+            guard let colon = line.firstIndex(of: ":") else { continue }
+            headers[line[..<colon].lowercased()] = line[line.index(after: colon)...].trimmingCharacters(in: .whitespaces)
+        }
+        var body = Data(raw[separator.upperBound...])
+        if headers["transfer-encoding"]?.lowercased().contains("chunked") == true {
+            body = try dechunk(body)
+        }
+        return EngineResponse(status: status, headers: headers, body: body)
+    }
+
+    static func dechunk(_ data: Data) throws -> Data {
+        var result = Data()
+        var index = data.startIndex
+        let crlf = Data("\r\n".utf8)
+        while index < data.endIndex {
+            guard let lineEnd = data.range(of: crlf, in: index..<data.endIndex) else { break }
+            let sizeText = String(decoding: data[index..<lineEnd.lowerBound], as: UTF8.self)
+                .split(separator: ";").first.map(String.init) ?? ""
+            guard let size = Int(sizeText.trimmingCharacters(in: .whitespaces), radix: 16) else {
+                throw OrigamiError.storage("taille de bloc HTTP invalide")
+            }
+            if size == 0 { break }
+            let start = lineEnd.upperBound
+            let end = data.index(start, offsetBy: size, limitedBy: data.endIndex) ?? data.endIndex
+            result.append(data[start..<end])
+            index = data.index(end, offsetBy: 2, limitedBy: data.endIndex) ?? data.endIndex
+        }
+        return result
+    }
+}
+
+public enum EngineError: Error, LocalizedError, Equatable {
+    case unreachable(String, String)
+    case api(Int, String)
+
+    public var errorDescription: String? {
+        switch self {
+        case .unreachable(let path, let reason): "Moteur injoignable (\(path)) : \(reason)"
+        case .api(let status, let message): "Le moteur a refusé la demande (\(status)) : \(message)"
+        }
+    }
+}

@@ -161,6 +161,36 @@ final class FoldingTable {
         return Result { try origamist.planInterlock(source, into: target, in: sheet, mends: mends) }
     }
 
+    /// Brouillon éditable de la tête d'une branche, pour l'établi.
+    func draft(of flap: Flap) -> SketchDraft {
+        guard let origamist, let sheet = sheets.first(where: { $0.id == flap.sheetID }),
+              let pattern = try? origamist.pattern(at: flap.name, in: sheet)
+        else { return SketchDraft() }
+        return SketchDraft(pattern.sketch())
+    }
+
+    /// Ce que changerait le brouillon s'il était enregistré sur la branche.
+    func preview(_ draft: SketchDraft, on flap: Flap) -> Result<FoldDiagram, Error> {
+        guard let origamist, let sheet = sheets.first(where: { $0.id == flap.sheetID }) else {
+            return .failure(OrigamiError.notFound("projet"))
+        }
+        return Result {
+            let head = try origamist.pattern(at: flap.name, in: sheet)
+            let pattern = try draft.sketch().crease(kind: sheet.kind, previous: head)
+            return Diagrammer.diagram(from: head, to: pattern)
+        }
+    }
+
+    /// Enregistre le brouillon comme nouvelle version. Retourne l'erreur à afficher, s'il y en a une.
+    func commit(_ draft: SketchDraft, message: String, on flap: Flap) -> String? {
+        do {
+            let data = try CanonicalJSON.prettyEncode(try draft.sketch())
+            return commit(String(decoding: data, as: UTF8.self), message: message, on: flap)
+        } catch {
+            return error.localizedDescription
+        }
+    }
+
     /// Esquisse éditable de la tête d'une branche.
     func sketchText(of flap: Flap) -> String {
         guard let origamist, let sheet = selectedSheet,

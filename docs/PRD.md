@@ -1,7 +1,7 @@
 # Origami — PRD et architecture détaillée
 
-**Version :** 1.1
-**Périmètre :** Origami Pod Branching
+**Version :** 1.2
+**Périmètre :** Origami — runtime de conteneurs, VM Linux et Kubernetes pour macOS, avec versionnement d'environnements façon GitHub
 **Statut :** Décisions structurantes intégrées, incohérences de la v1.0 arbitrées
 **Document source :** `analyse/ForgeStack_Pod_Branching_PRD.md` (v1.0, nom de travail « ForgeStack »)
 
@@ -33,6 +33,8 @@
 | A16 | Suppression d'une branche avec descendants | Non traitée | Une branche est une référence : la supprimer ne supprime pas les commits encore atteignables par d'autres branches. Les objets orphelins sont collectés après la période de rétention | §3.1, §5.4 |
 | A17 | Changements non commités | Non traités | Notion d'**état de travail** : Origami détecte la dérive entre l'environnement vivant et le commit `HEAD` | §3.4 |
 | A18 | Poste de développement | L'équipe développe aujourd'hui sur Mac Intel | Le produit cible Apple Silicon, mais le développement se fait aussi sur Intel : le cœur (domaine, graphe, diff, merge, persistance, CLI) est indépendant de l'architecture ; seules les briques de virtualisation et de stockage dans la VM seront validées sur Apple Silicon | §12.1 |
+| A20 | Positionnement | Le PRD ne décrivait que la fonction de branching | Origami est une **alternative à OrbStack** : runtime local complet (conteneurs compatibles Docker, machines Linux, Kubernetes) dont l'élément différenciant est le versionnement d'environnements façon GitHub (branches, demandes de fusion, vérifications, lien Git, forks). Socle plateforme et logique GitHub ajoutés | §19, §20 |
+| A21 | Ordre de développement | — | Deux pistes menées en parallèle : interface et adaptateur **API Docker** (pilotant tout moteur compatible pendant le développement), et **moteur Origami** (VM Virtualization.framework) qui le remplacera derrière le même contrat | §19.3 |
 | A19 | Vocabulaire du code | — | Les types Swift reprennent le vocabulaire de l'origami ; l'interface et la CLI gardent le vocabulaire de Git | §4.5 |
 
 ---
@@ -1506,3 +1508,85 @@ Prochaines étapes :
 | Team / Enterprise | Mode Team, RBAC, approbations, audit centralisé, politiques | Équipes et organisations |
 
 Les prix et les limites de l'offre Free seront fixés après la bêta du jalon M1.
+
+## 19. Socle plateforme : alternative à OrbStack
+
+### 19.1 Positionnement
+
+Origami se pose en concurrent direct d'OrbStack, Docker Desktop et Colima sur macOS : un runtime local rapide et léger pour les conteneurs, les machines Linux et Kubernetes. La différence : chaque environnement est **versionné comme un dépôt GitHub** (§20).
+
+| Capacité | OrbStack / Docker Desktop | Origami |
+|----------|---------------------------|---------|
+| Conteneurs compatibles Docker (CLI, Compose, socket) | Oui | Oui |
+| Machines Linux complètes | OrbStack | Oui |
+| Kubernetes local | Oui | Oui (k3s) |
+| Domaines locaux et ports | Oui | Oui (`*.origami.internal`) |
+| Branches d'environnement, commits, diff | Non | **Oui** |
+| Demandes de fusion avec vérifications | Non | **Oui** |
+| Lien branche Git ↔ branche d'environnement | Non | **Oui** |
+| Forks et partage d'environnements | Non | **Oui** |
+
+### 19.2 Fonctions du socle
+
+| Domaine | Fonctions | Jalon |
+|---------|-----------|-------|
+| Conteneurs | Liste, démarrer, arrêter, redémarrer, supprimer, inspecter, logs en continu, terminal (exec), statistiques CPU/mémoire/réseau, ports publiés, ouverture dans le navigateur | M1 |
+| Compose | Projets Compose détectés et regroupés, démarrage/arrêt d'une stack | M1 |
+| Images | Liste, taille, tirage (pull), suppression, nettoyage | M1 |
+| Volumes | Liste, taille, conteneurs utilisateurs, suppression, parcours des fichiers | M1 |
+| Réseaux | Liste, conteneurs connectés | M1 |
+| Compatibilité Docker | Socket `~/.origami/run/docker.sock`, contexte `docker context use origami` | M1 (moteur Origami) |
+| Machines Linux | Créer, démarrer, arrêter une distribution (Ubuntu, Debian, Alpine…), shell, partage du dossier personnel | M2 |
+| Kubernetes | Cluster k3s à la demande, pods, services, logs | M2 |
+| Réseau | Ports sur `localhost`, domaines `<conteneur>.origami.internal`, accès depuis la VM aux services de l'hôte | M1 (moteur Origami) |
+| Fichiers | Partage virtiofs du dossier personnel, montages de volumes | M1 (moteur Origami) |
+| Barre des menus | État du moteur, conteneurs en cours, démarrage/arrêt rapide | M1 |
+| Ressources | Réglage CPU/mémoire/disque de la VM, arrêt automatique au repos | M1 |
+
+### 19.3 Moteurs
+
+Un contrat unique (`ContainerEngine`) est implémenté par deux moteurs :
+
+| Moteur | Rôle | Statut |
+|--------|------|--------|
+| **Adaptateur API Docker** | Pilote un moteur compatible existant (OrbStack, Docker Desktop, Colima) par son socket Unix. Sert au développement de l'interface et du branching, et d'option « apporter son moteur » | Piste A |
+| **Moteur Origami** | VM Linux Virtualization.framework, agent invité, containerd, API Docker exposée sur un socket de l'hôte, virtiofs, vsock | Piste B |
+
+Le moteur Origami devient le moteur par défaut dès qu'il atteint la parité avec l'adaptateur sur les fonctions M1.
+
+## 20. Logique GitHub
+
+| Concept GitHub | Équivalent Origami | Type du code |
+|----------------|--------------------|--------------|
+| Dépôt | Projet | `Sheet` |
+| Branche | Branche d'environnement | `Flap` |
+| Commit | Version | `Crease` |
+| Pull request | **Demande de fusion** | `InterlockRequest` |
+| Commentaire de revue | Note | `Note` |
+| Approbation | Approbation | `Review` |
+| GitHub Actions / checks | **Vérifications** : démarrage de l'environnement résultat, healthchecks, scripts | `Inspection` |
+| Lien avec Git | Projet rattaché à un dépôt ; une branche Git ↔ une branche d'environnement | `RepositoryLink` |
+| Fork / clone | Fork d'environnement ; partage par **enveloppe** (fichier `.origami`) | `Envelope` |
+
+### 20.1 Demandes de fusion
+
+Cycle : **ouverte → (vérifications) → approuvée → fusionnée**, ou **fermée** sans fusion.
+
+- Une demande porte une branche source, une branche cible, un titre, une description, l'auteur.
+- Elle affiche le diff à trois voies et les conflits en temps réel ; elle est bloquée tant que des conflits ne sont pas résolus.
+- Les vérifications s'exécutent sur l'environnement résultat (configuration fusionnée) : chaque vérification a un statut `en attente`, `en cours`, `réussie`, `échouée`.
+- Les notes de discussion peuvent viser une ressource ou un champ.
+- La branche cible protégée exige une approbation (mode Team) ou une confirmation (mode Local).
+- La fusion crée le commit de merge (§3.6) et ferme la demande.
+
+### 20.2 Lien avec un dépôt Git
+
+- Un projet peut être rattaché à un dossier contenant un dépôt Git.
+- Origami observe les branches Git : une nouvelle branche Git peut créer automatiquement une branche d'environnement depuis `main`.
+- Changer de branche Git (`git checkout`) peut basculer la branche d'environnement active.
+- La configuration peut être lue depuis un fichier du dépôt (`origami.json`, `compose.yaml`).
+
+### 20.3 Forks et partage
+
+- **Enveloppe :** export d'une branche (historique des versions et patrons, sans secrets ni données par défaut) dans un fichier `.origami`.
+- **Fork :** import d'une enveloppe comme nouveau projet ou nouvelle branche, en conservant les identités de ressources pour permettre un merge ultérieur.

@@ -16,6 +16,7 @@ let package = Package(
     ],
     targets: [
         .target(name: "OrigamiCore", path: "Packages/OrigamiCore/Sources"),
+        .target(name: "OrigamiEngine", dependencies: ["OrigamiCore"], path: "Packages/OrigamiEngine/Sources"),
         .target(name: "OrigamiDomain", dependencies: ["OrigamiCore"], path: "Packages/OrigamiDomain/Sources"),
         .target(name: "OrigamiDiff", dependencies: ["OrigamiDomain"], path: "Packages/OrigamiDiff/Sources"),
         .target(name: "OrigamiMerge", dependencies: ["OrigamiDomain", "OrigamiDiff"], path: "Packages/OrigamiMerge/Sources"),
@@ -52,12 +53,14 @@ let package = Package(
                 "OrigamiMerge",
                 "OrigamiBranching",
                 "OrigamiPersistence",
+                "OrigamiEngine",
             ],
             path: "Applications/Origami",
             linkerSettings: [.linkedFramework("LocalAuthentication")]
         ),
 
         .testTarget(name: "OrigamiCoreTests", dependencies: ["OrigamiCore"], path: "Packages/OrigamiCore/Tests"),
+        .testTarget(name: "OrigamiEngineTests", dependencies: ["OrigamiEngine"], path: "Packages/OrigamiEngine/Tests"),
         .testTarget(name: "OrigamiDomainTests", dependencies: ["OrigamiDomain"], path: "Packages/OrigamiDomain/Tests"),
         .testTarget(name: "OrigamiDiffTests", dependencies: ["OrigamiDiff"], path: "Packages/OrigamiDiff/Tests"),
         .testTarget(name: "OrigamiMergeTests", dependencies: ["OrigamiMerge"], path: "Packages/OrigamiMerge/Tests"),
