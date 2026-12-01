@@ -11,6 +11,11 @@ struct OrigamiApp: App {
     init() {
         // Lancée hors d'un bundle .app (swift run), l'app doit se déclarer comme application régulière.
         NSApplication.shared.setActivationPolicy(.regular)
+        // Couleur d'accent propre à l'app (jaune système, le plus proche de l'or kin) : la sélection
+        // des listes système (barre latérale) suit l'accent de l'app, pas celui choisi dans Réglages.
+        UserDefaults.standard.set(2, forKey: "AppleAccentColor")
+        UserDefaults.standard.set("1.000000 0.874510 0.701961 Yellow", forKey: "AppleHighlightColor")
+
         // Outil de développement : forcer l'apparence (ORIGAMI_APPEARANCE=dark|light).
         switch ProcessInfo.processInfo.environment["ORIGAMI_APPEARANCE"] {
         case "dark": NSApplication.shared.appearance = NSAppearance(named: .darkAqua)

@@ -45,7 +45,25 @@ struct GraphView: View {
     private func canvas(_ map: FoldMap, pattern: CreasePattern, sheet: Sheet, current: String?) -> some View {
         let size = CGSize(width: map.width + FoldMap.columnWidth + Self.inset.x * 2, height: map.height + FoldMap.rowHeight + Self.inset.y * 2)
         let groups = repositoryGroups(map, sheet: sheet)
-        return ScrollView([.horizontal, .vertical]) {
+        // La carte s'ajuste à la largeur disponible (jamais agrandie) : tout le schéma d'un coup d'œil.
+        return GeometryReader { proxy in
+            // Lisible avant tout : au-dessous de 75 %, on fait défiler plutôt que de rétrécir encore.
+            let scale = min(1, max(0.75, (proxy.size.width - 16) / size.width))
+            ScrollView([.horizontal, .vertical]) {
+                mapContent(map, pattern: pattern, sheet: sheet, current: current, size: size, groups: groups)
+                    .scaleEffect(scale, anchor: .topLeading)
+                    .frame(width: size.width * scale, height: size.height * scale, alignment: .topLeading)
+                    .frame(minWidth: proxy.size.width, minHeight: proxy.size.height, alignment: .topLeading)
+            }
+        }
+        .background { DotGrid() }
+        .safeAreaInset(edge: .top, spacing: 0) { PressStrip().padding(.bottom, 10) }
+        .safeAreaInset(edge: .bottom, spacing: 0) { legend }
+    }
+
+    private func mapContent(_ map: FoldMap, pattern: CreasePattern, sheet: Sheet, current: String?, size: CGSize,
+                            groups: [RepositoryFrame.Group]) -> some View {
+        Group {
             ZStack(alignment: .topLeading) {
                 // Cadres des dépôts, derrière tout le reste.
                 ForEach(groups, id: \.name) { group in
@@ -85,9 +103,6 @@ struct GraphView: View {
             }
             .frame(width: size.width, height: size.height, alignment: .topLeading)
         }
-        .background { DotGrid() }
-        .safeAreaInset(edge: .top, spacing: 0) { PressStrip().padding(.bottom, 10) }
-        .safeAreaInset(edge: .bottom, spacing: 0) { legend }
     }
 
     static func cardSize(_ node: FoldMap.Node) -> CGSize {
@@ -128,14 +143,17 @@ struct GraphView: View {
     }
 
     private var legend: some View {
+        ScrollView(.horizontal) {
         HStack(spacing: 18) {
             legendItem("trafic depuis le Mac", .http)
             legendItem("connexion déduite de l'environnement", .network)
             legendItem("pli vallée : dépend de", .dependsOn)
             legendItem("volume", .volume)
             legendItem("secret", .secret)
-            Spacer()
         }
+        .fixedSize()
+        }
+        .scrollIndicators(.never)
         .font(.system(size: 11))
         .foregroundStyle(Kami.inkFaint)
         .padding(.horizontal, 18)
@@ -168,6 +186,16 @@ struct GraphView: View {
         case .dependsOn: [5, 3.5]
         case .volume: [2, 3]
         case .secret: [7, 2.5, 1.5, 2.5]
+        }
+    }
+
+    static func kindName(_ kind: FoldMap.Edge.Kind) -> String {
+        switch kind {
+        case .http: "HTTP"
+        case .network: "réseau"
+        case .dependsOn: "dépend de"
+        case .volume: "volume"
+        case .secret: "secret"
         }
     }
 
@@ -277,7 +305,7 @@ private struct MapCard: View {
             VStack(alignment: .leading, spacing: 4) {
                 Text("Mac").font(.system(size: 12, weight: .bold)).foregroundStyle(Kami.kin)
                 ForEach(map.edges.filter { $0.from == node.id && $0.kind == .http }.prefix(3)) { edge in
-                    Text("localhost:\(edge.port.map(String.init) ?? "?")").font(Kami.mono(11)).foregroundStyle(Kami.inkSoft)
+                    Text(verbatim: "localhost:\(edge.port.map(String.init) ?? "?")").font(Kami.mono(11)).foregroundStyle(Kami.inkSoft)
                 }
             }
             .padding(10)
@@ -303,7 +331,7 @@ private struct MapCard: View {
                         Text(node.name).font(.system(size: 14, weight: .bold)).lineLimit(1)
                         Spacer()
                         if let port = node.ports.first(where: \.relayed)?.host {
-                            Text(":\(port)").font(Kami.mono(11)).foregroundStyle(Kami.kin)
+                            Text(verbatim: ":\(port)").font(Kami.mono(11)).foregroundStyle(Kami.kin)
                         } else if !node.ports.isEmpty {
                             Text("interne").font(.system(size: 10.5)).foregroundStyle(Kami.inkFaint)
                         }
@@ -418,7 +446,7 @@ private struct ServicePanel: View {
                     section("Ports") {
                         ForEach(Array(node.ports.enumerated()), id: \.offset) { _, port in
                             HStack {
-                                Text("\(port.host.map(String.init) ?? "libre") → \(port.container)/\(port.proto)").font(Kami.mono(11.5))
+                                Text(verbatim: "\(port.host.map(String.init) ?? "libre") → \(String(port.container))/\(port.proto)").font(Kami.mono(11.5))
                                 Spacer()
                                 if let url = port.url, let link = URL(string: url) {
                                     Link(url.replacingOccurrences(of: "http://", with: ""), destination: link).font(Kami.mono(11)).foregroundStyle(Kami.kin)
@@ -438,7 +466,7 @@ private struct ServicePanel: View {
                         HStack {
                             Text(edge.from == node.id ? "→ \(name(edge.to))" : "← \(name(edge.from))")
                             Spacer()
-                            Text(GraphView.label(edge) ?? edge.kind.rawValue).font(Kami.mono(11)).foregroundStyle(GraphView.color(edge.kind)).lineLimit(1)
+                            Text(GraphView.label(edge) ?? GraphView.kindName(edge.kind)).font(Kami.mono(11)).foregroundStyle(GraphView.color(edge.kind)).lineLimit(1)
                         }
                         .font(.system(size: 12.5))
                         .padding(.horizontal, 10).padding(.vertical, 7)
