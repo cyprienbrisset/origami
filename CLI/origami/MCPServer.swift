@@ -5,6 +5,7 @@ import OrigamiCore
 import OrigamiDiff
 import OrigamiDomain
 import OrigamiEngine
+import OrigamiGit
 import OrigamiMerge
 import OrigamiPress
 
@@ -163,6 +164,8 @@ final class MCPServer {
              properties: ["project": project, "from": string("Référence de départ"), "to": string("Référence d'arrivée")], required: ["project", "from", "to"]),
         Tool(name: "history", description: "Historique des commits d'une référence (défaut : branche active).",
              properties: ["project": project, "ref": string("Référence"), "limit": integer("Nombre maximal (défaut 20)")], required: ["project"]),
+        Tool(name: "project_graph", description: "Schéma de connexion d'une configuration (lecture seule) : nœuds (Mac, services, bases, volumes, secrets) avec image ou build (dépôt, ref, SHA), ports et URL, limites de ressources ; arêtes typées (http, network avec variable et port, dependsOn, volume, secret) ; disposition en colonnes avec coordonnées.",
+             properties: ["project": project, "ref": string("Référence (défaut : branche active)")], required: ["project"]),
         Tool(name: "list_tags", description: "Lister les tags d'un projet (versions marquées comme stables).",
              properties: ["project": project], required: ["project"]),
         Tool(name: "audit_log", description: "Dernières entrées du journal d'audit d'un projet (lecture seule), de la plus ancienne à la plus récente.",
@@ -341,6 +344,12 @@ final class MCPServer {
             let sheet = try sheet(arguments)
             return diagram(try origamist.diagram(from: try arguments.string("from"), to: try arguments.string("to"), in: sheet))
 
+        case "project_graph":
+            let sheet = try sheet(arguments)
+            let ref = try arguments.optionalString("ref") ?? origamist.activeFlap(of: sheet).name
+            let pattern = try origamist.pattern(at: ref, in: sheet)
+            return try json(FoldMap.make(pattern, revisions: await GraphCommand.revisions(sheet, pattern)))
+
         case "history":
             let sheet = try sheet(arguments)
             let ref = try arguments.optionalString("ref") ?? origamist.activeFlap(of: sheet).name
@@ -365,7 +374,8 @@ final class MCPServer {
             for flap in flaps { patterns[flap.id] = try origamist.pattern(at: flap.name, in: sheet) }
             let plan = try PressPlan.make(project: sheet.name, sheetID: sheet.id,
                                           flaps: Dictionary(uniqueKeysWithValues: flaps.map { ($0.id, $0.name) }),
-                                          active: sheet.activeFlapID, patterns: patterns, secrets: KeychainSecretStore())
+                                          active: sheet.activeFlapID, patterns: patterns, secrets: KeychainSecretStore(),
+                                          sources: try ReamDesk.forProject(origamist, sheet))
             let report = try await press.apply(plan)
             let containers = plan.plies.plies.filter { $0.kind == .container }
             return .object([
@@ -380,7 +390,8 @@ final class MCPServer {
             let sheet = try sheet(arguments)
             let ref = try arguments.optionalString("ref") ?? origamist.activeFlap(of: sheet).name
             let info = try await Sandboxes(engine: try engine())
-                .create(project: sheet.name, ref: ref, pattern: try origamist.pattern(at: ref, in: sheet), secrets: KeychainSecretStore())
+                .create(project: sheet.name, ref: ref, pattern: try origamist.pattern(at: ref, in: sheet), secrets: KeychainSecretStore(),
+                        sources: try ReamDesk.forProject(origamist, sheet))
             return try json(info)
 
         case "sandbox_list":
@@ -456,7 +467,8 @@ final class MCPServer {
             let plan = try origamist.plan(of: request, in: sheet)
             guard plan.result.isClean else { throw ToolError("la demande a des conflits : résolvez-les avant l'essai") }
             let outcome = await Trial(engine: try engine()).run(project: sheet.name, id: UUID(), pattern: plan.result.pattern,
-                                                               baseline: try origamist.pattern(at: target.name, in: sheet), secrets: KeychainSecretStore())
+                                                               baseline: try origamist.pattern(at: target.name, in: sheet), secrets: KeychainSecretStore(),
+                                                               sources: try ReamDesk.forProject(origamist, sheet))
             try origamist.recordInspection(number, in: sheet, passed: outcome.passed, detail: outcome.detail,
                                            source: source.headCreaseID, target: target.headCreaseID)
             return .object(["passed": .bool(outcome.passed), "detail": .string(outcome.detail)])

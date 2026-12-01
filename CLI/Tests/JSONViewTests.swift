@@ -114,4 +114,15 @@ struct MCPReadOnlyToolsTests {
         let tags = try await server.call("list_tags", .init(["project": "shop"]))
         #expect(tags == .array([]))
     }
+
+    @Test func projectGraphDescribesTheConnections() async throws {
+        let (origamist, _) = try shop()
+        let server = MCPServer(origamist: origamist)
+        #expect(MCPServer.tools.contains { $0.name == "project_graph" })
+        let graph = try await server.call("project_graph", .init(["project": "shop", "ref": "main"])).objectValue ?? [:]
+        let nodes = (graph["nodes"]?.arrayValue ?? []).compactMap { $0.objectValue?["id"]?.stringValue }
+        #expect(Set(nodes) == ["container/api", "container/db"])
+        let edges = (graph["edges"]?.arrayValue ?? []).compactMap { $0.objectValue?["kind"]?.stringValue }
+        #expect(edges == ["dependsOn"])
+    }
 }

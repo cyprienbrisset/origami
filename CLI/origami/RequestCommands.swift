@@ -5,6 +5,7 @@ import OrigamiCore
 import OrigamiDiff
 import OrigamiDomain
 import OrigamiEngine
+import OrigamiGit
 import OrigamiPress
 
 struct RequestCommand: AsyncParsableCommand {
@@ -120,7 +121,8 @@ struct RequestCommand: AsyncParsableCommand {
             print("Essai de la demande #\(number) (\(source.name) → \(target.name))…")
             let outcome = await Trial(engine: DockerEngine(socketPath: EngineLocator.socketPath))
                 .run(project: sheet.name, id: UUID(), pattern: plan.result.pattern,
-                     baseline: try origamist.pattern(at: target.name, in: sheet), secrets: KeychainSecretStore())
+                     baseline: try origamist.pattern(at: target.name, in: sheet), secrets: KeychainSecretStore(),
+                     sources: try ReamDesk.forProject(origamist, sheet))
             try origamist.recordInspection(number, in: sheet, passed: outcome.passed, detail: outcome.detail,
                                            source: source.headCreaseID, target: target.headCreaseID)
             print((outcome.passed ? Style.green("✓ réussi") : Style.red("✗ échoué")) + " — " + Style.cleanLine(outcome.detail))
