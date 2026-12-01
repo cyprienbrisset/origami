@@ -269,7 +269,7 @@ struct MendChoice: Equatable {
 }
 
 /// Les déchirures (conflits) et leur réparation.
-private struct TearsView: View {
+struct TearsView: View {
     let tears: [Tear]
     @Binding var choices: [String: MendChoice]
 

@@ -46,6 +46,8 @@ struct ContentView: View {
                         DetailPane()
                             .frame(minWidth: 360, idealWidth: 440, maxWidth: 520)
                     }
+                case .requests:
+                    RequestsView()
                 case .containers, .images, .volumes, .networks:
                     EnginePlace(place: table.place)
                 }
@@ -80,6 +82,7 @@ struct ContentView: View {
                 case .editor(let flap): CreaseEditorSheet(flap: flap)
                 case .interlock(let source): InterlockSheet(initialSource: source)
                 case .compare: CompareSheet()
+                case .newRequest(let source): NewRequestSheet(initialSource: source)
                 }
             }
             .environment(table)
@@ -175,7 +178,7 @@ private struct TopBar: View {
         HStack(spacing: 14) {
             // Place des boutons de fenêtre (fermer, réduire, agrandir).
             Color.clear.frame(width: 64)
-            if table.place == .project {
+            if table.place == .project || table.place == .requests {
                 ProjectMenu()
             } else {
                 Text(table.place.title).font(Kami.font(16, .bold))
@@ -187,10 +190,10 @@ private struct TopBar: View {
                         Label("Nouvelle branche", systemImage: "arrow.triangle.branch")
                     }
                     .help("Nouvelle branche (⇧⌘B)")
-                    Button { table.presentation = .interlock(source: nil) } label: {
-                        Label("Fusionner", systemImage: "arrow.triangle.merge")
+                    Button { table.presentation = .newRequest(source: table.selectedFlap?.name) } label: {
+                        Label("Nouvelle demande de fusion", systemImage: "arrow.triangle.pull")
                     }
-                    .help("Fusionner une branche dans une autre (⇧⌘M)")
+                    .help("Proposer de fusionner une branche dans une autre (⇧⌘M)")
                     Button { table.presentation = .compare } label: {
                         Label("Comparer", systemImage: "arrow.left.arrow.right")
                     }
@@ -298,6 +301,7 @@ extension Place {
         case .volumes: "Volumes"
         case .networks: "Réseaux"
         case .project: "Projet"
+        case .requests: "Demandes de fusion"
         }
     }
 
@@ -308,6 +312,7 @@ extension Place {
         case .volumes: "externaldrive"
         case .networks: "point.3.connected.trianglepath.dotted"
         case .project: "arrow.triangle.branch"
+        case .requests: "arrow.triangle.pull"
         }
     }
 }
@@ -341,7 +346,7 @@ private struct EnginePlace: View {
             case .images: ImagesView()
             case .volumes: VolumesView()
             case .networks: NetworksView()
-            case .project: EmptyView()
+            case .project, .requests: EmptyView()
             }
         }
     }

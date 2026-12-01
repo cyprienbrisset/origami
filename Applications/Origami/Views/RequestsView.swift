@@ -1,0 +1,359 @@
+import OrigamiBranching
+import OrigamiDiff
+import OrigamiDomain
+import OrigamiMerge
+import SwiftUI
+
+extension InterlockRequest.Status {
+    var label: String {
+        switch self {
+        case .open: "Ouverte"
+        case .merged: "Fusionnée"
+        case .closed: "Fermée"
+        }
+    }
+
+    var paper: Kami.Paper {
+        switch self {
+        case .open: Kami.paper(0)
+        case .merged: Kami.paper(1)
+        case .closed: Kami.nezumi
+        }
+    }
+}
+
+/// Les demandes de fusion d'un projet : liste à gauche, demande sélectionnée à droite.
+struct RequestsView: View {
+    @Environment(FoldingTable.self) private var table
+    @State private var showAll = false
+
+    var body: some View {
+        if let sheet = table.selectedSheet {
+            let requests = table.requests(of: sheet).filter { showAll || $0.status == .open }
+            HStack(spacing: 0) {
+                VStack(alignment: .leading, spacing: 0) {
+                    HStack(spacing: 6) {
+                        ChoiceButton(title: "Ouvertes", isOn: !showAll) { showAll = false }
+                        ChoiceButton(title: "Toutes", isOn: showAll) { showAll = true }
+                        Spacer()
+                        Button { table.presentation = .newRequest(source: table.selectedFlap?.name) } label: {
+                            Label("Nouvelle demande", systemImage: "plus")
+                        }
+                        .buttonStyle(ToolButtonStyle())
+                        .help("Nouvelle demande de fusion (⇧⌘M)")
+                    }
+                    .padding(16)
+                    CreaseRule(axis: .horizontal)
+                    if requests.isEmpty {
+                        EmptyState(
+                            title: showAll ? "Aucune demande" : "Aucune demande ouverte",
+                            message: "Proposez de fusionner une branche : la demande montre ses changements, ses vérifications et sa discussion avant la fusion.",
+                            action: ("Nouvelle demande", { table.presentation = .newRequest(source: table.selectedFlap?.name) })
+                        )
+                    } else {
+                        ScrollView {
+                            LazyVStack(spacing: 2) {
+                                ForEach(requests) { request in
+                                    RequestRow(request: request, isSelected: table.selectedRequest == request.number)
+                                        .onTapGesture { table.selectedRequest = request.number }
+                                }
+                            }
+                            .padding(10)
+                        }
+                    }
+                }
+                .frame(width: 360)
+                CreaseRule(axis: .vertical)
+                if let number = table.selectedRequest ?? requests.first?.number,
+                   let request = table.requests(of: sheet).first(where: { $0.number == number }) {
+                    RequestDetail(request: request)
+                        .id("\(request.id)-\(table.revision)")
+                        .padding(18)
+                } else {
+                    EmptyState(title: "Aucune demande sélectionnée", message: "Choisissez une demande dans la liste.")
+                }
+            }
+        }
+    }
+}
+
+private struct RequestRow: View {
+    @Environment(FoldingTable.self) private var table
+    let request: InterlockRequest
+    let isSelected: Bool
+
+    var body: some View {
+        let names = table.flapNames(of: request)
+        HStack(alignment: .top, spacing: 12) {
+            FoldedSquare(paper: request.status.paper, size: 13).padding(.top, 3)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(request.title).font(Kami.font(13.5, isSelected ? .bold : .regular)).lineLimit(2)
+                Text("#\(request.number) · \(names.source) → \(names.target)")
+                    .font(Kami.font(11.5))
+                    .foregroundStyle(Kami.inkSoft)
+                Text("\(request.status.label), \(request.updatedAt.formatted(.relative(presentation: .named)))")
+                    .font(Kami.font(11))
+                    .foregroundStyle(Kami.inkFaint)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(12)
+        .background {
+            if isSelected { PaperSheet(fold: 10, back: request.status.paper.face) { Color.clear } }
+        }
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+    }
+}
+
+/// Page d'une demande : description, vérifications, changements, conflits, discussion, actions.
+private struct RequestDetail: View {
+    @Environment(FoldingTable.self) private var table
+    let request: InterlockRequest
+    @State private var choices: [String: MendChoice] = [:]
+    @State private var draft = ""
+    @State private var merging = false
+
+    var body: some View {
+        let names = table.flapNames(of: request)
+        let paper = request.status.paper
+        let mends = choices.compactMapValues(\.mend)
+        let plan = request.status == .open ? table.plan(of: request, mends: mends) : nil
+        let bare = request.status == .open ? try? table.plan(of: request, mends: [:]).get() : nil
+        let unresolved = (try? plan?.get())?.result.tears ?? []
+        let checks = table.checks(of: request)
+
+        PaperSheet(fold: 24, back: paper.face) {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 26) {
+                    // En-tête
+                    VStack(alignment: .leading, spacing: 10) {
+                        HStack(spacing: 8) {
+                            Text(request.status.label)
+                                .font(Kami.font(11.5, .bold))
+                                .foregroundStyle(paper.text)
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 2)
+                                .background(PaperStrip(paper: paper))
+                            Text(verbatim: "#\(request.number)").font(Kami.mono(12)).foregroundStyle(Kami.inkSoft)
+                        }
+                        Text(request.title)
+                            .font(Kami.font(21, .bold))
+                            .fixedSize(horizontal: false, vertical: true)
+                        Text("\(request.author) propose de fusionner \(names.source) dans \(names.target), \(request.createdAt.formatted(.relative(presentation: .named)))")
+                            .font(Kami.font(12))
+                            .foregroundStyle(Kami.inkSoft)
+                        if !request.body.isEmpty {
+                            Text(request.body).lineSpacing(3).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+
+                    if !checks.isEmpty {
+                        Block(title: "Vérifications") {
+                            ForEach(checks) { check in
+                                HStack(alignment: .top, spacing: 10) {
+                                    Image(systemName: check.status == .passed ? "checkmark" : (check.status == .failed ? "xmark" : "ellipsis"))
+                                        .font(.system(size: 11, weight: .bold))
+                                        .foregroundStyle(check.status == .passed ? Kami.added : Kami.removed)
+                                        .frame(width: 14)
+                                        .padding(.top, 2)
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(check.title).font(Kami.font(13, .semibold))
+                                        Text(check.detail).font(Kami.font(12)).foregroundStyle(Kami.inkSoft)
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    if case .success(let result) = plan, let target = table.selectedSheet.flatMap({ s in table.flaps(of: s).first { $0.id == request.targetFlapID } }),
+                       let row = table.rows.first(where: { $0.crease.id == target.headCreaseID }), let before = table.pattern(of: row.crease) {
+                        Block(title: "Changements sur \(names.target)") {
+                            DiagramView(diagram: Diagrammer.diagram(from: before, to: result.result.pattern),
+                                        emptyMessage: "La fusion ne change pas la configuration de la cible.")
+                        }
+                    }
+
+                    if let bare, !bare.result.tears.isEmpty {
+                        Block(title: "Conflits") {
+                            TearsView(tears: bare.result.tears, choices: $choices)
+                        }
+                    }
+
+                    Discussion(request: request)
+
+                    if request.status == .open {
+                        Block(title: "Votre message") {
+                            TextEditor(text: $draft)
+                                .font(Kami.font(13))
+                                .scrollContentBackground(.hidden)
+                                .padding(6)
+                                .frame(minHeight: 70)
+                                .background(Kami.board.opacity(0.5))
+                                .overlay(Rectangle().strokeBorder(Kami.crease))
+                            HStack(spacing: 8) {
+                                Button("Commenter") { if table.comment(on: request, draft) { draft = "" } }
+                                    .buttonStyle(PaperButtonStyle())
+                                    .disabled(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                                Button("Approuver") { table.review(request, verdict: .approved, draft); draft = "" }
+                                    .buttonStyle(PaperButtonStyle())
+                                Button("Demander des changements") { table.review(request, verdict: .changesRequested, draft); draft = "" }
+                                    .buttonStyle(PaperButtonStyle())
+                                    .disabled(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                                    .help("Expliquez ce qu'il faut changer")
+                            }
+                        }
+                    }
+
+                    HStack(spacing: 10) {
+                        switch request.status {
+                        case .open:
+                            Button(merging ? "Fusion…" : "Fusionner dans \(names.target)") {
+                                merging = true
+                                Task {
+                                    _ = await table.merge(request, mends: mends)
+                                    merging = false
+                                }
+                            }
+                            .buttonStyle(PaperButtonStyle(prominence: .filled(Kami.paper(1))))
+                            .disabled(merging || !unresolved.isEmpty || (try? plan?.get()) == nil)
+                            .help(unresolved.isEmpty ? "Crée le commit de merge sur \(names.target)" : "Résolvez d'abord les conflits")
+                            Button("Fermer sans fusionner") { table.setOpen(request, false) }
+                                .buttonStyle(PaperButtonStyle())
+                        case .closed:
+                            Button("Rouvrir") { table.setOpen(request, true) }
+                                .buttonStyle(PaperButtonStyle())
+                        case .merged:
+                            if let crease = request.mergedCreaseID {
+                                Label("Fusionnée par le commit \(String(crease.uuidString.prefix(8)).lowercased())", systemImage: "checkmark")
+                                    .font(Kami.font(13, .bold))
+                                    .foregroundStyle(Kami.added)
+                            }
+                        }
+                    }
+                }
+                .padding(28)
+                .padding(.trailing, 12)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .clipShape(DogEarShape(fold: 24))
+        }
+    }
+}
+
+/// Fil de discussion : messages et revues, dans l'ordre.
+private struct Discussion: View {
+    @Environment(FoldingTable.self) private var table
+    let request: InterlockRequest
+
+    private struct Entry: Identifiable {
+        let id: UUID
+        let date: Date
+        let author: String
+        let text: String
+        let verdict: Review.Verdict?
+        let facet: String?
+    }
+
+    var body: some View {
+        let timeline = table.timeline(of: request)
+        let entries = (timeline.notes.map { Entry(id: $0.id, date: $0.createdAt, author: $0.author, text: $0.body, verdict: nil, facet: $0.facet) }
+            + timeline.reviews.map { Entry(id: $0.id, date: $0.createdAt, author: $0.author, text: $0.body, verdict: $0.verdict, facet: nil) })
+            .sorted { $0.date < $1.date }
+        if !entries.isEmpty {
+            Block(title: "Discussion") {
+                ForEach(entries) { entry in
+                    HStack(alignment: .top, spacing: 12) {
+                        Rectangle()
+                            .fill(entry.verdict == .approved ? Kami.added : (entry.verdict == .changesRequested ? Kami.removed : Kami.crease))
+                            .frame(width: 3)
+                        VStack(alignment: .leading, spacing: 4) {
+                            HStack(spacing: 6) {
+                                Text(entry.author).font(Kami.font(12.5, .bold))
+                                if let verdict = entry.verdict {
+                                    Text(verdict == .approved ? "a approuvé" : "demande des changements")
+                                        .font(Kami.font(12))
+                                        .fixedSize()
+                                        .foregroundStyle(verdict == .approved ? Kami.added : Kami.removed)
+                                }
+                                if let facet = entry.facet {
+                                    Text("sur \(facet)").font(Kami.mono(11)).foregroundStyle(Kami.inkSoft)
+                                }
+                                Text(entry.date.formatted(.relative(presentation: .named))).font(Kami.font(11)).foregroundStyle(Kami.inkFaint)
+                            }
+                            if !entry.text.isEmpty {
+                                Text(entry.text).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+                            }
+                        }
+                    }
+                    .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+        }
+    }
+}
+
+/// Bloc titré de la page d'une demande.
+private struct Block<Content: View>: View {
+    let title: String
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text(title).font(Kami.font(12, .bold)).foregroundStyle(Kami.inkSoft).accessibilityAddTraits(.isHeader)
+            content
+        }
+    }
+}
+
+/// Création d'une demande de fusion.
+struct NewRequestSheet: View {
+    @Environment(FoldingTable.self) private var table
+    @Environment(\.dismiss) private var dismiss
+    @State private var source: String
+    @State private var target = ""
+    @State private var title = ""
+    @State private var message = ""
+
+    init(initialSource: String?) {
+        _source = State(initialValue: initialSource ?? "")
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 18) {
+            HStack(spacing: 12) {
+                RefMenu(selection: $source, placeholder: "Branche à fusionner", flapsOnly: true)
+                Text("dans").foregroundStyle(Kami.inkSoft)
+                RefMenu(selection: $target, placeholder: "Branche cible", flapsOnly: true)
+            }
+            Field(label: "Titre") {
+                TextField("", text: $title, prompt: Text("Fusionner \(source.isEmpty ? "la branche" : source) dans \(target.isEmpty ? "la cible" : target)"))
+                    .textFieldStyle(PaperFieldStyle())
+            }
+            Field(label: "Description") {
+                TextEditor(text: $message)
+                    .font(Kami.font(13))
+                    .scrollContentBackground(.hidden)
+                    .padding(6)
+                    .frame(minHeight: 110)
+                    .background(Kami.board.opacity(0.5))
+                    .overlay(Rectangle().strokeBorder(Kami.crease))
+            }
+        }
+        .padding(20)
+        .onAppear {
+            let main = table.selectedSheet.flatMap { sheet in table.flaps(of: sheet).first { $0.name == "main" } }
+            target = main?.name ?? table.selectedSheet.flatMap { table.activeFlap(of: $0)?.name } ?? ""
+            if source == target { source = "" }
+        }
+        .sheetChrome(
+            title: "Nouvelle demande de fusion",
+            action: "Ouvrir la demande",
+            size: CGSize(width: 560, height: 0),
+            disabled: source.isEmpty || target.isEmpty || source == target
+        ) {
+            if table.openRequest(source, into: target, title: title, body: message) { dismiss() }
+        }
+    }
+}

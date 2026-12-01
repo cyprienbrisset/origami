@@ -27,6 +27,7 @@ enum Presentation: Identifiable {
     case editor(Flap)
     case interlock(source: String?)
     case compare
+    case newRequest(source: String?)
 
     var id: String {
         switch self {
@@ -35,6 +36,7 @@ enum Presentation: Identifiable {
         case .editor(let flap): "editor-\(flap.id)"
         case .interlock(let source): "interlock-\(source ?? "")"
         case .compare: "compare"
+        case .newRequest(let source): "newRequest-\(source ?? "")"
         }
     }
 }
@@ -88,6 +90,10 @@ final class FoldingTable {
     var place: Place = .project
     /// Présentation rouverte depuis le menu Aide.
     var showOnboarding = false
+    /// Demande de fusion affichée.
+    var selectedRequest: Int?
+    /// Incrémenté à chaque rechargement : les vues qui lisent le catalogue se mettent à jour.
+    private(set) var revision = 0
 
     init(path: String = ProcessInfo.processInfo.environment["ORIGAMI_PORTFOLIO"] ?? SQLitePortfolio.defaultPath) {
         portfolioPath = path
@@ -218,6 +224,7 @@ final class FoldingTable {
     // MARK: - Rechargement
 
     func reload() {
+        revision += 1
         guard let origamist else { return }
         do {
             sheets = try origamist.portfolio.sheets()
@@ -444,6 +451,84 @@ final class FoldingTable {
             selectedCreaseID = lastCreatedID
             place = .project
         }
+        return ok
+    }
+
+    // MARK: - Demandes de fusion
+
+    func requests(of sheet: Sheet) -> [InterlockRequest] {
+        _ = revision
+        return (try? origamist?.requests(in: sheet)) ?? []
+    }
+
+    func openRequestCount(of sheet: Sheet) -> Int {
+        requests(of: sheet).filter { $0.status == .open }.count
+    }
+
+    func flapNames(of request: InterlockRequest) -> (source: String, target: String) {
+        let (source, target) = (try? origamist?.flaps(of: request)) ?? (nil, nil)
+        return (source?.name ?? "branche supprimée", target?.name ?? "branche supprimée")
+    }
+
+    func timeline(of request: InterlockRequest) -> (notes: [Note], reviews: [Review]) {
+        _ = revision
+        return ((try? origamist?.portfolio.notes(requestID: request.id)) ?? [], (try? origamist?.portfolio.reviews(requestID: request.id)) ?? [])
+    }
+
+    func checks(of request: InterlockRequest) -> [RequestCheck] {
+        _ = revision
+        guard let origamist, let sheet = selectedSheet else { return [] }
+        return origamist.checks(for: request, in: sheet)
+    }
+
+    func plan(of request: InterlockRequest, mends: [String: Mend]) -> Result<InterlockPlan, Error> {
+        guard let origamist, let sheet = selectedSheet else { return .failure(OrigamiError.notFound("projet")) }
+        return Result { try origamist.plan(of: request, in: sheet, mends: mends) }
+    }
+
+    func openRequest(_ source: String, into target: String, title: String, body: String) -> Bool {
+        guard let sheet = selectedSheet else { return false }
+        var number: Int?
+        let ok = perform("Ouverture de la demande impossible") {
+            number = try $0.openRequest(source, into: target, in: sheet, title: title, body: body).number
+        }
+        if let number {
+            selectedRequest = number
+            place = .requests
+        }
+        return ok
+    }
+
+    func comment(on request: InterlockRequest, _ body: String) -> Bool {
+        guard let sheet = selectedSheet else { return false }
+        return perform("Commentaire impossible") { _ = try $0.comment(on: request.number, in: sheet, body) }
+    }
+
+    func review(_ request: InterlockRequest, verdict: Review.Verdict, _ body: String) {
+        guard let sheet = selectedSheet else { return }
+        perform("Revue impossible") { _ = try $0.review(request.number, in: sheet, verdict: verdict, body) }
+    }
+
+    func setOpen(_ request: InterlockRequest, _ open: Bool) {
+        guard let sheet = selectedSheet else { return }
+        perform(open ? "Réouverture impossible" : "Fermeture impossible") {
+            if open { try $0.reopen(request: request.number, in: sheet) } else { try $0.close(request: request.number, in: sheet) }
+        }
+    }
+
+    /// Fusionne une demande ; confirmation par Touch ID si la cible est protégée ou si des changements ont été demandés.
+    func merge(_ request: InterlockRequest, mends: [String: Mend]) async -> Bool {
+        guard let origamist, let sheet = selectedSheet else { return false }
+        let target = flaps(of: sheet).first { $0.id == request.targetFlapID }
+        let blockers = (try? origamist.changesRequested(request)) ?? []
+        if target?.protected == true || !blockers.isEmpty {
+            let reason = blockers.isEmpty ? "Fusionner dans la branche protégée « \(target?.name ?? "") »"
+                : "Fusionner malgré les changements demandés par \(blockers.joined(separator: ", "))"
+            guard await ProtectionGate.authorize(reason) else { return false }
+        }
+        var crease: Crease?
+        let ok = perform("Fusion impossible") { crease = try $0.merge(request: request.number, in: sheet, mends: mends, confirmed: true) }
+        if let crease { lastCreatedID = crease.id }
         return ok
     }
 

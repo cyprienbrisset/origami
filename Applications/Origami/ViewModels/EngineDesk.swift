@@ -10,6 +10,7 @@ enum Place: Hashable {
     case volumes
     case networks
     case project
+    case requests
 }
 
 /// Le pupitre du moteur : connexion, listes et actions sur les conteneurs, images, volumes et réseaux.

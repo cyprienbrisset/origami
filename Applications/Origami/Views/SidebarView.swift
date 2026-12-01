@@ -22,6 +22,7 @@ struct SidebarView: View {
                 ForEach(table.sheets) { sheet in
                     SheetRow(sheet: sheet)
                     if sheet.id == table.selectedSheet?.id {
+                        RequestsRow(sheet: sheet)
                         VStack(spacing: 2) {
                             ForEach(table.flaps(of: sheet)) { flap in
                                 FlapTab(flap: flap, isActive: flap.id == sheet.activeFlapID)
@@ -154,6 +155,46 @@ private struct PlaceRow: View {
         .buttonStyle(.plain)
         .onHover { hovering = $0 }
         .accessibilityAddTraits(isSelected ? .isSelected : [])
+    }
+}
+
+/// Accès aux demandes de fusion du projet, avec le nombre de demandes ouvertes.
+private struct RequestsRow: View {
+    @Environment(FoldingTable.self) private var table
+    let sheet: Sheet
+
+    var body: some View {
+        let selected = table.place == .requests
+        Button {
+            table.place = .requests
+        } label: {
+            HStack(spacing: 10) {
+                Image(systemName: "arrow.triangle.pull")
+                    .font(.system(size: 11))
+                    .foregroundStyle(selected ? Kami.ink : Kami.inkSoft)
+                    .frame(width: 13)
+                Text("Demandes de fusion")
+                    .font(Kami.font(13, selected ? .bold : .regular))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                Spacer()
+                let open = table.openRequestCount(of: sheet)
+                if open > 0 {
+                    Text(verbatim: "\(open)")
+                        .font(Kami.font(11, .bold))
+                        .foregroundStyle(Kami.paper(0).text)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 1)
+                        .background(Kami.paper(0).face)
+                }
+            }
+            .padding(.leading, 28)
+            .padding(.trailing, 16)
+            .frame(height: 30)
+            .background(selected ? Kami.sheet.padding(.trailing, 10) : nil)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 }
 

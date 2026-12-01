@@ -35,6 +35,7 @@ struct OrigamiApp: App {
                     case "images": table.place = .images
                     case "volumes": table.place = .volumes
                     case "networks": table.place = .networks
+                    case "requests": table.place = .requests
                     default: break
                     }
                     await desk.connect()
@@ -133,8 +134,10 @@ struct OrigamiCommands: Commands {
             }
             .keyboardShortcut("s")
             .disabled(table.selectedFlap == nil)
-            Button("Fusionner…") { table.presentation = .interlock(source: nil) }
+            Button("Nouvelle demande de fusion…") { table.presentation = .newRequest(source: table.selectedFlap?.name) }
                 .keyboardShortcut("m", modifiers: [.command, .shift])
+                .disabled(table.selectedSheet == nil)
+            Button("Fusionner directement…") { table.presentation = .interlock(source: nil) }
                 .disabled(table.selectedSheet == nil)
             Button("Comparer…") { table.presentation = .compare }
                 .keyboardShortcut("d", modifiers: [.command, .shift])
