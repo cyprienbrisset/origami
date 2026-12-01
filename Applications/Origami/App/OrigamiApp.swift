@@ -37,6 +37,7 @@ struct OrigamiApp: App {
                     case "volumes": table.place = .volumes
                     case "networks": table.place = .networks
                     case "requests": table.place = .requests
+                    case "graph": table.place = .graph
                     default: break
                     }
                     await desk.connect()
