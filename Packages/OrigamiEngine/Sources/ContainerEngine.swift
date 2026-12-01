@@ -34,6 +34,15 @@ public protocol ContainerEngine: Sendable {
 
     func networks() async throws -> [Network]
     func removeNetwork(_ id: String) async throws
+
+    // Création (utilisée par la presse pour matérialiser les plis).
+    func createNetwork(name: String, labels: [String: String]) async throws
+    func createVolume(name: String, labels: [String: String]) async throws
+    /// Crée un conteneur à partir d'un corps `/containers/create` et retourne son identifiant.
+    func createContainer(name: String, body: JSONValue) async throws -> String
+    func connect(network: String, container: String, aliases: [String]) async throws
+    /// Attend la fin d'un conteneur et retourne son code de sortie.
+    func wait(container id: String) async throws -> Int
 }
 
 /// Moteur compatible Docker joint par son socket Unix.
@@ -41,8 +50,9 @@ public struct DockerEngine: ContainerEngine {
     public let socketPath: String
     let transport: EngineTransport
 
-    public init(socketPath: String) {
-        self.init(socketPath: socketPath, transport: UnixSocketTransport(socketPath: socketPath))
+    /// `timeout` couvre aussi les opérations longues (tirage d'image, copie de volume).
+    public init(socketPath: String, timeout: TimeInterval = 300) {
+        self.init(socketPath: socketPath, transport: UnixSocketTransport(socketPath: socketPath, timeout: timeout))
     }
 
     init(socketPath: String, transport: EngineTransport) {
@@ -160,6 +170,50 @@ public struct DockerEngine: ContainerEngine {
 
     public func removeNetwork(_ id: String) async throws { try await call("DELETE", "/networks/\(id)") }
 
+    // MARK: Création
+
+    public func createNetwork(name: String, labels: [String: String]) async throws {
+        try await call("POST", "/networks/create", body: .object([
+            "Name": .string(name),
+            "Labels": .object(labels.mapValues(JSONValue.string)),
+        ]))
+    }
+
+    public func createVolume(name: String, labels: [String: String]) async throws {
+        try await call("POST", "/volumes/create", body: .object([
+            "Name": .string(name),
+            "Labels": .object(labels.mapValues(JSONValue.string)),
+        ]))
+    }
+
+    public func createContainer(name: String, body: JSONValue) async throws -> String {
+        let path = "/containers/create?name=\(Self.escape(name))"
+        let data: Data
+        do {
+            data = try await call("POST", path, body: body)
+        } catch EngineError.api(404, _) {
+            // Image absente : on la tire puis on réessaie.
+            if let image = body.objectValue?["Image"]?.stringValue { try await pull(image) }
+            data = try await call("POST", path, body: body)
+        }
+        guard let id = (try? JSONDecoder().decode(CreatedDTO.self, from: data))?.Id else {
+            throw EngineError.api(500, "identifiant du conteneur absent de la réponse")
+        }
+        return id
+    }
+
+    public func connect(network: String, container: String, aliases: [String]) async throws {
+        try await call("POST", "/networks/\(Self.escape(network))/connect", body: .object([
+            "Container": .string(container),
+            "EndpointConfig": .object(["Aliases": .array(aliases.map(JSONValue.string))]),
+        ]))
+    }
+
+    public func wait(container id: String) async throws -> Int {
+        let data = try await call("POST", "/containers/\(id)/wait")
+        return (try? JSONDecoder().decode(WaitDTO.self, from: data))?.StatusCode ?? -1
+    }
+
     // MARK: Transport
 
     private func get<T: Decodable>(_ type: T.Type, _ path: String) async throws -> T {
@@ -176,8 +230,8 @@ public struct DockerEngine: ContainerEngine {
     }
 
     @discardableResult
-    private func call(_ method: String, _ path: String) async throws -> Data {
-        let response = try await transport.send(EngineRequest(method, path))
+    private func call(_ method: String, _ path: String, body: JSONValue? = nil) async throws -> Data {
+        let response = try await transport.send(EngineRequest(method, path, body: try body.map { try CanonicalJSON.encode($0) }))
         // 304 : conteneur déjà dans l'état demandé.
         guard (200..<300).contains(response.status) || response.status == 304 else {
             let message = (try? JSONDecoder().decode(MessageDTO.self, from: response.body))?.message

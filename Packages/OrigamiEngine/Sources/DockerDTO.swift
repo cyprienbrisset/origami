@@ -19,6 +19,14 @@ extension JSONDecoder {
     }()
 }
 
+struct CreatedDTO: Decodable {
+    let Id: String
+}
+
+struct WaitDTO: Decodable {
+    let StatusCode: Int
+}
+
 struct MessageDTO: Decodable {
     let message: String?
     let error: String?
@@ -127,11 +135,16 @@ struct NetworkDTO: Decodable {
     let Driver: String
     let Scope: String
     let Containers: [String: ContainerRef]?
+    let Labels: [String: String]?
 
     struct ContainerRef: Decodable { let Name: String? }
 
     var model: Network {
-        Network(id: Id, name: Name, driver: Driver, scope: Scope, containers: (Containers ?? [:]).values.compactMap(\.Name).sorted())
+        Network(
+            id: Id, name: Name, driver: Driver, scope: Scope,
+            containers: (Containers ?? [:]).values.compactMap(\.Name).sorted(),
+            labels: Labels ?? [:]
+        )
     }
 }
 

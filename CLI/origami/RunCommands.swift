@@ -1,0 +1,138 @@
+import ArgumentParser
+import Foundation
+import OrigamiBranching
+import OrigamiCore
+import OrigamiDomain
+import OrigamiEngine
+import OrigamiPress
+
+/// Accès au moteur Origami et à la presse pour un projet.
+struct Pressroom {
+    let origamist: Origamist
+    let sheet: Sheet
+    let press: Press
+    let secrets = KeychainSecretStore()
+
+    init(_ workspace: Workspace) throws {
+        (origamist, sheet) = try workspace.open()
+        guard FileManager.default.fileExists(atPath: EngineLocator.socketPath) else {
+            throw ValidationError("Le moteur Origami n'est pas démarré (origami-engine run).")
+        }
+        press = Press(engine: DockerEngine(socketPath: EngineLocator.socketPath))
+    }
+
+    func names(_ ids: Set<UUID>) throws -> [UUID: String] {
+        let all = try origamist.portfolio.flaps(sheetID: sheet.id)
+        return Dictionary(uniqueKeysWithValues: all.filter { ids.contains($0.id) }.map { ($0.id, $0.name) })
+    }
+
+    func plan(for running: Set<UUID>) throws -> PressPlan {
+        let flaps = try names(running)
+        var patterns: [UUID: CreasePattern] = [:]
+        for (id, name) in flaps { patterns[id] = try origamist.pattern(at: name, in: sheet) }
+        let active = try origamist.activeFlap(of: sheet).id
+        return try PressPlan.make(project: sheet.name, sheetID: sheet.id, flaps: flaps, active: active, patterns: patterns, secrets: secrets)
+    }
+
+    func ids(_ branches: [String]) throws -> Set<UUID> {
+        Set(try branches.map { try origamist.flap($0, in: sheet).id })
+    }
+
+    func apply(_ running: Set<UUID>) async throws {
+        if running.isEmpty {
+            try await press.stopAll(sheetID: sheet.id)
+            print("Plus aucune branche en marche pour \(sheet.name).")
+            return
+        }
+        let plan: PressPlan
+        do {
+            plan = try self.plan(for: running)
+        } catch let error as MissingSecrets {
+            print(Style.red(error.localizedDescription))
+            print("Renseignez-les avec : origami secret set <nom>")
+            throw ExitCode.failure
+        }
+        let report = try await press.apply(plan)
+        for name in report.created { print(Style.green("+ \(name)")) }
+        for name in report.removed { print(Style.red("- \(name)")) }
+        for copy in report.clonedVolumes { print(Style.dim("  données copiées : \(copy)")) }
+        printSavings(plan.plies)
+    }
+
+    func printSavings(_ plies: PlyPlan) {
+        let containers = plies.plies.filter { $0.kind == .container }
+        let naive = plies.naiveInstances - plies.plies.filter { $0.kind != .container }.reduce(0) { $0 + $1.flaps.count }
+        print("\(containers.count) conteneur\(containers.count > 1 ? "s" : "") pour \(naive) service\(naive > 1 ? "s" : "") de branche"
+              + (naive > containers.count ? Style.green(" (\(naive - containers.count) mutualisé\(naive - containers.count > 1 ? "s" : ""))") : ""))
+    }
+}
+
+struct UpCommand: AsyncParsableCommand {
+    static let configuration = CommandConfiguration(commandName: "up", abstract: "Démarrer des branches (par défaut : la branche active), en mutualisant ce qui est identique.")
+    @OptionGroup var workspace: Workspace
+    @Argument var branches: [String] = []
+
+    func run() async throws {
+        let room = try Pressroom(workspace)
+        let wanted = branches.isEmpty ? [try room.origamist.activeFlap(of: room.sheet).name] : branches
+        let running = try await room.press.runningFlaps(sheetID: room.sheet.id).union(room.ids(wanted))
+        try await room.apply(running)
+    }
+}
+
+struct DownCommand: AsyncParsableCommand {
+    static let configuration = CommandConfiguration(commandName: "down", abstract: "Arrêter des branches (par défaut : toutes).")
+    @OptionGroup var workspace: Workspace
+    @Argument var branches: [String] = []
+
+    func run() async throws {
+        let room = try Pressroom(workspace)
+        let running = branches.isEmpty ? [] : try await room.press.runningFlaps(sheetID: room.sheet.id).subtracting(room.ids(branches))
+        try await room.apply(running)
+    }
+}
+
+struct PliesCommand: AsyncParsableCommand {
+    static let configuration = CommandConfiguration(commandName: "plies", abstract: "Afficher les services communs et propres des branches en marche.")
+    @OptionGroup var workspace: Workspace
+
+    func run() async throws {
+        let room = try Pressroom(workspace)
+        let running = try await room.press.runningFlaps(sheetID: room.sheet.id)
+        guard !running.isEmpty else {
+            print("Aucune branche en marche. Démarrer avec : origami up [branches]")
+            return
+        }
+        let names = try room.names(running)
+        let plan = try room.plan(for: running)
+        for ply in plan.plies.plies where ply.kind == .container {
+            let who = ply.flaps.compactMap { names[$0] }.sorted().joined(separator: ", ")
+            let label = ply.isShared ? Style.green("commun") : Style.yellow("propre")
+            print("\(label)  \(ply.facetName)  \(Style.dim(who))")
+        }
+        room.printSavings(plan.plies)
+    }
+}
+
+struct SecretCommand: ParsableCommand {
+    static let configuration = CommandConfiguration(commandName: "secret", abstract: "Gérer les secrets du projet (Keychain).", subcommands: [Set.self])
+
+    struct Set: ParsableCommand {
+        static let configuration = CommandConfiguration(abstract: "Enregistrer la valeur d'un secret (lue sans écho, ou sur l'entrée standard).")
+        @OptionGroup var workspace: Workspace
+        @Argument var name: String
+
+        func run() throws {
+            let (_, sheet) = try workspace.open()
+            let value: String
+            if isatty(STDIN_FILENO) != 0 {
+                value = String(cString: getpass("Valeur de « \(name) » : "))
+            } else {
+                value = readLine(strippingNewline: true) ?? ""
+            }
+            guard !value.isEmpty else { throw ValidationError("Valeur vide.") }
+            try KeychainSecretStore().store(value, project: PressPlan.dns(sheet.name), name: name)
+            print("Secret « \(name) » enregistré dans le Keychain.")
+        }
+    }
+}

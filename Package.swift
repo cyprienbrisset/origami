@@ -24,6 +24,12 @@ let package = Package(
             path: "Packages/OrigamiVirtualization/Sources",
             linkerSettings: [.linkedFramework("Virtualization")]
         ),
+        .target(
+            name: "OrigamiPress",
+            dependencies: ["OrigamiCore", "OrigamiDomain", "OrigamiBranching", "OrigamiEngine"],
+            path: "Packages/OrigamiPress/Sources",
+            linkerSettings: [.linkedFramework("Security")]
+        ),
         .executableTarget(
             name: "origami-engine",
             dependencies: [
@@ -56,6 +62,8 @@ let package = Package(
                 "OrigamiMerge",
                 "OrigamiBranching",
                 "OrigamiPersistence",
+                "OrigamiEngine",
+                "OrigamiPress",
                 .product(name: "ArgumentParser", package: "swift-argument-parser"),
             ],
             path: "CLI/origami"
@@ -70,6 +78,7 @@ let package = Package(
                 "OrigamiBranching",
                 "OrigamiPersistence",
                 "OrigamiEngine",
+                "OrigamiPress",
             ],
             path: "Applications/Origami",
             linkerSettings: [.linkedFramework("LocalAuthentication")]
@@ -77,6 +86,11 @@ let package = Package(
 
         .testTarget(name: "OrigamiCoreTests", dependencies: ["OrigamiCore"], path: "Packages/OrigamiCore/Tests"),
         .testTarget(name: "OrigamiEngineTests", dependencies: ["OrigamiEngine"], path: "Packages/OrigamiEngine/Tests"),
+        .testTarget(
+            name: "OrigamiPressTests",
+            dependencies: ["OrigamiPress"],
+            path: "Packages/OrigamiPress/Tests"
+        ),
         .testTarget(
             name: "OrigamiVirtualizationTests",
             dependencies: ["OrigamiVirtualization"],

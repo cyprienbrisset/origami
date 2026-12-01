@@ -124,3 +124,9 @@ private func engine(_ transport: FakeTransport) -> DockerEngine {
     #expect(candidates.map(\.label) == ["Origami"])
     #expect(candidates[0].socketPath.hasSuffix("/.origami/run/docker.sock"))
 }
+
+@Test func createdContainerIdIsDecodedWithWarnings() async throws {
+    let transport = FakeTransport()
+    transport.respond("POST", "/containers/create?name=web", status: 201, json: #"{"Id":"abc123","Warnings":[]}"#)
+    #expect(try await engine(transport).createContainer(name: "web", body: .object(["Image": .string("nginx")])) == "abc123")
+}

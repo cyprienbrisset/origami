@@ -41,6 +41,13 @@ public struct PublishedPort: Sendable, Hashable {
     public let proto: String
     public let hostIP: String?
 
+    public init(privatePort: Int, publicPort: Int?, proto: String, hostIP: String?) {
+        self.privatePort = privatePort
+        self.publicPort = publicPort
+        self.proto = proto
+        self.hostIP = hostIP
+    }
+
     /// Adresse ouvrable dans le navigateur quand le port est publié en TCP.
     public var localURL: URL? {
         guard let publicPort, proto == "tcp" else { return nil }
@@ -54,6 +61,14 @@ public struct ContainerImage: Sendable, Hashable, Identifiable {
     public let size: Int64
     public let createdAt: Date
     public let containers: Int
+
+    public init(id: String, tags: [String], size: Int64, createdAt: Date, containers: Int) {
+        self.id = id
+        self.tags = tags
+        self.size = size
+        self.createdAt = createdAt
+        self.containers = containers
+    }
 
     public var shortID: String { String(id.replacingOccurrences(of: "sha256:", with: "").prefix(12)) }
     public var displayName: String { tags.first { $0 != "<none>:<none>" } ?? "<sans nom> \(shortID)" }
@@ -69,6 +84,16 @@ public struct Volume: Sendable, Hashable, Identifiable {
     public var size: Int64?
     public var usedBy: Int?
 
+    public init(name: String, driver: String, mountpoint: String, createdAt: Date?, labels: [String: String], size: Int64? = nil, usedBy: Int? = nil) {
+        self.name = name
+        self.driver = driver
+        self.mountpoint = mountpoint
+        self.createdAt = createdAt
+        self.labels = labels
+        self.size = size
+        self.usedBy = usedBy
+    }
+
     public var id: String { name }
     public var composeProject: String? { labels["com.docker.compose.project"] }
 }
@@ -79,6 +104,16 @@ public struct Network: Sendable, Hashable, Identifiable {
     public let driver: String
     public let scope: String
     public let containers: [String]
+    public var labels: [String: String] = [:]
+
+    public init(id: String, name: String, driver: String, scope: String, containers: [String], labels: [String: String] = [:]) {
+        self.id = id
+        self.name = name
+        self.driver = driver
+        self.scope = scope
+        self.containers = containers
+        self.labels = labels
+    }
 
     /// Réseaux créés par le moteur, qu'on ne supprime pas.
     public var isBuiltIn: Bool { ["bridge", "host", "none"].contains(name) }
@@ -91,6 +126,14 @@ public struct ContainerStats: Sendable, Hashable {
     public let memoryLimit: Int64
     public let networkReceived: Int64
     public let networkSent: Int64
+
+    public init(cpuPercent: Double, memoryUsage: Int64, memoryLimit: Int64, networkReceived: Int64, networkSent: Int64) {
+        self.cpuPercent = cpuPercent
+        self.memoryUsage = memoryUsage
+        self.memoryLimit = memoryLimit
+        self.networkReceived = networkReceived
+        self.networkSent = networkSent
+    }
 }
 
 /// Identité du moteur joint.
@@ -103,4 +146,15 @@ public struct EngineInfo: Sendable, Hashable {
     public let cpus: Int
     public let memory: Int64
     public let socketPath: String
+
+    public init(product: String, version: String, apiVersion: String, os: String, architecture: String, cpus: Int, memory: Int64, socketPath: String) {
+        self.product = product
+        self.version = version
+        self.apiVersion = apiVersion
+        self.os = os
+        self.architecture = architecture
+        self.cpus = cpus
+        self.memory = memory
+        self.socketPath = socketPath
+    }
 }

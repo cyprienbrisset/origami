@@ -1,0 +1,163 @@
+import Foundation
+import OrigamiCore
+import OrigamiDomain
+import OrigamiEngine
+import Testing
+@testable import OrigamiPress
+
+/// Moteur en mémoire : retient conteneurs, réseaux et volumes créés par la presse.
+final class FakeEngine: ContainerEngine, @unchecked Sendable {
+    struct Created { let id: String; let name: String; let body: JSONValue; var networks: [String]; var running: Bool }
+    let socketPath = "/tmp/fake.sock"
+    private let lock = NSLock()
+    var created: [String: Created] = [:]
+    var networkList: [OrigamiEngine.Network] = []
+    var volumeList: [OrigamiEngine.Volume] = []
+    var copies: [(String, String)] = []
+
+    func info() async throws -> EngineInfo { EngineInfo(product: "Test", version: "0", apiVersion: "0", os: "", architecture: "", cpus: 1, memory: 0, socketPath: socketPath) }
+
+    func containers() async throws -> [OrigamiEngine.Container] {
+        lock.withLock {
+            created.values.map { item in
+                let labels = (item.body.objectValue?["Labels"]?.objectValue ?? [:]).compactMapValues(\.stringValue)
+                return OrigamiEngine.Container(id: item.id, name: item.name, image: item.body.objectValue?["Image"]?.stringValue ?? "",
+                                               state: item.running ? .running : .exited, status: "", labels: labels)
+            }
+        }
+    }
+
+    func start(container id: String) async throws {
+        lock.withLock { created[id]?.running = true }
+        // Conteneur de copie de volume : on note la copie.
+        if let item = lock.withLock({ created[id] }), item.body.objectValue?["Labels"]?.objectValue?["dev.origami.helper"] != nil {
+            let binds = (item.body.objectValue?["HostConfig"]?.objectValue?["Binds"]?.arrayValue ?? []).compactMap(\.stringValue)
+            lock.withLock { copies.append((String(binds[0].split(separator: ":")[0]), String(binds[1].split(separator: ":")[0]))) }
+        }
+    }
+    func stop(container id: String) async throws { lock.withLock { created[id]?.running = false } }
+    func restart(container id: String) async throws {}
+    func remove(container id: String) async throws { _ = lock.withLock { created.removeValue(forKey: id) } }
+    func logs(container id: String, tail: Int) async throws -> [LogLine] { [] }
+    func stats(container id: String) async throws -> ContainerStats { ContainerStats(cpuPercent: 0, memoryUsage: 0, memoryLimit: 0, networkReceived: 0, networkSent: 0) }
+    func inspect(container id: String) async throws -> JSONValue { .null }
+    func inspect(image reference: String) async throws -> JSONValue { .null }
+    func images() async throws -> [ContainerImage] { [] }
+    func removeImage(_ id: String) async throws {}
+    func pull(_ reference: String) async throws {}
+    func volumes() async throws -> [OrigamiEngine.Volume] { lock.withLock { volumeList } }
+    func removeVolume(_ name: String) async throws {}
+    func networks() async throws -> [OrigamiEngine.Network] { lock.withLock { networkList } }
+    func removeNetwork(_ id: String) async throws { lock.withLock { networkList.removeAll { $0.id == id } } }
+
+    func createNetwork(name: String, labels: [String: String]) async throws {
+        lock.withLock { networkList.append(OrigamiEngine.Network(id: name, name: name, driver: "bridge", scope: "local", containers: [], labels: labels)) }
+    }
+    func createVolume(name: String, labels: [String: String]) async throws {
+        lock.withLock { volumeList.append(OrigamiEngine.Volume(name: name, driver: "local", mountpoint: "", createdAt: nil, labels: labels)) }
+    }
+    func createContainer(name: String, body: JSONValue) async throws -> String {
+        let id = UUID().uuidString
+        let network = body.objectValue?["HostConfig"]?.objectValue?["NetworkMode"]?.stringValue
+        lock.withLock { created[id] = Created(id: id, name: name, body: body, networks: network.map { [$0] } ?? [], running: false) }
+        return id
+    }
+    func connect(network: String, container: String, aliases: [String]) async throws {
+        lock.withLock { created[container]?.networks.append(network) }
+    }
+    func wait(container id: String) async throws -> Int { 0 }
+
+    func byName(_ name: String) -> Created? { lock.withLock { created.values.first { $0.name == name } } }
+    var names: Set<String> { lock.withLock { Set(created.values.filter { $0.body.objectValue?["Labels"]?.objectValue?["dev.origami.helper"] == nil }.map(\.name)) } }
+}
+
+private let sheet = UUID(), main = UUID(), feature = UUID()
+private let flaps = [main: "main", feature: "feature/auth"]
+private let volume = UUID(), db = UUID(), api = UUID()
+
+private func pattern(api image: String) -> CreasePattern {
+    CreasePattern(kind: .full, facets: [
+        Facet(id: volume, kind: .volume, name: "pgdata"),
+        Facet(id: db, kind: .container, name: "db", spec: .object([
+            "image": .string("postgres:17"),
+            "env": .object(["POSTGRES_PASSWORD": .string("secret:db-password")]),
+            "mounts": .object(["/var/lib/postgresql/data": .string("volume:pgdata")]),
+        ]), dependencies: [volume]),
+        Facet(id: api, kind: .container, name: "api", spec: .object([
+            "image": .string(image),
+            "ports": .array([.string("8080:80/tcp")]),
+            "command": .array([.string("serve"), .string("--token=secret:api-token")]),
+        ]), dependencies: [db]),
+    ])
+}
+
+private let secrets = MemorySecretStore(["shop/db-password": "pg-s3cret", "shop/api-token": "tok-123"])
+
+@Test func planTranslatesPliesIntoEngineResources() throws {
+    let plan = try PressPlan.make(project: "Shop", sheetID: sheet, flaps: flaps, active: main,
+                                  patterns: [main: pattern(api: "api:1"), feature: pattern(api: "api:1")], secrets: secrets)
+    // Branches identiques : une seule instance de chaque service, rattachée aux deux réseaux.
+    #expect(plan.containers.count == 2)
+    let shared = try #require(plan.containers.first { $0.facetName == "api" })
+    #expect(shared.name.hasPrefix("origami-shop-pli-"))
+    #expect(shared.extraNetworks.count == 1)
+    #expect(plan.networks.map(\.name).sorted() == ["origami-shop-feature-auth", "origami-shop-main"])
+
+    // Secrets résolus depuis le coffre, y compris au milieu d'un argument.
+    let body = shared.body.objectValue!
+    #expect(body["Cmd"] == .array([.string("serve"), .string("--token=tok-123")]))
+    let dbBody = try #require(plan.containers.first { $0.facetName == "db" }).body.objectValue!
+    #expect(dbBody["Env"] == .array([.string("POSTGRES_PASSWORD=pg-s3cret")]))
+    #expect((dbBody["HostConfig"]?.objectValue?["Binds"]?.arrayValue?.first?.stringValue ?? "").hasPrefix("origami-shop-pli-"))
+}
+
+@Test func onlyTheActiveBranchPublishesHostPorts() throws {
+    let plan = try PressPlan.make(project: "shop", sheetID: sheet, flaps: flaps, active: main,
+                                  patterns: [main: pattern(api: "api:1"), feature: pattern(api: "api:2")], secrets: secrets)
+    let apis = plan.containers.filter { $0.facetName == "api" }
+    #expect(apis.count == 2)
+    let published = apis.filter { $0.body.objectValue?["HostConfig"]?.objectValue?["PortBindings"] != nil }
+    #expect(published.map(\.name) == ["origami-shop-main-api"])
+}
+
+@Test func missingSecretsStopEverything() {
+    #expect(throws: MissingSecrets(names: ["api-token", "db-password"])) {
+        try PressPlan.make(project: "shop", sheetID: sheet, flaps: [main: "main"], active: main,
+                           patterns: [main: pattern(api: "api:1")], secrets: MemorySecretStore())
+    }
+}
+
+@Test func pressAppliesAndIsIdempotent() async throws {
+    let engine = FakeEngine()
+    let press = Press(engine: engine)
+    let identical = try PressPlan.make(project: "shop", sheetID: sheet, flaps: flaps, active: main,
+                                       patterns: [main: pattern(api: "api:1"), feature: pattern(api: "api:1")], secrets: secrets)
+    let first = try await press.apply(identical)
+    #expect(first.created.count == 2)
+    #expect(try await press.runningFlaps(sheetID: sheet) == [main, feature])
+
+    let again = try await press.apply(identical)
+    #expect(again.created.isEmpty && again.removed.isEmpty)
+    #expect(again.kept.count == 2)
+}
+
+@Test func divergingBranchGetsItsOwnTopPlyAndClonedData() async throws {
+    let engine = FakeEngine()
+    let press = Press(engine: engine)
+    // main seule d'abord.
+    try await press.apply(try PressPlan.make(project: "shop", sheetID: sheet, flaps: [main: "main"], active: main,
+                                             patterns: [main: pattern(api: "api:1")], secrets: secrets))
+    #expect(engine.names == ["origami-shop-main-api", "origami-shop-main-db"])
+
+    // feature/auth démarre avec une API différente : sa base est dupliquée (données clonées).
+    let report = try await press.apply(try PressPlan.make(
+        project: "shop", sheetID: sheet, flaps: flaps, active: main,
+        patterns: [main: pattern(api: "api:1"), feature: pattern(api: "api:2")], secrets: secrets
+    ))
+    #expect(engine.names == ["origami-shop-main-api", "origami-shop-main-db", "origami-shop-feature-auth-api", "origami-shop-feature-auth-db"])
+    #expect(report.clonedVolumes == ["origami-shop-main-pgdata → origami-shop-feature-auth-pgdata"])
+    #expect(engine.copies.map(\.1) == ["origami-shop-feature-auth-pgdata"])
+
+    try await press.stopAll(sheetID: sheet)
+    #expect(engine.names.isEmpty)
+}

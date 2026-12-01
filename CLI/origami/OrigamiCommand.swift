@@ -6,7 +6,7 @@ import OrigamiDomain
 import OrigamiPersistence
 
 @main
-struct OrigamiCommand: ParsableCommand {
+struct OrigamiCommand: AsyncParsableCommand {
     static let configuration = CommandConfiguration(
         commandName: "origami",
         abstract: "Versionnement d'environnements : branches, commits, diff et merge.",
@@ -24,6 +24,10 @@ struct OrigamiCommand: ParsableCommand {
             RestoreCommand.self,
             TagCommand.self,
             AuditCommand.self,
+            UpCommand.self,
+            DownCommand.self,
+            PliesCommand.self,
+            SecretCommand.self,
         ]
     )
 }
