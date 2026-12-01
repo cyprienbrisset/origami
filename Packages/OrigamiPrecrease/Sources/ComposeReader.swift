@@ -11,14 +11,13 @@ struct ComposeReader {
 
     static let serviceKeys: Set<String> = [
         "image", "build", "ports", "environment", "env_file", "volumes", "depends_on", "command",
-        "entrypoint", "restart", "healthcheck", "networks", "mem_limit", "cpus", "deploy",
+        "entrypoint", "restart", "healthcheck", "networks", "mem_limit", "cpus", "deploy", "profiles",
     ]
     /// Clés sans effet dans Origami, avec la raison donnée dans le rapport.
     static let ineffectiveKeys: [String: String] = [
         "container_name": "Origami nomme lui-même les conteneurs (projet, branche, service)",
         "hostname": "le nom du service sert de nom d'hôte",
         "expose": "sans effet : les services d'une branche se joignent sur tous leurs ports",
-        "profiles": "service ignoré : profils non pris en charge",
         "extends": "non pris en charge : recopier la définition étendue",
         "labels": "étiquettes réservées à Origami",
         "network_mode": "non pris en charge : chaque branche a son réseau",
@@ -44,6 +43,11 @@ struct ComposeReader {
 
     var folder: String { file.folder }
 
+    /// Fichier d'override fusionné dans `file` (même dossier), comme le fait Compose.
+    static func override(of file: String, in stock: PaperStock) -> String? {
+        overrideNames.lazy.map { file.folder.joined($0) }.first { stock.exists($0) }
+    }
+
     func read(into report: inout PrecreaseReport) throws -> BlankSet {
         guard let data = try stock.read(file) else { return BlankSet() }
         let root: JSONValue
@@ -52,8 +56,20 @@ struct ComposeReader {
         } catch {
             throw PrecreaseError.unreadable("\(stock.name)/\(file)", error.localizedDescription)
         }
-        guard let document = root.objectValue else {
+        guard var document = root.objectValue else {
             throw PrecreaseError.unreadable("\(stock.name)/\(file)", "le document n'est pas un objet")
+        }
+        if let overrideFile = Self.override(of: file, in: stock), let overrideData = try stock.read(overrideFile) {
+            do {
+                guard let overlay = try FoldingPaper.load(overrideData).objectValue else {
+                    throw PrecreaseError.unreadable("\(stock.name)/\(overrideFile)", "le document n'est pas un objet")
+                }
+                document = ComposeMerge.document(document, overlay)
+            } catch let error as PrecreaseError {
+                throw error
+            } catch {
+                throw PrecreaseError.unreadable("\(stock.name)/\(overrideFile)", error.localizedDescription)
+            }
         }
         let label = "\(stock.name)/\(file)"
         func ignore(_ key: String, _ reason: String) {
@@ -79,14 +95,12 @@ struct ComposeReader {
         for (serviceName, value) in (document["services"]?.objectValue ?? [:]).sorted(by: { $0.key < $1.key }) {
             guard var definition = value.objectValue else { continue }
             let path = "services.\(serviceName)"
-            if definition["profiles"] != nil {
-                ignore("\(path).profiles", Self.ineffectiveKeys["profiles"]!)
-                continue
-            }
             // Interpolation de toute la définition ; les variables sensibles deviennent des secrets.
             definition = interpolate(.object(definition), interpolator, &missing, usage: serviceName).objectValue ?? [:]
 
             var blank = Blank(name: serviceName, repository: stock.name, source: file, scope: "\(stock.name):\(file)", folder: folder)
+            // Profils : le service est proposé, exclu par défaut tant qu'aucun profil n'est activé.
+            blank.profiles = (definition["profiles"]?.arrayValue ?? []).compactMap(\.stringValue).sorted()
             for key in definition.keys.sorted() where !Self.serviceKeys.contains(key) {
                 ignore("\(path).\(key)", Self.ineffectiveKeys[key] ?? "clé non prise en charge")
             }

@@ -23,6 +23,8 @@ public struct PrecreaseReport: Codable, Hashable, Sendable {
         public var ports: [String] = []
         public var dependsOn: [String] = []
         public var inferred = false
+        /// Profils Compose : service optionnel, exclu par défaut (`--profile` pour l'activer).
+        public var profiles: [String] = []
     }
 
     public struct Secret: Codable, Hashable, Sendable {
@@ -70,5 +72,17 @@ public struct Precrease: Sendable, Hashable {
     public init(sketch: Sketch, report: PrecreaseReport) {
         self.sketch = sketch
         self.report = report
+    }
+}
+
+extension Precrease {
+    /// Retouches proposées par défaut : comme Compose, les services à profil ne sont pas démarrés
+    /// tant qu'aucun de leurs profils n'est activé.
+    public func defaultEdits(profiles active: Set<String> = []) -> PrecreaseEdits {
+        var edits = PrecreaseEdits()
+        for service in report.services where !service.profiles.isEmpty && active.isDisjoint(with: service.profiles) {
+            edits.excluded.insert(service.name)
+        }
+        return edits
     }
 }

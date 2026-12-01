@@ -122,7 +122,8 @@ func monorepo() throws -> Fixture {
 @Test func monorepoServicesImagesAndBuilds() throws {
     let fixture = try monorepo()
     let result = try Precreaser.analyze([fixture.stock("shop")])
-    #expect(result.sketch.facets.filter { $0.kind == .container }.map(\.name) == ["api", "cache", "db", "web"])
+    #expect(result.sketch.facets.filter { $0.kind == .container }.map(\.name) == ["api", "cache", "db", "debug", "web"])
+    #expect(try result.editing(result.defaultEdits()).sketch.facets.filter { $0.kind == .container }.map(\.name) == ["api", "cache", "db", "web"])
     #expect(result.spec("db")["image"] == "postgres:17-alpine")
     #expect(result.spec("web")["image"] == nil)
     #expect(result.spec("web")["build"] == .object([
@@ -171,9 +172,10 @@ func monorepo() throws -> Fixture {
     let fixture = try monorepo()
     let result = try Precreaser.analyze([fixture.stock("shop")])
     let keys = result.report.ignored.map(\.key)
-    #expect(keys.contains("services.debug.profiles"))
     #expect(keys.contains("services.api.depends_on.condition"))
-    #expect(result.facet(.container, "debug") == nil)
+    // Service à profil : proposé, mais exclu des retouches par défaut (comme Compose).
+    #expect(result.report.services.first { $0.name == "debug" }?.profiles.isEmpty == false)
+    #expect(result.defaultEdits().excluded.contains("debug"))
     #expect(result.report.repositories.first?.composeFiles == ["compose.yaml"])
 }
 
@@ -471,7 +473,8 @@ func monorepo() throws -> Fixture {
     ])
     let result = try Precreaser.analyze([fixture.stock("repo")])
     #expect(result.sketch.facets.map(\.name) == ["a"])
-    #expect(result.report.ignored.map(\.file).sorted() == ["repo/compose.override.yaml", "repo/docker-compose.yml"])
+    // L'override est fusionné ; seul le fichier concurrent reste signalé.
+    #expect(result.report.ignored.map(\.file).sorted() == ["repo/docker-compose.yml"])
 }
 
 @Test func nestedComposeFilesInAMonorepoArePrefixedOnCollision() throws {
@@ -639,4 +642,54 @@ extension JSONValue: ExpressibleByStringLiteral, ExpressibleByBooleanLiteral {
     #expect(mounts.first?.source == URL(fileURLWithPath: root + "/conf").resolvingSymlinksInPath().path)
     #expect(mounts.first?.readOnly == true)
     #expect(result.report.ignored.contains { $0.reason.contains("hors du dépôt") })
+}
+
+@Test func overridesAreMergedAndProfiledServicesAreOptional() throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent("origami-override-\(UUID().uuidString)").path
+    defer { try? FileManager.default.removeItem(atPath: root) }
+    try FileManager.default.createDirectory(atPath: root, withIntermediateDirectories: true)
+    try """
+    services:
+      api:
+        image: acme/api:1.0
+        ports: ["8080:80"]
+        environment:
+          LOG_LEVEL: info
+          REGION: eu
+        volumes:
+          - data:/var/data
+      seed:
+        image: acme/seed:1.0
+        profiles: [seed]
+        depends_on: [api]
+    volumes:
+      data: {}
+    """.write(toFile: root + "/compose.yaml", atomically: true, encoding: .utf8)
+    try """
+    services:
+      api:
+        image: acme/api:1.1
+        ports: ["9229:9229"]
+        environment:
+          - LOG_LEVEL=debug
+        volumes:
+          - cache:/var/data
+    volumes:
+      cache: {}
+    """.write(toFile: root + "/compose.override.yml", atomically: true, encoding: .utf8)
+
+    let result = try Precreaser.analyze([PaperStock(name: "app", root: root)])
+    let api = try #require(result.sketch.facets.first { $0.name == "api" }?.spec?.objectValue)
+    #expect(api["image"] == .string("acme/api:1.1"), "valeur simple remplacée")
+    #expect(api["ports"]?.arrayValue?.count == 2, "ports cumulés")
+    #expect(api["env"]?.objectValue?["LOG_LEVEL"] == .string("debug"), "environnement fusionné par clé")
+    #expect(api["env"]?.objectValue?["REGION"] == .string("eu"))
+    #expect(api["mounts"]?.objectValue?["/var/data"] == .string("volume:cache"), "volume remplacé par point de montage")
+    #expect(!result.report.ignored.contains { $0.file.hasSuffix("compose.override.yml") })
+
+    // Le service à profil est proposé, exclu par défaut, inclus quand son profil est activé.
+    #expect(result.report.services.first { $0.name == "seed" }?.profiles == ["seed"])
+    #expect(result.defaultEdits().excluded == ["seed"])
+    #expect(result.defaultEdits(profiles: ["seed"]).excluded.isEmpty)
+    #expect(try result.editing(result.defaultEdits()).sketch.facets.contains { $0.name == "seed" } == false)
 }

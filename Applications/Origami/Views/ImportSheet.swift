@@ -61,8 +61,10 @@ final class ImportSession {
                 Task { @MainActor in self.log.append(step.description) }
             }
             self.stocks = stocks
-            precrease = try Precreaser.analyze(stocks)
-            edits = PrecreaseEdits()
+            let analysis = try Precreaser.analyze(stocks)
+            precrease = analysis
+            // Comme Compose : les services à profil sont proposés mais décochés.
+            edits = analysis.defaultEdits()
             secrets = [:]
             allowHostMounts = false
             phase = .review
@@ -449,7 +451,7 @@ private struct ServiceEditRow: View {
                 Text(service.image ?? service.build.map { "build \($0)" } ?? "")
                     .font(Kami.mono(11)).foregroundStyle(Kami.inkSoft).lineLimit(1).truncationMode(.middle)
                 Spacer()
-                Text(service.inferred ? "déduit" : service.source)
+                Text(service.inferred ? "déduit" : (service.profiles.isEmpty ? service.source : "profil \(service.profiles.joined(separator: ", "))"))
                     .font(.system(size: 11))
                     .foregroundStyle(service.inferred ? Kami.paper(2).face : Kami.paper(0).face)
                     .lineLimit(1)

@@ -36,7 +36,8 @@ enum PrecreaseOutput {
             if let build = service.build { detail.append("build \(build)") }
             if !service.ports.isEmpty { detail.append("ports " + service.ports.joined(separator: ", ")) }
             if !service.dependsOn.isEmpty { detail.append("→ " + service.dependsOn.joined(separator: ", ")) }
-            let mark = service.inferred ? Style.yellow(" (déduit)") : ""
+            var mark = service.inferred ? Style.yellow(" (déduit)") : ""
+            if !service.profiles.isEmpty { mark += Style.dim(" (profil \(service.profiles.joined(separator: ", ")))") }
             Swift.print("  \(service.name)\(mark)  \(Style.dim(Style.cleanLine(detail.joined(separator: " · "))))")
         }
         if !report.secrets.isEmpty {
@@ -133,6 +134,7 @@ struct ImportCommand: AsyncParsableCommand {
     @Option(name: .long, help: "Branche Git à cloner (tous les dépôts distants).") var branch: String?
     @Option(name: .long, help: "Dossier de travail (par défaut ~/Origami/<projet>).") var dir: String?
     @Option(name: .long, parsing: .singleValue, help: "Référence construite pour un dépôt : <dépôt>=<branche|tag|sha> (répétable).") var ref: [String] = []
+    @Option(name: .long, parsing: .singleValue, help: "Profil Compose à activer : ses services sont importés (répétable).") var profile: [String] = []
     @Flag(name: .long, help: "Construire et démarrer si tous les secrets sont présents.") var up = false
     @Flag(name: .long, help: "Accepter que des services montent des dossiers du dépôt (listés par l'analyse).") var allowHostMounts = false
     @Flag(help: "Sortie JSON.") var json = false
@@ -161,7 +163,8 @@ struct ImportCommand: AsyncParsableCommand {
         let engine = up ? await EngineLocator.locate() : nil
         if up && engine == nil && !quiet { print(Style.yellow("Le moteur Origami n'est pas démarré : import sans démarrage.")) }
         let outcome = try await Prefolder(origamist: origamist, sourceCache: cache).apply(
-            result, stocks: stocks, project: project, secretStore: KeychainSecretStore(), start: up && engine != nil,
+            result, stocks: stocks, edits: result.defaultEdits(profiles: Set(profile)), project: project,
+            secretStore: KeychainSecretStore(), start: up && engine != nil,
             allowHostMounts: allowHostMounts, engine: engine
         ) { step in
             if !quiet { print(Style.dim(Style.cleanLine(step.description))) }

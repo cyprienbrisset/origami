@@ -32,6 +32,8 @@ struct Blank {
     var healthcheck: JSONValue?
     /// `spec.resources` : `memory`, `cpu`.
     var resources: [String: String] = [:]
+    /// Profils Compose du service : il est proposé mais pas importé par défaut.
+    var profiles: [String] = []
     /// Point de montage → volume local.
     var volumeMounts: [String: String] = [:]
     /// Point de montage → (chemin absolu dans le dépôt, lecture seule).

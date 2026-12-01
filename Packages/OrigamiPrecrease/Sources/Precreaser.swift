@@ -22,7 +22,7 @@ public enum Precreaser {
             }
             var entry = PrecreaseReport.Repository(name: stock.name, path: stock.root)
             let composeFiles = chooseComposeFiles(in: stock, report: &report)
-            entry.composeFiles = composeFiles
+            entry.composeFiles = composeFiles.flatMap { [$0] + (ComposeReader.override(of: $0, in: stock).map { [$0] } ?? []) }
             if composeFiles.isEmpty {
                 entry.dockerfiles = stock.files { $0 == "Dockerfile" }
                 for file in entry.dockerfiles {
@@ -75,9 +75,11 @@ public enum Precreaser {
         for (folder, files) in Dictionary(grouping: all, by: \.folder).sorted(by: { $0.key < $1.key }) {
             let main = ComposeReader.fileNames.lazy.map { folder.joined($0) }.first { files.contains($0) }
             if let main { chosen.append(main) }
-            for file in files where file != main {
-                let reason = ComposeReader.overrideNames.contains((file as NSString).lastPathComponent)
-                    ? "fichier d'override non fusionné : reporter ses changements à la main"
+            // Comme Compose : le premier fichier d'override du dossier est fusionné dans le principal.
+            let override = main == nil ? nil : ComposeReader.overrideNames.lazy.map { folder.joined($0) }.first { files.contains($0) }
+            for file in files where file != main && file != override {
+                let reason = main == nil
+                    ? "fichier d'override sans fichier principal dans le même dossier : non lu"
                     : "fichier concurrent de \(main ?? "?") non lu"
                 report.ignored.append(.init(file: "\(stock.name)/\(file)", key: "*", reason: reason))
             }
@@ -232,7 +234,7 @@ struct Assembly {
                 name: name, repository: blank.inferred ? nil : blank.repository, source: blank.inferred ? "déduit" : blank.source,
                 image: blank.image, build: build, ports: blank.ports,
                 dependsOn: dependsOn.filter { $0.hasPrefix("container/") }.map { String($0.dropFirst("container/".count)) }.sorted(),
-                inferred: blank.inferred
+                inferred: blank.inferred, profiles: blank.profiles
             ))
         }
         let sketch = Sketch(facets: facets)
