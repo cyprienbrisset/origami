@@ -1,0 +1,102 @@
+import Foundation
+import OrigamiDomain
+
+/// Le portfolio : catalogue où sont rangés les feuilles, rabats, plis, patrons,
+/// tags et le journal d'audit. Implémenté en mémoire (tests) et en SQLite.
+public protocol Portfolio: AnyObject {
+    /// Exécute `body` de façon atomique : en cas d'erreur, rien n'est conservé.
+    func withTransaction<T>(_ body: () throws -> T) throws -> T
+
+    func insertSheet(_ sheet: Sheet) throws
+    func updateSheet(_ sheet: Sheet) throws
+    func sheet(named name: String) throws -> Sheet?
+    func sheets() throws -> [Sheet]
+
+    func insertFlap(_ flap: Flap) throws
+    func updateFlap(_ flap: Flap) throws
+    func deleteFlap(id: UUID) throws
+    func flap(sheetID: UUID, named name: String) throws -> Flap?
+    func flap(id: UUID) throws -> Flap?
+    func flaps(sheetID: UUID) throws -> [Flap]
+
+    func insertCrease(_ crease: Crease) throws
+    func crease(id: UUID) throws -> Crease?
+    /// Plis de la feuille dont l'identifiant commence par `prefix` (insensible à la casse).
+    func creases(sheetID: UUID, idPrefix prefix: String) throws -> [Crease]
+
+    /// Range un patron sous son empreinte (sans effet s'il est déjà rangé).
+    func storePattern(_ pattern: CreasePattern, hash: String) throws
+    func pattern(hash: String) throws -> CreasePattern?
+
+    func insertTag(_ tag: Tag) throws
+    func tag(sheetID: UUID, named name: String) throws -> Tag?
+    func tags(sheetID: UUID) throws -> [Tag]
+
+    func appendAudit(_ event: AuditEvent) throws
+    func lastAuditEvent() throws -> AuditEvent?
+    func auditEvents(sheetID: UUID?) throws -> [AuditEvent]
+}
+
+/// Portfolio en mémoire, utilisé par les tests.
+public final class InMemoryPortfolio: Portfolio {
+    private struct State {
+        var sheets: [UUID: Sheet] = [:]
+        var flaps: [UUID: Flap] = [:]
+        var creases: [UUID: Crease] = [:]
+        var patterns: [String: CreasePattern] = [:]
+        var tags: [String: Tag] = [:]
+        var audit: [AuditEvent] = []
+    }
+
+    private var state = State()
+
+    public init() {}
+
+    public func withTransaction<T>(_ body: () throws -> T) throws -> T {
+        let saved = state
+        do {
+            return try body()
+        } catch {
+            state = saved
+            throw error
+        }
+    }
+
+    public func insertSheet(_ sheet: Sheet) throws { state.sheets[sheet.id] = sheet }
+    public func updateSheet(_ sheet: Sheet) throws { state.sheets[sheet.id] = sheet }
+    public func sheet(named name: String) throws -> Sheet? { state.sheets.values.first { $0.name == name } }
+    public func sheets() throws -> [Sheet] { state.sheets.values.sorted { $0.name < $1.name } }
+
+    public func insertFlap(_ flap: Flap) throws { state.flaps[flap.id] = flap }
+    public func updateFlap(_ flap: Flap) throws { state.flaps[flap.id] = flap }
+    public func deleteFlap(id: UUID) throws { state.flaps[id] = nil }
+    public func flap(sheetID: UUID, named name: String) throws -> Flap? {
+        state.flaps.values.first { $0.sheetID == sheetID && $0.name == name }
+    }
+    public func flap(id: UUID) throws -> Flap? { state.flaps[id] }
+    public func flaps(sheetID: UUID) throws -> [Flap] {
+        state.flaps.values.filter { $0.sheetID == sheetID }.sorted { $0.name < $1.name }
+    }
+
+    public func insertCrease(_ crease: Crease) throws { state.creases[crease.id] = crease }
+    public func crease(id: UUID) throws -> Crease? { state.creases[id] }
+    public func creases(sheetID: UUID, idPrefix prefix: String) throws -> [Crease] {
+        let prefix = prefix.lowercased()
+        return state.creases.values.filter { $0.sheetID == sheetID && $0.id.uuidString.lowercased().hasPrefix(prefix) }
+    }
+
+    public func storePattern(_ pattern: CreasePattern, hash: String) throws { state.patterns[hash] = pattern }
+    public func pattern(hash: String) throws -> CreasePattern? { state.patterns[hash] }
+
+    public func insertTag(_ tag: Tag) throws { state.tags["\(tag.sheetID)/\(tag.name)"] = tag }
+    public func tag(sheetID: UUID, named name: String) throws -> Tag? { state.tags["\(sheetID)/\(name)"] }
+    public func tags(sheetID: UUID) throws -> [Tag] {
+        state.tags.values.filter { $0.sheetID == sheetID }.sorted { $0.name < $1.name }
+    }
+
+    public func appendAudit(_ event: AuditEvent) throws { state.audit.append(event) }
+    public func lastAuditEvent() throws -> AuditEvent? { state.audit.last }
+    public func auditEvents(sheetID: UUID?) throws -> [AuditEvent] {
+        state.audit.filter { sheetID == nil || $0.sheetID == sheetID }
+    }
+}

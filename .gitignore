@@ -1,6 +1,6 @@
-.DS_Store
 .build/
-DerivedData/
-*.xcuserstate
-xcuserdata/
+.DS_Store
 .swiftpm/
+*.xcuserstate
+DerivedData/
+xcuserdata/

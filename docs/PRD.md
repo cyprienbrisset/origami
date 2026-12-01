@@ -32,6 +32,8 @@
 | A15 | Sections absentes | Personas, métriques, concurrence, CLI, modèle économique | Ajoutées | §2.3–2.5, §9.4, §18 |
 | A16 | Suppression d'une branche avec descendants | Non traitée | Une branche est une référence : la supprimer ne supprime pas les commits encore atteignables par d'autres branches. Les objets orphelins sont collectés après la période de rétention | §3.1, §5.4 |
 | A17 | Changements non commités | Non traités | Notion d'**état de travail** : Origami détecte la dérive entre l'environnement vivant et le commit `HEAD` | §3.4 |
+| A18 | Poste de développement | L'équipe développe aujourd'hui sur Mac Intel | Le produit cible Apple Silicon, mais le développement se fait aussi sur Intel : le cœur (domaine, graphe, diff, merge, persistance, CLI) est indépendant de l'architecture ; seules les briques de virtualisation et de stockage dans la VM seront validées sur Apple Silicon | §12.1 |
+| A19 | Vocabulaire du code | — | Les types Swift reprennent le vocabulaire de l'origami ; l'interface et la CLI gardent le vocabulaire de Git | §4.5 |
 
 ---
 
@@ -576,6 +578,29 @@ Deux implémentations :
 - `KubernetesEnvironmentAdapter` (M2).
 
 Chaque adaptateur déclare ses capacités (cohérences supportées, clonage COW, restauration à chaud) et connaît ses contraintes d'isolation. Le moteur central orchestre les opérations sans dépendre de ces détails.
+
+### 4.5 Vocabulaire du code
+
+Les utilisateurs manipulent des notions familières de Git (branche, commit, merge). Le code, lui, nomme ses types avec le vocabulaire de l'origami, pour donner une identité propre au moteur et éviter toute confusion avec Git.
+
+| Concept produit (UI, CLI, PRD) | Type Swift | Image |
+|--------------------------------|------------|-------|
+| Projet | `Sheet` | La feuille d'origine, qu'on ne déchire jamais |
+| Branche | `Flap` | Le rabat qui se détache de la base |
+| Commit | `Crease` | Le pli marqué : permanent et immuable |
+| Manifest (configuration) | `CreasePattern` | Le patron de pliage : la définition complète du modèle |
+| Ressource | `Facet` | Une face du modèle |
+| Type de ressource | `FacetKind` | — |
+| Fichier de configuration éditable | `Sketch`, `FacetSketch` | L'esquisse, avant de marquer les plis |
+| Diff | `Diagrammer` → `FoldDiagram`, `DiagramStep` | Le diagramme de pliage : les étapes d'un état à l'autre |
+| Merge | `Interlock` → `InterlockResult` | L'emboîtement des unités en origami modulaire |
+| Conflit | `Tear` | Une déchirure |
+| Résolution d'un conflit | `Mend` | La réparation |
+| Catalogue (persistance) | `Portfolio`, `SQLitePortfolio` | Le portfolio où l'artiste range ses œuvres |
+| Graphe de commits | `CreaseGraph` | — |
+| Moteur de branching | `Origamist` | Celui qui plie |
+| Environnement matérialisé (à venir) | `FoldedModel` | Le modèle plié, prêt à être exposé |
+| Snapshot de données (à venir) | `Imprint` | L'empreinte laissée par le modèle |
 
 ## 5. Stockage hybride
 
@@ -1123,7 +1148,8 @@ Il faut prévenir les fuites entre branches via les ports exposés, les montages
 | Domaine | Exigence |
 |---------|----------|
 | macOS | Application Swift native, macOS 15 minimum (à confirmer par POC) |
-| Architecture CPU | **Apple Silicon (arm64) uniquement** |
+| Architecture CPU | **Apple Silicon (arm64) uniquement** pour le produit distribué |
+| Poste de développement | Apple Silicon ou Intel (cœur indépendant de l'architecture ; virtualisation et stockage validés sur Apple Silicon) |
 | Images de conteneurs | `arm64` natif ; `amd64` via Rosetta pour Linux |
 | Virtualisation | Apple Virtualization.framework |
 | Interface | SwiftUI |
