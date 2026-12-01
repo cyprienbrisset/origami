@@ -148,13 +148,14 @@ public struct FoldMap: Codable, Hashable, Sendable {
             }
             let scheme = kind == .datastore ? image.flatMap(datastoreScheme) : nil
             for value in spec["ports"]?.arrayValue ?? [] {
-                guard let ports = PublishedPort.parse(value) else {
+                guard let ports = PortTab.parse(value) else {
                     node.invalidPorts.append(value.stringValue ?? value.description)
                     continue
                 }
                 for port in ports {
                     node.ports.append(Port(host: port.host, container: port.container, proto: port.proto, bindAddress: port.bindAddress,
-                                           relayed: port.isRelayed, url: port.isRelayed ? "\(scheme ?? "http")://localhost:\(port.host)" : nil))
+                                           relayed: port.isRelayed,
+                                           url: port.isRelayed ? port.host.map { "\(scheme ?? "http")://localhost:\($0)" } : nil))
                 }
             }
             node.url = node.ports.compactMap(\.url).first
@@ -176,10 +177,10 @@ public struct FoldMap: Codable, Hashable, Sendable {
         for facet in containers {
             let id = "container/\(facet.name)"
             let spec = facet.spec.objectValue ?? [:]
-            // HTTP depuis le Mac, un par port relayé.
+            // HTTP depuis le Mac, un par port relayé (port libre de l'hôte : sans numéro connu d'avance).
             for port in nodes[id]?.ports ?? [] where port.relayed {
-                guard let host = port.host else { continue }
-                edges.append(Edge(id: "http:mac->\(facet.name):\(host)", from: "mac", to: id, kind: .http, port: host,
+                let host = port.host
+                edges.append(Edge(id: "http:mac->\(facet.name):\(host.map(String.init) ?? "libre-\(port.container)")", from: "mac", to: id, kind: .http, port: host,
                                   scheme: port.url.flatMap { $0.components(separatedBy: "://").first }))
             }
             // Dépendances entre services.

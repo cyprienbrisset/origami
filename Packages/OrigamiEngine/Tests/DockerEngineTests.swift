@@ -130,3 +130,16 @@ private func engine(_ transport: FakeTransport) -> DockerEngine {
     transport.respond("POST", "/containers/create?name=web", status: 201, json: #"{"Id":"abc123","Warnings":[]}"#)
     #expect(try await engine(transport).createContainer(name: "web", body: .object(["Image": .string("nginx")])) == "abc123")
 }
+
+@Test func localOnlyBindingsAreNotMergedWithWildcardOnes() async throws {
+    let transport = FakeTransport()
+    transport.respond("GET", "/containers/json?all=1", json: """
+    [{"Id":"a","Names":["/web"],"Image":"nginx","State":"running","Status":"Up","Created":1764590000,"Labels":{},
+      "Ports":[{"PrivatePort":80,"PublicPort":8080,"Type":"tcp","IP":"127.0.0.1"},
+               {"PrivatePort":80,"PublicPort":8080,"Type":"tcp","IP":"0.0.0.0"},
+               {"PrivatePort":80,"PublicPort":8080,"Type":"tcp","IP":"::"}]}]
+    """)
+    let ports = try await engine(transport).containers()[0].ports
+    #expect(ports.count == 2)
+    #expect(Set(ports.compactMap(\.hostIP)) == ["127.0.0.1", "0.0.0.0"])
+}

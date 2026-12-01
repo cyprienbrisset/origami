@@ -183,11 +183,16 @@ public struct PressPlan: Sendable {
             if publishes, let ports = spec["ports"]?.arrayValue {
                 var exposed: [String: JSONValue] = [:]
                 var bindings: [String: JSONValue] = [:]
-                for port in ports.compactMap(PublishedPort.parse).flatMap({ $0 }) {
+                let tabs = ports.compactMap(PortTab.parse).flatMap { $0 }
+                if let conflict = PortTab.conflict(in: tabs) {
+                    throw OrigamiError.invalidManifest("\(facet.qualifiedName) : \(conflict)")
+                }
+                for port in tabs {
                     exposed[port.containerKey] = .object([:])
-                    // HostPort vide : le moteur choisit un port libre. Une adresse d'écoute est respectée
-                    // (et le port n'est alors pas relayé sur le Mac).
-                    var binding: [String: JSONValue] = ["HostPort": .string(policy == .ephemeral ? "" : String(port.host))]
+                    // HostPort vide : le moteur choisit un port libre (bac à sable, ou port du conteneur seul).
+                    // Une adresse d'écoute est respectée (et le port n'est alors pas relayé sur le Mac).
+                    let host = policy == .ephemeral ? "" : port.host.map(String.init) ?? ""
+                    var binding: [String: JSONValue] = ["HostPort": .string(host)]
                     if let address = port.bindAddress, !address.isEmpty { binding["HostIp"] = .string(address) }
                     bindings[port.containerKey] = .array((bindings[port.containerKey]?.arrayValue ?? []) + [.object(binding)])
                 }
