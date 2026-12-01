@@ -2,6 +2,7 @@ import Foundation
 import Observation
 import OrigamiCore
 import OrigamiEngine
+import OrigamiPress
 
 /// Zone de l'application affichée au centre.
 enum Place: Hashable {
@@ -13,6 +14,8 @@ enum Place: Hashable {
     /// Schéma de connexion des services du projet (onglet « Schéma »).
     case graph
     case requests
+    /// Bacs à sable en marche (sessions e2e des agents IA).
+    case sandboxes
 }
 
 /// Le pupitre du moteur : connexion, listes et actions sur les conteneurs, images, volumes et réseaux.
@@ -182,6 +185,30 @@ final class EngineDesk {
         engine = nil
         connection = .unavailable
         containers = []
+    }
+
+    // MARK: Bacs à sable
+
+    /// Bacs à sable en marche, tirés des conteneurs déjà relevés (aucun appel de plus au moteur).
+    var sandboxes: [SandboxInfo] {
+        Sandboxes.gather(containers).sorted { ($0.createdAt ?? .distantPast) > ($1.createdAt ?? .distantPast) }
+    }
+
+    /// Mémoire d'un bac à sable d'après le relevé du moteur (propre et part commune), si elle est publiée.
+    func memory(ofSandbox id: String) -> Int64? {
+        let costs = ledger?.flaps.filter { $0.sheet.uuidString == id } ?? []
+        return costs.isEmpty ? nil : costs.reduce(0) { $0 + $1.ownBytes + $1.sharedBytes }
+    }
+
+    /// Détruit un bac à sable : conteneurs, réseau et volumes (comme `origami sandbox down`).
+    func destroySandbox(_ id: String) async {
+        guard let engine else { return }
+        busy.insert(id)
+        defer { busy.remove(id) }
+        await Sandboxes(engine: engine, desk: SocketWorkshopDesk.standard()).destroy(id)
+        await refreshContainers()
+        Task { await refreshVolumes() }
+        Task { await refreshNetworks() }
     }
 
     // MARK: Actions

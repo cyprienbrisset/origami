@@ -33,7 +33,7 @@ struct OrigamiApp: App {
                 .environment(press)
                 .environment(controller)
                 .task {
-                    // Outils de développement : ORIGAMI_PLACE=containers|images|volumes|networks,
+                    // Outils de développement : ORIGAMI_PLACE=containers|images|volumes|networks|sandboxes,
                     // ORIGAMI_SELECT_CONTAINER=<nom> pour ouvrir directement un écran du moteur.
                     let environment = ProcessInfo.processInfo.environment
                     switch environment["ORIGAMI_PLACE"] {
@@ -41,6 +41,7 @@ struct OrigamiApp: App {
                     case "images": table.place = .images
                     case "volumes": table.place = .volumes
                     case "networks": table.place = .networks
+                    case "sandboxes": table.place = .sandboxes
                     case "requests": table.place = .requests
                     case "graph": table.place = .graph
                     default: break

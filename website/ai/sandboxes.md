@@ -45,6 +45,8 @@ Error: Le moteur a refusé la demande (500) : le service origami-shop-sandbox-f3
 
 ```json
 {
+  "agent" : "agent:claude",
+  "createdAt" : "2026-12-01T09:42:17Z",
   "id" : "F32C9C9B-DA2D-493F-A685-908B5ED32C80",
   "project" : "shop",
   "ref" : "feature/checkout",
@@ -60,6 +62,8 @@ Error: Le moteur a refusé la demande (500) : le service origami-shop-sandbox-f3
 |---|---|
 | `id` | Identifiant du bac à sable, à passer à `sandbox down` |
 | `project`, `ref` | Projet et référence demandés |
+| `agent` | Auteur : `agent:<nom>` pour un agent connecté en MCP, sinon l'utilisateur de la CLI ; absent pour un bac à sable plus ancien |
+| `createdAt` | Création du plus ancien de ses conteneurs |
 | `services[].name` | Nom du service dans la configuration |
 | `services[].container` | Nom du conteneur Docker, utile pour `docker logs` ou l'outil MCP `logs` |
 | `services[].state` | État Docker (`running`…) |
@@ -119,5 +123,7 @@ Les ports sont publiés avec un port hôte vide, ce qui laisse Docker choisir un
 | Durée de vie | Jusqu'à `sandbox down` | Supprimé après 10 s de stabilité |
 | Montages du Mac et secrets | Ceux de la référence | Refusés s'ils sont nouveaux par rapport à la cible |
 | Usage | Tests e2e, démonstrations, agents | Vérification avant fusion |
+
+L'app les liste dans l'écran **Bacs à sable** de la barre latérale (auteur, âge, ports cliquables) et permet de les détruire ; elle n'en crée pas.
 
 Pour un agent, les outils `sandbox_create`, `sandbox_list` et `sandbox_destroy` font la même chose ([Outils MCP](/ai/tools)). Options complètes : [référence de `origami sandbox`](/reference/sandbox).

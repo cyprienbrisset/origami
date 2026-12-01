@@ -2,6 +2,7 @@ import OrigamiBranching
 import OrigamiDiff
 import OrigamiDomain
 import OrigamiMerge
+import OrigamiPress
 import SwiftUI
 
 extension InterlockRequest.Status {
@@ -184,6 +185,9 @@ private struct RequestDetail: View {
                                     }
                                 }
                             }
+                            if request.status == .open, table.hasSchemaCheck(request) {
+                                SchemaCheckRow(request: request)
+                            }
                         }
                     }
 
@@ -258,6 +262,117 @@ private struct RequestDetail: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
         .background(Kami.board)
+    }
+}
+
+/// Vérification « Schéma des bases » : informative, jamais bloquante. Le diff demande que les deux
+/// branches tournent, il est donc calculé à la demande ; le code est celui de la CLI (OrigamiPress).
+private struct SchemaCheckRow: View {
+    @Environment(FoldingTable.self) private var table
+    @Environment(EngineDesk.self) private var desk
+    let request: InterlockRequest
+    @State private var diagram: SchemaDiagram?
+    @State private var comparing = false
+
+    var body: some View {
+        let check = diagram.map(SchemaCheck.check)
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .top, spacing: 10) {
+                Image(systemName: symbol(check?.status))
+                    .font(.system(size: 11, weight: .bold))
+                    .foregroundStyle(check?.status == .passed ? Kami.added : Kami.kin)
+                    .frame(width: 14)
+                    .padding(.top, 2)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Schéma des bases").font(Kami.font(13, .semibold))
+                    Text(check?.detail ?? "Compare les schémas Postgres des deux branches en marche (pg_dump --schema-only). Informatif : la fusion n'est jamais bloquée.")
+                        .font(Kami.font(12))
+                        .foregroundStyle(Kami.inkSoft)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 8)
+                if comparing { ProgressView().controlSize(.small) }
+                Button(diagram == nil ? "Comparer les schémas" : "Comparer à nouveau") {
+                    comparing = true
+                    Task {
+                        diagram = await table.schemaDiagram(of: request, engine: desk.engine)
+                        comparing = false
+                    }
+                }
+                .buttonStyle(PaperButtonStyle())
+                .disabled(comparing)
+                .help(desk.engine == nil ? "Le moteur est arrêté : rien ne sera comparé" : "Les deux branches doivent être en marche")
+            }
+            if let diagram {
+                VStack(alignment: .leading, spacing: 6) {
+                    ForEach(diagram.entries, id: \.service) { entry in
+                        SchemaEntryView(entry: entry)
+                    }
+                }
+                .padding(.leading, 24)
+            }
+        }
+    }
+
+    private func symbol(_ status: RequestCheck.Status?) -> String {
+        switch status {
+        case .passed?: "checkmark"
+        case .info?: "info.circle"
+        default: "cylinder.split.1x2"
+        }
+    }
+}
+
+/// Diff de schéma d'un service : instructions ajoutées en vert, retirées en rouge, ou la raison
+/// pour laquelle il n'a pas été comparé.
+private struct SchemaEntryView: View {
+    let entry: SchemaDiagram.Entry
+    @State private var expanded = false
+
+    var body: some View {
+        switch entry.comparison {
+        case .notCompared(let reason):
+            HStack(spacing: 8) {
+                Text(entry.service).font(Kami.mono(12))
+                Text("non comparé : \(reason)").font(Kami.font(12)).foregroundStyle(Kami.inkSoft)
+            }
+        case .compared(let added, let removed) where added.isEmpty && removed.isEmpty:
+            HStack(spacing: 8) {
+                Text(entry.service).font(Kami.mono(12))
+                Text("schémas identiques").font(Kami.font(12)).foregroundStyle(Kami.added)
+            }
+        case .compared(let added, let removed):
+            DisclosureGroup(isExpanded: $expanded) {
+                VStack(alignment: .leading, spacing: 4) {
+                    ForEach(Array(removed.enumerated()), id: \.offset) { _, line in statement(line, added: false) }
+                    ForEach(Array(added.enumerated()), id: \.offset) { _, line in statement(line, added: true) }
+                }
+                .padding(.top, 6)
+            } label: {
+                HStack(spacing: 8) {
+                    Text(entry.service).font(Kami.mono(12))
+                    Text("+\(added.count)").font(Kami.mono(12)).foregroundStyle(Kami.added)
+                    Text("−\(removed.count)").font(Kami.mono(12)).foregroundStyle(Kami.removed)
+                    Text("instruction\(added.count + removed.count > 1 ? "s" : "")").font(Kami.font(12)).foregroundStyle(Kami.inkSoft)
+                }
+            }
+            .tint(Kami.kin)
+        }
+    }
+
+    private func statement(_ line: String, added: Bool) -> some View {
+        HStack(alignment: .top, spacing: 6) {
+            Text(added ? "+" : "−").font(Kami.mono(11.5)).foregroundStyle(added ? Kami.added : Kami.removed)
+            Text(line)
+                .font(Kami.mono(11.5))
+                .foregroundStyle(added ? Kami.added : Kami.removed)
+                .textSelection(.enabled)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 4)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background((added ? Kami.added : Kami.removed).opacity(0.08), in: RoundedRectangle(cornerRadius: 4))
     }
 }
 

@@ -27,6 +27,7 @@ L'app embarque `origami-engine` dans `Contents/MacOS` et le démarre elle-même.
 |---|---|
 | État du moteur | Pastille verte et version de Docker quand le moteur répond (« Origami 28.3.3 »), « Recherche du moteur… » ou « Moteur arrêté ». Sous la pastille, la mémoire de la VM et la mémoire économisée par la fusion des pages identiques. |
 | Conteneurs, Images, Volumes, Réseaux | Les ressources Docker du moteur, avec leur nombre. |
+| Bacs à sable | Les bacs à sable en marche (sessions de tests e2e), avec leur nombre. |
 | Projets | Chaque projet, ses demandes de fusion (avec le nombre de demandes ouvertes), ses branches et ses tags. La branche active est surlignée ; un cadenas marque une branche protégée. |
 
 Chaque branche a sa couleur de papier (kon, wakatake, yamabuki, momo…), reprise dans le graphe.
@@ -108,7 +109,7 @@ Le détail est dans [Import et architecture](/concepts/import#schema-app).
 La liste filtre les demandes « Ouvertes » ou « Toutes ». Le détail d'une demande montre :
 
 - l'auteur, la source et la cible ;
-- les **Vérifications** (conflits, validité, essai d'exécution, revue) ;
+- les **Vérifications** (conflits, validité, essai d'exécution, revue, et **Schéma des bases** quand la cible a une base Postgres : le bouton « Comparer les schémas » compare les deux branches en marche, et chaque service se déplie sur ses instructions ajoutées, en vert, et retirées, en rouge, ou indique pourquoi il n'a pas été comparé) ;
 - les **Changements sur** la cible ;
 - les **Conflits** éventuels, à résoudre en choisissant « Garder la source » ou la cible ;
 - la **Discussion**, avec les commentaires rattachés à une ressource ;
@@ -116,6 +117,14 @@ La liste filtre les demandes « Ouvertes » ou « Toutes ». Le détail d'une de
 - Fusionner, Fermer sans fusionner ou Rouvrir.
 
 Voir [Demandes de fusion](/collaboration/requests).
+
+## Bacs à sable
+
+Un bac à sable est une copie éphémère et isolée d'une branche, d'un tag ou d'un commit (volumes neufs, réseau propre, ports libres du Mac), créée par `origami sandbox up` ou par un agent IA avec l'outil MCP `sandbox_create`. L'écran **Bacs à sable** les liste : projet, référence, auteur (« créé par l'agent claude » pour une IA connectée en MCP), âge, mémoire quand le moteur la publie, et chaque service avec ses ports ouverts, à cliquer pour ouvrir `http://localhost:<port>`.
+
+L'app ne crée pas de bac à sable. Le bouton « Détruire » supprime, après confirmation, ses conteneurs, son réseau et ses volumes, comme `origami sandbox down`.
+
+Voir [Bacs à sable](/ai/sandboxes).
 
 ## Barre des menus
 
@@ -142,6 +151,7 @@ Toute opération sensible sur une branche protégée (fusion, revert, restore, r
 | Variable | Effet |
 |---|---|
 | `ORIGAMI_PORTFOLIO` | Ouvre un autre catalogue : `open -n --env ORIGAMI_PORTFOLIO=/tmp/demo.sqlite build/Origami.app` |
+| `ORIGAMI_PLACE` | Ouvre directement un écran : `containers`, `images`, `volumes`, `networks`, `sandboxes`, `requests` ou `graph` |
 | `ORIGAMI_APPEARANCE` | `light` ou `dark` : force l'apparence |
 | `ORIGAMI_SNAPSHOT` | Enregistre la fenêtre dans un PNG, puis quitte (captures de cette documentation) |
 | `ORIGAMI_TAB` | Onglet ouvert d'emblée dans l'inspecteur : `Changements`, `Configuration` ou `Données` |
