@@ -1,11 +1,11 @@
 ---
-description: Référence des 27 outils du serveur MCP d'Origami, avec leurs arguments, leurs résultats et des exemples d'appels.
+description: Référence des 32 outils du serveur MCP d'Origami, avec leurs arguments, leurs résultats et des exemples d'appels.
 outline: [2, 3]
 ---
 
 # Outils MCP
 
-Le serveur `origami mcp` expose 27 outils. Chacun s'appelle par `tools/call` et renvoie un texte JSON dans `content[0].text`. Cette page donne, pour chaque outil, ses arguments, la forme de son résultat et un exemple.
+Le serveur `origami mcp` expose 32 outils. Chacun s'appelle par `tools/call` et renvoie un texte JSON dans `content[0].text`. Cette page donne, pour chaque outil, ses arguments, la forme de son résultat et un exemple.
 
 ```json
 {"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"<outil>","arguments":{ … }}}
@@ -31,10 +31,15 @@ Dans les exemples ci-dessous, seul le contenu de `arguments` et le texte du rés
 | [`audit_log`](#audit-log) | `project`, `limit?` | `[{sequence, action, actor, date, details}]` | non |
 | [`start_branches`](#start-branches) | `project`, `branches` | `{running, created, removed, containers, sharedServices}` | oui |
 | [`stop_branches`](#stop-branches) | `project`, `branches?` | `{running}` | oui |
+| [`branch_sleep`](#branch-sleep) | `project`, `branches` | `{branches, frozen}` | oui |
+| [`branch_wake`](#branch-wake) | `project`, `branches?` | `{branches, thawed}` | oui |
 | [`branch_cost`](#branch-cost) | `project` | `{sampledAt, branches, ksm, zram, balloon, lastWakeMilliseconds}` | non (`null` sans relevé récent) |
 | [`sandbox_create`](#sandbox-create) | `project`, `ref?` | `{id, project, ref, services}` | oui |
 | [`sandbox_list`](#sandbox-list) | — | liste de bacs à sable | oui |
 | [`sandbox_destroy`](#sandbox-destroy) | `id` | `{destroyed}` | oui |
+| [`snapshot_create`](#snapshot-create) | `project`, `branch`, `message?` | `{id, commit, branch, volumes, notes, …}` | oui |
+| [`snapshot_list`](#snapshot-list) | `project` | `[{id, commit, branch, volumes, exclusiveBytes, …}]` | non (taille `null` sans moteur) |
+| [`snapshot_restore`](#snapshot-restore) | `project`, `snapshot`, `branch` | `{snapshot, branch, restored, skipped, notes}` | oui |
 | [`containers`](#containers) | — | `[{name, image, state, status, urls}]` | oui |
 | [`logs`](#logs) | `container`, `tail?` | `[{stream, text}]` | oui |
 | [`request_open`](#request-open) | `project`, `source`, `target`, `title?`, `body?` | `{number, title}` | non |
@@ -63,6 +68,7 @@ Une erreur ne casse jamais la session : le serveur répond normalement avec `isE
 | `Le moteur Origami n'est pas démarré : lancez l'application Origami ou origami-engine run.` | Outil qui demande le moteur alors qu'il est arrêté |
 | `Refusé : un agent ne peut pas …` | Garde-fou, voir [Garde-fous](/ai/guardrails) |
 | `Confirmation requise : …` | Branche protégée ou changements demandés |
+| `Refusé : la branche « … » est protégée ; …` | `snapshot_restore` sur une branche protégée (jamais permis à un agent) |
 
 ## Moteur et projets
 
@@ -315,7 +321,36 @@ Coût des branches en marche d'un projet, d'après le dernier relevé du [pliage
 
 `state` vaut `active` ou `endormie`. `ownBytes` (ou `marginalBytes`) est la mémoire que la branche libérerait en s'arrêtant ; `sharedBytes` sa part des services communs ; `swappedBytes` la mémoire confiée à zram ; `ksmMergedBytes` les pages fusionnées. `balloon` (`targetBytes`, `configuredBytes`, `returnedBytes`) n'est présent qu'avec le ballon mémoire. Les valeurs ci-dessus sont illustratives.
 
-Un agent n'endort ni ne réveille de branche par MCP : `origami sleep` et `origami wake` restent dans la CLI.
+### branch_sleep {#branch-sleep}
+
+Endort des branches en marche sans les arrêter, comme `origami sleep` : leurs conteneurs propres sont gelés (0 % de CPU) et le moteur pousse leur mémoire vers zram (voir [Pliage profond](/concepts/deep-folding)). Un service commun avec une branche éveillée n'est pas gelé. Une connexion sur un port publié, `branch_wake` ou `start_branches` réveille la branche.
+
+| Argument | Type | Obligatoire | Rôle |
+|---|---|---|---|
+| `project` | chaîne | oui | Projet |
+| `branches` | tableau de chaînes | oui | Branches à endormir |
+
+```json
+{"project":"shop","branches":["feature/cache"]}
+```
+```json
+{"branches":["feature/cache"],"frozen":["origami-shop-feature-cache-api"]}
+```
+
+`frozen` est vide si les branches dormaient déjà, ou si tous leurs services sont partagés avec une branche éveillée.
+
+### branch_wake {#branch-wake}
+
+Réveille des branches endormies, comme `origami wake`.
+
+| Argument | Type | Obligatoire | Défaut | Rôle |
+|---|---|---|---|---|
+| `project` | chaîne | oui | — | Projet |
+| `branches` | tableau de chaînes | non | branche active | Branches à réveiller |
+
+```json
+{"branches":["feature/cache"],"thawed":["origami-shop-feature-cache-api"]}
+```
 
 ### containers {#containers}
 
@@ -348,6 +383,66 @@ Dernières lignes du journal d'un conteneur, expurgées des valeurs secrètes co
 ```
 
 Si une valeur secrète ne peut pas être lue (trousseau verrouillé), l'outil échoue plutôt que de renvoyer un journal non expurgé : `Journaux non affichés : impossible de lire les secrets de shop pour les masquer (…)`.
+
+## Instantanés de données
+
+Les mêmes instantanés que `origami snapshot` (voir [Données par branche](/concepts/branch-data)) : les volumes d'une branche en marche, figés en sous-volumes btrfs en lecture seule et rattachés à son commit courant. Usage typique pour des tests e2e : figer une base de référence une fois, puis la remettre en place avant chaque test.
+
+```text
+snapshot_create {project: "shop", branch: "e2e", message: "base de référence"}   → id "3f9a1c2e"
+… tests …
+snapshot_restore {project: "shop", snapshot: "3f9a1c2e", branch: "e2e"}           → base remise à zéro
+```
+
+Il n'y a volontairement **pas** d'outil de suppression : supprimer un instantané détruit des données pour de bon. C'est à un humain de le faire (`origami snapshot delete`).
+
+### snapshot_create {#snapshot-create}
+
+| Argument | Type | Obligatoire | Défaut | Rôle |
+|---|---|---|---|---|
+| `project` | chaîne | oui | — | Projet |
+| `branch` | chaîne | oui | — | Branche en marche |
+| `message` | chaîne | non | vide | Message |
+
+```json
+{"author":"agent:claude","branch":"e2e","commit":"d0ad5eed","date":"2026-12-01T15:40:02Z","exclusiveBytes":null,
+ "id":"3f9a1c2e","message":"base de référence","notes":["db : point de contrôle Postgres avant l'instantané"],"volumes":["db"]}
+```
+
+Échoue avec `Aucun volume à figer : la branche e2e est-elle démarrée (origami up e2e) ?` (suivi des raisons) si rien n'a pu être figé. La prise est inscrite au journal d'audit (`imprint`) au nom de l'agent.
+
+### snapshot_list {#snapshot-list}
+
+Instantanés d'un projet, en lecture seule, au format de `snapshot_create` (sans `notes`). `exclusiveBytes` est la place propre à l'instantané (ce que sa suppression libérerait) ; `null` si le moteur ne répond pas.
+
+| Argument | Type | Obligatoire | Rôle |
+|---|---|---|---|
+| `project` | chaîne | oui | Projet |
+
+### snapshot_restore {#snapshot-restore}
+
+Remet les données d'un instantané dans les volumes d'une branche, comme `origami restore <réf> --with-data` mais sans toucher à la configuration ; les conteneurs concernés sont recréés et ce qui tournait redémarre.
+
+| Argument | Type | Obligatoire | Rôle |
+|---|---|---|---|
+| `project` | chaîne | oui | Projet |
+| `snapshot` | chaîne | oui | Identifiant de l'instantané (préfixe d'au moins 4 caractères), ou référence de son commit |
+| `branch` | chaîne | oui | Branche qui reçoit les données |
+
+```json
+{"branch":"e2e","notes":["  ◆ données de db restaurées (instantané 3f9a1c2e)","+ origami-shop-e2e-db"],
+ "restored":["db"],"skipped":[],"snapshot":"3f9a1c2e"}
+```
+
+Garde-fous :
+
+| Message | Cause |
+|---|---|
+| `Refusé : la branche « main » est protégée ; un agent ne peut pas y restaurer de données. …` | Branche protégée : toujours refusé, même avec `confirmed: true` |
+| `Refusé : l'instantané … appartient au projet …, pas à …` | Instantané d'un autre projet |
+| `<volume> : volume partagé avec d'autres branches, non restauré` (dans `skipped`) | Un volume mutualisé n'est jamais écrasé |
+
+La restauration est inscrite au journal d'audit (`imprint.restore`) au nom de l'agent (`agent:<nom>`).
 
 ## Bacs à sable
 

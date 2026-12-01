@@ -43,6 +43,8 @@ origami sleep feature/cache    # gèle tout de suite, sans attendre 15 minutes
 origami wake feature/cache     # dégèle (par défaut : la branche active)
 ```
 
+Un agent IA fait de même avec les outils MCP [`branch_sleep`](/ai/tools#branch-sleep) et [`branch_wake`](/ai/tools#branch-wake).
+
 ### Mémoire juste suffisante
 
 Un service garde souvent bien plus de mémoire qu'il n'en utilise vraiment : caches, tas jamais rendu, pages lues une fois au démarrage. Pour les conteneurs des branches de fond, le moteur abaisse `memory.high` de 5 % à chaque passage tant que la pression mémoire du conteneur (PSI « some » avg10) reste sous `pressureThreshold` (0,5 % du temps). Dès que la pression apparaît, le plafond remonte de 25 % ; sous forte pression (quatre fois le seuil), il est retiré. Le plafond ne descend jamais sous la mémoire anonyme récente du conteneur plus une marge, et ne dépasse jamais sa limite `resources.memory`. Le plafond atteint mesure la vraie mémoire de travail du service.

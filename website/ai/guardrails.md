@@ -15,6 +15,7 @@ Un agent IA peut être trompé, par exemple par une injection de prompt cachée 
 | Montages du Mac | Ajouter un montage d'un dossier du Mac | `Refusé : un agent ne peut pas ajouter de montage du Mac (…)` |
 | Secrets | Ajouter une référence `secret:<nom>` | `Refusé : un agent ne peut pas ajouter de référence de secret (…)` |
 | Services sensibles | Créer ou modifier un service qui reçoit un secret ou monte un dossier du Mac | `Refusé : un agent ne peut pas créer ni modifier un service qui reçoit un secret ou monte un dossier du Mac (…)` |
+| Données | Restaurer un instantané sur une branche protégée, ou l'instantané d'un autre projet ; supprimer un instantané | `Refusé : la branche « main » est protégée ; …`, `Refusé : l'instantané … appartient au projet …` ; pas d'outil de suppression |
 | Journaux | Lire une valeur secrète dans un journal | valeurs remplacées par `•••` |
 | Traçabilité | Agir anonymement | tout est signé `agent:<nom>` |
 
@@ -23,6 +24,8 @@ Un agent IA peut être trompé, par exemple par une injection de prompt cachée 
 Le serveur MCP appelle toujours la fusion sans confirmation. Sur une branche [protégée](/collaboration/protected-branches), `request_merge` échoue donc, et c'est voulu : l'agent ouvre la demande, lance l'essai, commente, puis s'arrête. Un humain fusionne avec `origami request merge <n> --yes` ou depuis l'app.
 
 `commit_config` sur une branche protégée échoue de la même façon : une branche protégée ne reçoit jamais de commit direct.
+
+`snapshot_restore` va plus loin : sur une branche protégée, il est refusé **toujours**, sans demande de confirmation et quel que soit un éventuel argument `confirmed` (`Refusé : la branche « main » est protégée ; un agent ne peut pas y restaurer de données.`). Écraser les données d'une branche protégée reste une décision humaine (`origami restore <réf> --with-data` ou l'app).
 
 ## Montages du Mac, secrets et services sensibles
 
@@ -64,6 +67,16 @@ Journaux non affichés : impossible de lire les secrets de shop pour les masquer
 ## Bacs à sable
 
 Un bac à sable ne publie rien sur les ports canoniques et n'utilise que des volumes neufs : les tests d'un agent ne lisent ni ne modifient les données de la branche active de l'utilisateur.
+
+## Instantanés de données
+
+Un agent peut figer les données d'une branche en marche (`snapshot_create`) et les y remettre (`snapshot_restore`), typiquement pour repartir d'une base connue entre deux tests e2e. Trois limites :
+
+1. **Jamais sur une branche protégée**, même avec `confirmed` (voir plus haut) ;
+2. **seulement les instantanés du projet visé** : un identifiant d'instantané d'un autre projet est refusé (`Refusé : l'instantané 3f9a1c2e appartient au projet blog, pas à shop.`) ;
+3. **jamais un volume partagé** avec d'autres branches : il est laissé de côté et signalé dans `skipped`.
+
+Chaque prise et chaque restauration est inscrite à l'audit (`imprint`, `imprint.restore`) au nom de l'agent. Il n'existe **pas** d'outil `snapshot_delete` : supprimer un instantané détruit des données sans retour, c'est à l'humain de le faire (`origami snapshot delete` ou l'app).
 
 ## Traçabilité
 

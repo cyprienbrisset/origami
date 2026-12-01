@@ -1,6 +1,6 @@
 # Origami
 
-> Origami fait tourner des environnements de conteneurs sur macOS, dans sa propre VM (Virtualization.framework, Docker dans l'invité), et versionne leur configuration comme du code : projets, branches, commits, diff, fusion à trois voies, demandes de fusion avec vérifications. Un agent IA le pilote par MCP (`origami mcp`, 27 outils) et obtient des bacs à sable éphémères et isolés pour ses tests e2e.
+> Origami fait tourner des environnements de conteneurs sur macOS, dans sa propre VM (Virtualization.framework, Docker dans l'invité), et versionne leur configuration comme du code : projets, branches, commits, diff, fusion à trois voies, demandes de fusion avec vérifications. Un agent IA le pilote par MCP (`origami mcp`, 32 outils) et obtient des bacs à sable éphémères et isolés pour ses tests e2e.
 
 Points essentiels pour un agent :
 
@@ -8,14 +8,15 @@ Points essentiels pour un agent :
 - Test e2e : `sandbox_create {project, ref}` renvoie les URL des services, on lance les tests, puis on appelle **toujours** `sandbox_destroy {id}`.
 - Un commit remplace toute la configuration : lire avec `show_config`, modifier, puis `commit_config`.
 - Garde-fous : aucune fusion dans une branche protégée, aucun ajout de montage du Mac ni de référence de secret par un agent. Les actions sont signées `agent:<nom>`.
-- Une branche « endormie » reste en marche : la première connexion sur un de ses ports la réveille. `branch_cost {project}` donne le coût mémoire et CPU de chaque branche.
+- Une branche « endormie » reste en marche : la première connexion sur un de ses ports la réveille. `branch_cost {project}` donne le coût mémoire et CPU de chaque branche ; `branch_sleep` et `branch_wake` endorment et réveillent à la demande.
+- Réinitialiser une base entre deux tests e2e : `snapshot_create {project, branch}` une fois, puis `snapshot_restore {project, snapshot, branch}` avant chaque test. Toujours refusé sur une branche protégée ; pas d'outil de suppression d'instantané (réservé à l'humain).
 - Les secrets sont référencés par nom (`secret:db-password`) et leurs valeurs sont dans le trousseau macOS.
 
 ## Pour les agents IA
 
 - [Vue d'ensemble](https://cyprienbrisset.github.io/origami/ai/overview) : modèle mental, ce qu'un agent peut faire et ne pas faire
 - [Serveur MCP](https://cyprienbrisset.github.io/origami/ai/mcp) : configuration de Claude Code et des autres clients, `ORIGAMI_ACTOR`, signature `agent:<nom>`
-- [Outils MCP](https://cyprienbrisset.github.io/origami/ai/tools) : les 27 outils, arguments, résultats, erreurs
+- [Outils MCP](https://cyprienbrisset.github.io/origami/ai/tools) : les 32 outils, arguments, résultats, erreurs
 - [Bacs à sable](https://cyprienbrisset.github.io/origami/ai/sandboxes) : copies isolées et jetables d'une référence, URL des services
 - [Tests e2e en script et en CI](https://cyprienbrisset.github.io/origami/ai/e2e) : script shell avec `jq`, Playwright, nettoyage
 - [Garde-fous](https://cyprienbrisset.github.io/origami/ai/guardrails) : branches protégées, montages du Mac, secrets, journaux expurgés

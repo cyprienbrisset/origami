@@ -57,7 +57,7 @@ features:
     link: /concepts/import
     linkText: Import et architecture
   - title: Agents IA
-    details: Serveur MCP à 27 outils, bacs à sable éphémères avec URL, garde-fous et actions signées agent:&lt;nom&gt; dans l'historique.
+    details: Serveur MCP à 32 outils, bacs à sable éphémères avec URL, garde-fous et actions signées agent:&lt;nom&gt; dans l'historique.
     link: /ai/mcp
     linkText: Serveur MCP
 ---

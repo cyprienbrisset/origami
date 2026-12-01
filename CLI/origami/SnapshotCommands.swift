@@ -29,21 +29,10 @@ struct SnapshotCommand: AsyncParsableCommand {
         func run() async throws {
             let room = try Pressroom(workspace)
             let flap = try room.origamist.flap(targetFlap(branch, room.origamist, room.sheet), in: room.sheet)
-            let pattern = try room.origamist.pattern(at: flap.name, in: room.sheet)
-            let names = Dictionary(pattern.facets.map { ($0.id, $0.name) }, uniquingKeysWith: { first, _ in first })
-            let id = UUID()
-            let outcome = try await room.press.imprint(id: id, sheetID: room.sheet.id, flapID: flap.id, facetNames: names)
-            guard !outcome.layers.isEmpty else {
+            let (taken, outcome) = try await room.imprint(flap, message: message)
+            guard let imprint = taken else {
                 for reason in outcome.skipped { print(Style.yellow("  \(reason)")) }
-                throw ValidationError("Aucun volume à figer : la branche \(flap.name) est-elle démarrée (origami up \(flap.name)) ?")
-            }
-            let imprint: Imprint
-            do {
-                imprint = try room.origamist.recordImprint(id: id, of: flap, in: room.sheet, message: message, layers: outcome.layers)
-            } catch {
-                try? await room.press.discard(Imprint(id: id, sheetID: room.sheet.id, flapID: flap.id, creaseID: flap.headCreaseID,
-                                                      message: message, author: "", layers: outcome.layers))
-                throw error
+                throw ValidationError(Pressroom.nothingToImprint(flap))
             }
             if json { return try JSONView.print(SnapshotCommand.view(imprint, branch: flap.name, exclusive: nil, notes: outcome.notes + outcome.skipped)) }
             print("Instantané \(Style.yellow(imprint.shortID)) de \(Style.bold(flap.name)) au commit \(String(flap.headCreaseID.uuidString.prefix(8)).lowercased())")
@@ -59,15 +48,9 @@ struct SnapshotCommand: AsyncParsableCommand {
 
         func run() async throws {
             let (origamist, sheet) = try workspace.open()
-            let imprints = try origamist.imprints(in: sheet)
-            // La taille exclusive se lit dans la VM : seulement si le moteur et son agent sont là.
-            let press = FileManager.default.fileExists(atPath: EngineLocator.socketPath)
-                ? Press(engine: DockerEngine(socketPath: EngineLocator.socketPath), desk: SocketWorkshopDesk.standard()) : nil
-            let branches = Dictionary(uniqueKeysWithValues: try origamist.portfolio.flaps(sheetID: sheet.id).map { ($0.id, $0.name) })
             var views: [JSONValue] = []
-            for imprint in imprints {
-                let exclusive = await press?.exclusiveBytes(of: imprint)
-                let branch = imprint.flapID.flatMap { branches[$0] }
+            let inventory = try await SnapshotCommand.inventory(origamist, sheet)
+            for (imprint, branch, exclusive) in inventory {
                 if json {
                     views.append(SnapshotCommand.view(imprint, branch: branch, exclusive: exclusive, notes: []))
                     continue
@@ -78,7 +61,7 @@ struct SnapshotCommand: AsyncParsableCommand {
                       + (imprint.message.isEmpty ? "" : "  \(Style.cleanLine(imprint.message))"))
             }
             if json { return try JSONView.print(.array(views)) }
-            if imprints.isEmpty { print("Aucun instantané de données. Créer avec : origami snapshot [branche] -m …") }
+            if inventory.isEmpty { print("Aucun instantané de données. Créer avec : origami snapshot [branche] -m …") }
         }
     }
 
@@ -94,6 +77,20 @@ struct SnapshotCommand: AsyncParsableCommand {
             try room.origamist.forgetImprint(imprint, in: room.sheet)
             print("Instantané \(imprint.shortID) supprimé.")
         }
+    }
+
+    /// Instantanés d'un projet, avec leur branche et leur taille exclusive (CLI et MCP). La taille
+    /// exclusive se lit dans la VM : seulement si le moteur et son agent sont là.
+    static func inventory(_ origamist: Origamist, _ sheet: Sheet) async throws -> [(imprint: Imprint, branch: String?, exclusive: Int64?)] {
+        let imprints = try origamist.imprints(in: sheet)
+        let press = FileManager.default.fileExists(atPath: EngineLocator.socketPath)
+            ? Press(engine: DockerEngine(socketPath: EngineLocator.socketPath), desk: SocketWorkshopDesk.standard()) : nil
+        let branches = Dictionary(uniqueKeysWithValues: try origamist.portfolio.flaps(sheetID: sheet.id).map { ($0.id, $0.name) })
+        var inventory: [(imprint: Imprint, branch: String?, exclusive: Int64?)] = []
+        for imprint in imprints {
+            inventory.append((imprint, imprint.flapID.flatMap { branches[$0] }, await press?.exclusiveBytes(of: imprint)))
+        }
+        return inventory
     }
 
     static func view(_ imprint: Imprint, branch: String?, exclusive: Int64?, notes: [String]) -> JSONValue {
@@ -112,15 +109,40 @@ struct SnapshotCommand: AsyncParsableCommand {
 }
 
 extension Pressroom {
+    static func nothingToImprint(_ flap: Flap) -> String {
+        "Aucun volume à figer : la branche \(flap.name) est-elle démarrée (origami up \(flap.name)) ?"
+    }
+
+    /// Fige les volumes d'une branche en marche et inscrit l'empreinte, rattachée à sa tête (CLI et MCP).
+    /// Renvoie nil si aucun volume n'a pu être figé (raisons dans `outcome.skipped`).
+    func imprint(_ flap: Flap, message: String) async throws -> (imprint: Imprint?, outcome: ImprintOutcome) {
+        let pattern = try origamist.pattern(at: flap.name, in: sheet)
+        let names = Dictionary(pattern.facets.map { ($0.id, $0.name) }, uniquingKeysWith: { first, _ in first })
+        let id = UUID()
+        let outcome = try await press.imprint(id: id, sheetID: sheet.id, flapID: flap.id, facetNames: names)
+        guard !outcome.layers.isEmpty else { return (nil, outcome) }
+        do {
+            return (try origamist.recordImprint(id: id, of: flap, in: sheet, message: message, layers: outcome.layers), outcome)
+        } catch {
+            try? await press.discard(Imprint(id: id, sheetID: sheet.id, flapID: flap.id, creaseID: flap.headCreaseID,
+                                             message: message, author: "", layers: outcome.layers))
+            throw error
+        }
+    }
+
     /// Remet les données d'une empreinte dans les volumes d'une branche, puis redémarre ce qui tournait.
-    func restoreData(_ imprint: Imprint, on flap: Flap) async throws {
+    /// Les volumes partagés avec d'autres branches ne sont jamais touchés (`Press.restore`) ; la
+    /// restauration est inscrite au journal d'audit au nom de l'acteur (humain ou `agent:<nom>`).
+    @discardableResult
+    func restoreData(_ imprint: Imprint, on flap: Flap) async throws -> ImprintOutcome {
         let running = try await press.runningFlaps(sheetID: sheet.id)
         let outcome = try await press.restore(imprint, sheetID: sheet.id, flapID: flap.id)
-        for name in outcome.restored { print(Style.green("  ◆ données de \(name) restaurées") + Style.dim(" (instantané \(imprint.shortID))")) }
-        for reason in outcome.skipped { print(Style.yellow("  \(reason)")) }
+        for name in outcome.restored { log(Style.green("  ◆ données de \(name) restaurées") + Style.dim(" (instantané \(imprint.shortID))")) }
+        for reason in outcome.skipped { log(Style.yellow("  \(reason)")) }
         if !outcome.restored.isEmpty {
             try origamist.recordImprintRestore(imprint, on: flap, in: sheet, volumes: outcome.restored)
         }
         if !running.isEmpty { try await apply(running) }
+        return outcome
     }
 }
