@@ -12,7 +12,9 @@ description: Comment Origami comprend l'architecture d'un ou plusieurs dépôts 
 
 Un fichier par dossier (`compose.yaml`, `compose.yml`, `docker-compose.yaml`, `docker-compose.yml`, dans cet ordre), à la racine comme dans les sous-dossiers d'un monorepo.
 
-Comme le fait Compose, le premier fichier d'**override** du même dossier (`compose.override.yaml`, `compose.override.yml`, `docker-compose.override.yaml`, `docker-compose.override.yml`) est fusionné dans le fichier principal : les valeurs simples sont remplacées, l'environnement, les étiquettes et `build` sont fusionnés par clé, les volumes par point de montage, les ports, `expose` et `depends_on` s'ajoutent, `command` et `entrypoint` sont remplacés en entier. Un override sans fichier principal dans son dossier n'est pas lu, et c'est signalé.
+Comme le fait Compose, le premier fichier d'**override** du même dossier (`compose.override.yaml`, `compose.override.yml`, `docker-compose.override.yaml`, `docker-compose.override.yml`) est fusionné dans le fichier principal : les valeurs simples sont remplacées, l'environnement, les étiquettes et `build` sont fusionnés par clé, `healthcheck` et `deploy` récursivement, les volumes par point de montage, les ports, `expose`, `env_file` et `depends_on` s'ajoutent, `command` et `entrypoint` sont remplacés en entier. Un override sans fichier principal dans son dossier n'est pas lu, et c'est signalé.
+
+`extends` est suivi lui aussi : `extends: base` ou `extends: {service: base}` hérite d'un service du même fichier, `extends: {file: commun.yml, service: base}` d'un service d'un autre fichier du dépôt. La définition héritée est fusionnée selon les mêmes règles (la définition locale l'emporte), sans `depends_on` ni `volumes_from`, qui ne sont jamais hérités. Les chemins relatifs du service de base (`build`, `env_file`, montages) restent relatifs au fichier qui le déclare. Les chaînes (`a` étend `b` qui étend `c`) sont suivies ; un cycle, un service de base introuvable ou un fichier hors du dépôt (chemin absolu, `..` qui sort, lien symbolique qui mène ailleurs) sont refusés et signalés dans le rapport, le service gardant sa propre définition.
 
 | Compose | Configuration Origami |
 |---|---|
@@ -26,7 +28,7 @@ Comme le fait Compose, le premier fichier d'**override** du même dossier (`comp
 | `deploy.resources.limits`, `mem_limit`, `cpus` | `spec.resources` |
 | `networks` | ressources `network` |
 
-`${VAR}`, `${VAR:-défaut}` et `$$` sont interpolés depuis le `.env` du dépôt (ou, à défaut, `.env.example`), jamais depuis votre environnement. Tout ce qui n'est pas repris — `extends`, `secrets`, `container_name`, montage d'un dossier hors du dépôt… — est listé dans le rapport avec la raison.
+`${VAR}`, `${VAR:-défaut}` et `$$` sont interpolés depuis le `.env` du dépôt (ou, à défaut, `.env.example`), jamais depuis votre environnement. Tout ce qui n'est pas repris — `secrets`, `container_name`, montage d'un dossier hors du dépôt… — est listé dans le rapport avec la raison.
 
 #### Profils
 

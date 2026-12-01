@@ -62,8 +62,8 @@ struct ProjectCommand: ParsableCommand {
                 guard !isDirectory.boolValue else { throw ValidationError("\(output) est un dossier.") }
                 guard force else { throw ValidationError("\(output) existe déjà (--force pour le remplacer).") }
             }
-            let folio = try origamist.exportFolio(origamist.sheet(named: name))
-            try folio.encoded().write(to: url, options: .atomic)
+            // L'audit n'est inscrit qu'une fois le fichier écrit.
+            let folio = try origamist.exportFolio(origamist.sheet(named: name), to: url)
             print("Projet \(Style.bold(name)) exporté dans \(output) : \(folio.creases.count) commit(s), \(folio.flaps.count) branche(s), \(folio.requests.count) demande(s).")
         }
     }

@@ -26,7 +26,7 @@ Au démarrage, la console de la VM le confirme :
 origami[boot]: dossier personnel monté sur /Users/me
 ```
 
-Un dossier **hors** du dossier personnel (`/opt`, `/Volumes/…`, `/tmp` côté Mac) n'est pas visible dans la VM : un montage vers ce chemin crée un dossier vide côté VM au lieu de vos fichiers.
+Un dossier **hors** des dossiers partagés (`/opt`, `/Volumes/…`, `/tmp` côté Mac, avec le partage par défaut) n'est pas visible dans la VM. Docker y créerait un dossier vide au lieu de vos fichiers : Origami refuse donc de démarrer un service qui monte un tel chemin, avec un message qui nomme le service, le chemin et les dossiers partagés. Déplacez le projet dans l'un d'eux, ou ajoutez un partage ([Réglages](/engine/settings#dans-l-app)).
 
 ::: tip
 Placez vos projets sous votre dossier personnel. C'est aussi la convention de Docker Desktop et d'OrbStack.
