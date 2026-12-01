@@ -6,6 +6,8 @@ import OrigamiDiff
 import OrigamiDomain
 import OrigamiMerge
 import OrigamiPersistence
+import OrigamiEngine
+import OrigamiPress
 
 /// Message d'erreur présenté à l'utilisateur.
 struct Failure: Identifiable {
@@ -484,6 +486,21 @@ final class FoldingTable {
     func plan(of request: InterlockRequest, mends: [String: Mend]) -> Result<InterlockPlan, Error> {
         guard let origamist, let sheet = selectedSheet else { return .failure(OrigamiError.notFound("projet")) }
         return Result { try origamist.plan(of: request, in: sheet, mends: mends) }
+    }
+
+    /// Lance l'essai d'exécution d'une demande et enregistre son résultat.
+    func runTrial(_ request: InterlockRequest, engine: any ContainerEngine) async {
+        guard let origamist, let sheet = selectedSheet else { return }
+        let (source, target) = (try? origamist.flaps(of: request)) ?? (nil, nil)
+        guard let source, let target, case .success(let plan) = self.plan(of: request, mends: [:]), plan.result.isClean else {
+            failure = Failure(title: "Essai impossible", message: "Résolvez d'abord les conflits de la demande.")
+            return
+        }
+        let outcome = await Trial(engine: engine).run(project: sheet.name, id: UUID(), pattern: plan.result.pattern, secrets: KeychainSecretStore())
+        perform("Enregistrement de l'essai impossible") {
+            _ = try $0.recordInspection(request.number, in: sheet, passed: outcome.passed, detail: outcome.detail,
+                                        source: source.headCreaseID, target: target.headCreaseID)
+        }
     }
 
     func openRequest(_ source: String, into target: String, title: String, body: String) -> Bool {

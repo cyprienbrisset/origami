@@ -79,7 +79,7 @@ private let sketch = Sketch(facets: [
     }
     var handle: OpaquePointer?
     sqlite3_open(path, &handle)
-    sqlite3_exec(handle, "DROP TABLE reviews; DROP TABLE notes; DROP TABLE requests; PRAGMA user_version = 1;", nil, nil, nil)
+    sqlite3_exec(handle, "DROP TABLE inspections; DROP TABLE reviews; DROP TABLE notes; DROP TABLE requests; PRAGMA user_version = 1;", nil, nil, nil)
     sqlite3_close(handle)
 
     let origamist = Origamist(portfolio: try SQLitePortfolio(path: path), actor: "tests")

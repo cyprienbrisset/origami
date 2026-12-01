@@ -164,6 +164,31 @@ extension Origamist {
         }
     }
 
+    // MARK: Essais d'exécution
+
+    /// Enregistre le résultat d'un essai, rattaché aux têtes source et cible testées.
+    @discardableResult
+    public func recordInspection(_ number: Int, in sheet: Sheet, passed: Bool, detail: String,
+                                 source: UUID, target: UUID) throws -> Inspection {
+        try portfolio.withTransaction {
+            let request = try request(number, in: sheet)
+            let inspection = Inspection(requestID: request.id, status: passed ? .passed : .failed, detail: detail,
+                                        sourceCreaseID: source, targetCreaseID: target, createdAt: clock())
+            try portfolio.insertInspection(inspection)
+            try audit("request.inspect", sheet: sheet, ["request": "#\(number)", "status": inspection.status.rawValue])
+            return inspection
+        }
+    }
+
+    /// Dernier essai encore valable : il porte sur les têtes actuelles des deux branches.
+    public func currentInspection(_ request: InterlockRequest) throws -> Inspection? {
+        let (source, target) = try flaps(of: request)
+        guard let source, let target else { return nil }
+        return try portfolio.inspections(requestID: request.id)
+            .filter { $0.sourceCreaseID == source.headCreaseID && $0.targetCreaseID == target.headCreaseID }
+            .max { $0.createdAt < $1.createdAt }
+    }
+
     // MARK: Vérifications
 
     /// Vérifications de structure d'une demande ouverte (les vérifications d'exécution s'y ajoutent ailleurs).
@@ -191,6 +216,18 @@ extension Origamist {
                                        detail: "La cible contient déjà tous les changements de la source."))
         } catch {
             checks.append(RequestCheck(id: "conflicts", title: "Plan de fusion", status: .failed, detail: error.localizedDescription))
+        }
+        if let inspection = try? currentInspection(request) {
+            checks.append(RequestCheck(
+                id: "runtime", title: "Essai d'exécution",
+                status: inspection.status == .passed ? .passed : .failed,
+                detail: inspection.detail
+            ))
+        } else {
+            checks.append(RequestCheck(
+                id: "runtime", title: "Essai d'exécution", status: .pending,
+                detail: "À lancer : démarre l'environnement fusionné à part pour vérifier qu'il fonctionne."
+            ))
         }
         let blockers = (try? changesRequested(request)) ?? []
         checks.append(RequestCheck(

@@ -94,3 +94,32 @@ public struct Review: Codable, Hashable, Sendable, Identifiable {
         self.createdAt = createdAt
     }
 }
+
+/// Résultat d'une vérification d'exécution d'une demande (essai de l'environnement fusionné),
+/// valable pour un couple précis de commits source et cible.
+public struct Inspection: Codable, Hashable, Sendable, Identifiable {
+    public enum Status: String, Codable, Sendable {
+        case passed, failed
+    }
+
+    public let id: UUID
+    public let requestID: UUID
+    public let status: Status
+    public let detail: String
+    public let sourceCreaseID: UUID
+    public let targetCreaseID: UUID
+    public let createdAt: Date
+
+    public init(
+        id: UUID = UUID(), requestID: UUID, status: Status, detail: String,
+        sourceCreaseID: UUID, targetCreaseID: UUID, createdAt: Date = Date()
+    ) {
+        self.id = id
+        self.requestID = requestID
+        self.status = status
+        self.detail = detail
+        self.sourceCreaseID = sourceCreaseID
+        self.targetCreaseID = targetCreaseID
+        self.createdAt = createdAt
+    }
+}

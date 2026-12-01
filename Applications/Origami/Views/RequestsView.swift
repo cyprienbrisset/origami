@@ -110,6 +110,8 @@ private struct RequestRow: View {
 /// Page d'une demande : description, vérifications, changements, conflits, discussion, actions.
 private struct RequestDetail: View {
     @Environment(FoldingTable.self) private var table
+    @Environment(EngineDesk.self) private var desk
+    @State private var testing = false
     let request: InterlockRequest
     @State private var choices: [String: MendChoice] = [:]
     @State private var draft = ""
@@ -151,6 +153,22 @@ private struct RequestDetail: View {
 
                     if !checks.isEmpty {
                         Block(title: "Vérifications") {
+                            if request.status == .open {
+                                HStack(spacing: 10) {
+                                    Button(testing ? "Essai en cours…" : "Lancer l'essai") {
+                                        guard let engine = desk.engine else { return }
+                                        testing = true
+                                        Task {
+                                            await table.runTrial(request, engine: engine)
+                                            testing = false
+                                        }
+                                    }
+                                    .buttonStyle(PaperButtonStyle())
+                                    .disabled(testing || desk.engine == nil)
+                                    .help(desk.engine == nil ? "Démarrez d'abord le moteur" : "Démarre l'environnement fusionné à part, vérifie qu'il est stable, puis le supprime")
+                                    if testing { ProgressView().controlSize(.small) }
+                                }
+                            }
                             ForEach(checks) { check in
                                 HStack(alignment: .top, spacing: 10) {
                                     Image(systemName: check.status == .passed ? "checkmark" : (check.status == .failed ? "xmark" : "ellipsis"))

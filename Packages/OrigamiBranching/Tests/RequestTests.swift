@@ -31,7 +31,9 @@ struct RequestTests {
     @Test func mergingClosesTheRequestWithAMergeCrease() throws {
         let sheet = try project()
         try origamist.openRequest("feature/auth", into: "main", in: sheet, title: "Auth")
-        #expect(origamist.checks(for: try origamist.request(1, in: sheet), in: sheet).allSatisfy { $0.status == .passed })
+        let checks = origamist.checks(for: try origamist.request(1, in: sheet), in: sheet)
+        #expect(checks.filter { $0.id != "runtime" }.allSatisfy { $0.status == .passed })
+        #expect(checks.first { $0.id == "runtime" }?.status == .pending)
 
         let crease = try origamist.merge(request: 1, in: sheet)
         let request = try origamist.request(1, in: sheet)
@@ -66,6 +68,19 @@ struct RequestTests {
         #expect(throws: UnmendedTears.self) { try origamist.merge(request: 1, in: sheet) }
         try origamist.merge(request: 1, in: sheet, mends: ["container/api:spec.image": .keepSource])
         #expect(try origamist.pattern(at: "main", in: sheet).facets.first { $0.name == "api" }?.spec.objectValue?["image"] == .string("api:1.5"))
+    }
+
+    @Test func inspectionsOnlyCountForTheTestedHeads() throws {
+        let sheet = try project()
+        try origamist.openRequest("feature/auth", into: "main", in: sheet, title: "Auth")
+        let source = try origamist.flap("feature/auth", in: sheet).headCreaseID
+        let target = try origamist.flap("main", in: sheet).headCreaseID
+        try origamist.recordInspection(1, in: sheet, passed: true, detail: "3 services stables", source: source, target: target)
+        #expect(origamist.checks(for: try origamist.request(1, in: sheet), in: sheet).first { $0.id == "runtime" }?.status == .passed)
+
+        // Un nouveau commit sur la source invalide l'essai.
+        try origamist.crease(stack(api: "api:1.6"), on: "feature/auth", in: sheet, message: "API 1.6")
+        #expect(origamist.checks(for: try origamist.request(1, in: sheet), in: sheet).first { $0.id == "runtime" }?.status == .pending)
     }
 
     @Test func closeAndReopen() throws {

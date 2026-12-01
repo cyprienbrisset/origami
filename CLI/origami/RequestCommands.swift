@@ -4,12 +4,14 @@ import OrigamiBranching
 import OrigamiCore
 import OrigamiDiff
 import OrigamiDomain
+import OrigamiEngine
+import OrigamiPress
 
-struct RequestCommand: ParsableCommand {
+struct RequestCommand: AsyncParsableCommand {
     static let configuration = CommandConfiguration(
         commandName: "request",
         abstract: "Demandes de fusion (pull requests d'environnement).",
-        subcommands: [List.self, Open.self, Show.self, Comment.self, Approve.self, RequestChanges.self, Merge.self, Close.self, Reopen.self],
+        subcommands: [List.self, Open.self, Show.self, Test.self, Comment.self, Approve.self, RequestChanges.self, Merge.self, Close.self, Reopen.self],
         defaultSubcommand: List.self
     )
 
@@ -88,6 +90,36 @@ struct RequestCommand: ParsableCommand {
                 print("\n" + Style.bold("Discussion"))
                 for (_, line) in timeline.sorted(by: { $0.0 < $1.0 }) { print("  \(line)") }
             }
+        }
+    }
+
+    struct Test: AsyncParsableCommand {
+        static let configuration = CommandConfiguration(
+            abstract: "Essai d'exécution : démarre l'environnement fusionné à part, vérifie qu'il est stable, puis le supprime."
+        )
+        @OptionGroup var workspace: Workspace
+        @Argument var number: Int
+
+        func run() async throws {
+            let (origamist, sheet) = try workspace.open()
+            guard FileManager.default.fileExists(atPath: EngineLocator.socketPath) else {
+                throw ValidationError("Le moteur Origami n'est pas démarré.")
+            }
+            let request = try origamist.request(number, in: sheet)
+            let (source, target) = try origamist.flaps(of: request)
+            guard let source, let target else { throw ValidationError("Une des branches de la demande a été supprimée.") }
+            let plan = try origamist.plan(of: request, in: sheet)
+            guard plan.result.isClean else {
+                Output.print(plan.result.tears)
+                throw ExitCode.failure
+            }
+            print("Essai de la demande #\(number) (\(source.name) → \(target.name))…")
+            let outcome = await Trial(engine: DockerEngine(socketPath: EngineLocator.socketPath))
+                .run(project: sheet.name, id: UUID(), pattern: plan.result.pattern, secrets: KeychainSecretStore())
+            try origamist.recordInspection(number, in: sheet, passed: outcome.passed, detail: outcome.detail,
+                                           source: source.headCreaseID, target: target.headCreaseID)
+            print((outcome.passed ? Style.green("✓ réussi") : Style.red("✗ échoué")) + " — " + Style.cleanLine(outcome.detail))
+            if !outcome.passed { throw ExitCode.failure }
         }
     }
 

@@ -8,7 +8,7 @@ public final class SQLitePortfolio: Portfolio {
     private let db: SQLiteDatabase
     private var transactionDepth = 0
 
-    public static let schemaVersion = 2
+    public static let schemaVersion = 3
 
     /// Ouvre (ou crée) le catalogue. `":memory:"` donne une base éphémère.
     public init(path: String) throws {
@@ -35,6 +35,7 @@ public final class SQLitePortfolio: Portfolio {
         try withTransaction {
             if version < 1 { try db.execute(Self.schemaV1) }
             if version < 2 { try db.execute(Self.schemaV2) }
+            if version < 3 { try db.execute(Self.schemaV3) }
             try db.execute("PRAGMA user_version = \(Self.schemaVersion)")
         }
     }
@@ -421,6 +422,32 @@ public final class SQLitePortfolio: Portfolio {
         }
     }
 
+    public func insertInspection(_ inspection: Inspection) throws {
+        try db.run(
+            """
+            INSERT INTO inspections (id, request_id, status, detail, source_crease_id, target_crease_id, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
+            """,
+            [.text(inspection.id.uuidString), .text(inspection.requestID.uuidString), .text(inspection.status.rawValue),
+             .text(inspection.detail), .text(inspection.sourceCreaseID.uuidString), .text(inspection.targetCreaseID.uuidString),
+             .real(inspection.createdAt.timeIntervalSinceReferenceDate)]
+        )
+    }
+
+    public func inspections(requestID: UUID) throws -> [Inspection] {
+        try db.query(
+            """
+            SELECT id, request_id, status, detail, source_crease_id, target_crease_id, created_at
+            FROM inspections WHERE request_id = ? ORDER BY created_at
+            """,
+            [.text(requestID.uuidString)]
+        ) { row in
+            Inspection(id: try Self.uuid(row.text(0)), requestID: try Self.uuid(row.text(1)), status: try Self.enumValue(row.text(2)),
+                       detail: row.text(3), sourceCreaseID: try Self.uuid(row.text(4)), targetCreaseID: try Self.uuid(row.text(5)),
+                       createdAt: Date(timeIntervalSinceReferenceDate: row.real(6)))
+        }
+    }
+
     // MARK: - Décodage
 
     private static func uuid(_ text: String) throws -> UUID {
@@ -435,8 +462,20 @@ public final class SQLitePortfolio: Portfolio {
 
     // MARK: - Schéma
 
+    private static let schemaV3 = """
+        CREATE TABLE IF NOT EXISTS inspections (
+            id TEXT PRIMARY KEY,
+            request_id TEXT NOT NULL REFERENCES requests(id) ON DELETE CASCADE,
+            status TEXT NOT NULL,
+            detail TEXT NOT NULL,
+            source_crease_id TEXT NOT NULL,
+            target_crease_id TEXT NOT NULL,
+            created_at REAL NOT NULL
+        );
+        """
+
     private static let schemaV2 = """
-        CREATE TABLE requests (
+        CREATE TABLE IF NOT EXISTS requests (
             id TEXT PRIMARY KEY,
             sheet_id TEXT NOT NULL REFERENCES sheets(id) ON DELETE CASCADE,
             number INTEGER NOT NULL,
@@ -452,7 +491,7 @@ public final class SQLitePortfolio: Portfolio {
             UNIQUE (sheet_id, number)
         );
 
-        CREATE TABLE notes (
+        CREATE TABLE IF NOT EXISTS notes (
             id TEXT PRIMARY KEY,
             request_id TEXT NOT NULL REFERENCES requests(id) ON DELETE CASCADE,
             author TEXT NOT NULL,
@@ -461,7 +500,7 @@ public final class SQLitePortfolio: Portfolio {
             created_at REAL NOT NULL
         );
 
-        CREATE TABLE reviews (
+        CREATE TABLE IF NOT EXISTS reviews (
             id TEXT PRIMARY KEY,
             request_id TEXT NOT NULL REFERENCES requests(id) ON DELETE CASCADE,
             author TEXT NOT NULL,

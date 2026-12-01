@@ -44,6 +44,8 @@ public protocol Portfolio: AnyObject {
     func notes(requestID: UUID) throws -> [Note]
     func insertReview(_ review: Review) throws
     func reviews(requestID: UUID) throws -> [Review]
+    func insertInspection(_ inspection: Inspection) throws
+    func inspections(requestID: UUID) throws -> [Inspection]
 }
 
 /// Portfolio en mémoire, utilisé par les tests.
@@ -58,6 +60,7 @@ public final class InMemoryPortfolio: Portfolio {
         var requests: [UUID: InterlockRequest] = [:]
         var notes: [Note] = []
         var reviews: [Review] = []
+        var inspections: [Inspection] = []
     }
 
     private var state = State()
@@ -121,4 +124,6 @@ public final class InMemoryPortfolio: Portfolio {
     public func notes(requestID: UUID) throws -> [Note] { state.notes.filter { $0.requestID == requestID } }
     public func insertReview(_ review: Review) throws { state.reviews.append(review) }
     public func reviews(requestID: UUID) throws -> [Review] { state.reviews.filter { $0.requestID == requestID } }
+    public func insertInspection(_ inspection: Inspection) throws { state.inspections.append(inspection) }
+    public func inspections(requestID: UUID) throws -> [Inspection] { state.inspections.filter { $0.requestID == requestID } }
 }
