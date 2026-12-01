@@ -1,0 +1,74 @@
+import AppKit
+import SwiftUI
+
+/// Outil de développement : si `ORIGAMI_SNAPSHOT=<chemin.png>` est défini, l'app enregistre
+/// sa fenêtre principale en PNG puis se ferme. Ne demande pas l'autorisation d'enregistrement d'écran.
+enum WindowSnapshot {
+    @MainActor
+    static func scheduleIfRequested() {
+        guard let path = ProcessInfo.processInfo.environment["ORIGAMI_SNAPSHOT"] else { return }
+        let delay = Double(ProcessInfo.processInfo.environment["ORIGAMI_SNAPSHOT_DELAY"] ?? "") ?? 2.5
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
+            MainActor.assumeIsolated {
+                capture(to: path)
+                exit(0)
+            }
+        }
+    }
+
+    /// Rendu SwiftUI pur d'une vue (utile pour les vues que le rendu de fenêtre ne capture pas).
+    @MainActor
+    static func render<Content: View>(_ content: Content, to path: String) {
+        let renderer = ImageRenderer(content: content)
+        renderer.scale = 2
+        guard let image = renderer.cgImage else { return }
+        try? NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path))
+    }
+
+    @MainActor
+    private static func capture(to path: String) {
+        let windows = NSApplication.shared.windows.filter(\.isVisible)
+        guard let window = windows.first(where: { $0.attachedSheet != nil }) ?? windows.first(where: \.isMainWindow) ?? windows.first,
+              let view = window.contentView?.superview ?? window.contentView
+        else { return }
+
+        var images = [(view, view.bounds)]
+        if let sheet = window.attachedSheet, let sheetView = sheet.contentView {
+            images.append((sheetView, sheetView.bounds))
+        }
+        for (index, (view, bounds)) in images.enumerated() {
+            let target = index == 0 ? path : path.replacingOccurrences(of: ".png", with: "-sheet.png")
+            try? render(view, bounds: bounds)?.write(to: URL(fileURLWithPath: target))
+        }
+    }
+
+    /// Rendu par les calques (inclut les vues défilantes), avec repli sur `cacheDisplay`.
+    @MainActor
+    private static func render(_ view: NSView, bounds: NSRect) -> Data? {
+        let scale = view.window?.backingScaleFactor ?? 2
+        guard let layer = view.layer,
+              let context = CGContext(
+                  data: nil,
+                  width: Int(bounds.width * scale),
+                  height: Int(bounds.height * scale),
+                  bitsPerComponent: 8,
+                  bytesPerRow: 0,
+                  space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                  bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+              )
+        else {
+            guard let representation = view.bitmapImageRepForCachingDisplay(in: bounds) else { return nil }
+            view.cacheDisplay(in: bounds, to: representation)
+            return representation.representation(using: .png, properties: [:])
+        }
+        context.setFillColor(NSColor.windowBackgroundColor.cgColor)
+        context.fill(CGRect(origin: .zero, size: CGSize(width: bounds.width * scale, height: bounds.height * scale)))
+        context.scaleBy(x: scale, y: scale)
+        if !view.isFlipped {
+            // Les calques AppKit sont dessinés dans le repère de la vue.
+        }
+        layer.render(in: context)
+        guard let image = context.makeImage() else { return nil }
+        return NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])
+    }
+}

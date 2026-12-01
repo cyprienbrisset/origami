@@ -1,0 +1,318 @@
+import Foundation
+import Observation
+import OrigamiBranching
+import OrigamiCore
+import OrigamiDiff
+import OrigamiDomain
+import OrigamiMerge
+import OrigamiPersistence
+
+/// Message d'erreur présenté à l'utilisateur.
+struct Failure: Identifiable {
+    let id = UUID()
+    let title: String
+    let message: String
+}
+
+/// Sélection dans la barre latérale : une branche d'un projet.
+struct FlapSelection: Hashable {
+    let sheetID: UUID
+    let flapID: UUID
+}
+
+/// Feuille modale ouverte au-dessus de la fenêtre.
+enum Presentation: Identifiable {
+    case newProject
+    case newFlap(from: String?)
+    case editor(Flap)
+    case interlock(source: String?)
+    case compare
+
+    var id: String {
+        switch self {
+        case .newProject: "newProject"
+        case .newFlap(let from): "newFlap-\(from ?? "")"
+        case .editor(let flap): "editor-\(flap.id)"
+        case .interlock(let source): "interlock-\(source ?? "")"
+        case .compare: "compare"
+        }
+    }
+}
+
+/// Saisie d'un nom dans une alerte (renommage, tag).
+struct NamePrompt: Identifiable {
+    enum Purpose {
+        case rename(Flap)
+        case tag(Crease)
+    }
+
+    let id = UUID()
+    let purpose: Purpose
+}
+
+/// La table de pliage : état de l'application et actions, au-dessus de l'`Origamist`.
+@MainActor
+@Observable
+final class FoldingTable {
+    private(set) var origamist: Origamist?
+    private(set) var portfolioPath: String
+    private(set) var sheets: [Sheet] = []
+    private(set) var flaps: [UUID: [Flap]] = [:]
+    private(set) var tags: [UUID: [Tag]] = [:]
+    private(set) var rows: [FoldRow] = []
+
+    var selection: FlapSelection? {
+        didSet {
+            guard selection != oldValue else { return }
+            reloadHistory()
+            selectedCreaseID = selectedFlap?.headCreaseID
+        }
+    }
+    var selectedCreaseID: UUID?
+    var failure: Failure?
+    var presentation: Presentation?
+    var prompt: NamePrompt?
+
+    init(path: String = ProcessInfo.processInfo.environment["ORIGAMI_PORTFOLIO"] ?? SQLitePortfolio.defaultPath) {
+        portfolioPath = path
+        do {
+            origamist = Origamist(portfolio: try SQLitePortfolio(path: path), actor: NSUserName())
+        } catch {
+            failure = Failure(title: "Impossible d'ouvrir le catalogue", message: "\(path)\n\(error.localizedDescription)")
+        }
+        reload()
+        if selection == nil, let sheet = sheets.first, let active = sheet.activeFlapID {
+            selection = FlapSelection(sheetID: sheet.id, flapID: active)
+        }
+    }
+
+    // MARK: - Lecture
+
+    var selectedSheet: Sheet? {
+        sheets.first { $0.id == selection?.sheetID }
+    }
+
+    var selectedFlap: Flap? {
+        guard let selection else { return nil }
+        return flaps[selection.sheetID]?.first { $0.id == selection.flapID }
+    }
+
+    var selectedRow: FoldRow? {
+        rows.first { $0.crease.id == selectedCreaseID }
+    }
+
+    func flaps(of sheet: Sheet) -> [Flap] {
+        flaps[sheet.id] ?? []
+    }
+
+    func activeFlap(of sheet: Sheet) -> Flap? {
+        flaps(of: sheet).first { $0.id == sheet.activeFlapID }
+    }
+
+    /// Branches et tags pointant sur un pli de la feuille sélectionnée.
+    func labels(for crease: Crease) -> (flaps: [Flap], tags: [Tag]) {
+        guard let sheet = selectedSheet else { return ([], []) }
+        return (
+            flaps(of: sheet).filter { $0.headCreaseID == crease.id },
+            (tags[sheet.id] ?? []).filter { $0.creaseID == crease.id }
+        )
+    }
+
+    func lane(of creaseID: UUID) -> Int {
+        rows.first { $0.crease.id == creaseID }?.lane ?? 0
+    }
+
+    /// Références proposées dans les sélecteurs : branches puis tags.
+    var references: [String] {
+        guard let sheet = selectedSheet else { return [] }
+        return flaps(of: sheet).map(\.name) + (tags[sheet.id] ?? []).map(\.name)
+    }
+
+    func pattern(of crease: Crease) -> CreasePattern? {
+        guard let origamist, let sheet = selectedSheet else { return nil }
+        return try? origamist.pattern(at: crease.id.uuidString, in: sheet)
+    }
+
+    func changes(of crease: Crease) -> FoldDiagram? {
+        guard let origamist, let sheet = selectedSheet, let after = pattern(of: crease) else { return nil }
+        guard let before = try? origamist.parentPattern(of: crease, in: sheet) else { return nil }
+        return Diagrammer.diagram(from: before, to: after)
+    }
+
+    func diagram(from old: String, to new: String) -> Result<FoldDiagram, Error> {
+        guard let origamist, let sheet = selectedSheet else { return .failure(OrigamiError.notFound("projet")) }
+        return Result { try origamist.diagram(from: old, to: new, in: sheet) }
+    }
+
+    func plan(_ source: String, into target: String, mends: [String: Mend]) -> Result<InterlockPlan, Error> {
+        guard let origamist, let sheet = selectedSheet else { return .failure(OrigamiError.notFound("projet")) }
+        return Result { try origamist.planInterlock(source, into: target, in: sheet, mends: mends) }
+    }
+
+    /// Esquisse éditable de la tête d'une branche.
+    func sketchText(of flap: Flap) -> String {
+        guard let origamist, let sheet = selectedSheet,
+              let pattern = try? origamist.pattern(at: flap.name, in: sheet),
+              let data = try? CanonicalJSON.prettyEncode(pattern.sketch())
+        else { return "{\n  \"facets\" : [\n\n  ]\n}" }
+        return String(decoding: data, as: UTF8.self)
+    }
+
+    // MARK: - Rechargement
+
+    func reload() {
+        guard let origamist else { return }
+        do {
+            sheets = try origamist.portfolio.sheets()
+            flaps = Dictionary(uniqueKeysWithValues: try sheets.map { ($0.id, try origamist.portfolio.flaps(sheetID: $0.id)) })
+            tags = Dictionary(uniqueKeysWithValues: try sheets.map { ($0.id, try origamist.portfolio.tags(sheetID: $0.id)) })
+        } catch {
+            report("Lecture du catalogue impossible", error)
+        }
+        if let selection, flaps[selection.sheetID]?.contains(where: { $0.id == selection.flapID }) != true {
+            self.selection = nil
+        }
+        reloadHistory()
+    }
+
+    private func reloadHistory() {
+        guard let origamist, let sheet = selectedSheet else {
+            rows = []
+            return
+        }
+        do {
+            let reference = flaps(of: sheet).first { $0.name == Origamist.defaultFlapName } ?? activeFlap(of: sheet)
+            rows = FoldLayout.rows(for: try origamist.reachableCreases(in: sheet), primaryHead: reference?.headCreaseID)
+        } catch {
+            report("Lecture de l'historique impossible", error)
+        }
+    }
+
+    // MARK: - Actions
+
+    /// Exécute une action ; en cas d'erreur, l'affiche. Retourne `true` en cas de succès.
+    @discardableResult
+    private func perform(_ title: String, _ action: (Origamist) throws -> Void) -> Bool {
+        guard let origamist else { return false }
+        defer { reload() }
+        do {
+            try action(origamist)
+            return true
+        } catch {
+            report(title, error)
+            return false
+        }
+    }
+
+    private func report(_ title: String, _ error: Error) {
+        failure = Failure(title: title, message: error.localizedDescription)
+    }
+
+    /// Demande Touch ID ou le mot de passe si la branche est protégée.
+    private func authorize(_ flap: Flap?, _ reason: String) async -> Bool {
+        guard let flap, flap.protected else { return true }
+        let granted = await ProtectionGate.authorize("\(reason) sur la branche protégée « \(flap.name) »")
+        if !granted {
+            failure = Failure(title: "Opération annulée", message: "La branche « \(flap.name) » est protégée : l'opération demande votre authentification.")
+        }
+        return granted
+    }
+
+    func createSheet(named name: String, kind: EnvironmentKind) -> Bool {
+        var created: Sheet?
+        let ok = perform("Création du projet impossible") { created = try $0.createSheet(named: name, kind: kind) }
+        if let created, let main = created.activeFlapID {
+            selection = FlapSelection(sheetID: created.id, flapID: main)
+        }
+        return ok
+    }
+
+    func createFlap(named name: String, from reference: String?, checkout: Bool) -> Bool {
+        guard let sheet = selectedSheet else { return false }
+        var created: Flap?
+        let ok = perform("Création de la branche impossible") { origamist in
+            created = try origamist.createFlap(named: name, in: sheet, from: reference)
+            if checkout { try origamist.checkout(name, in: sheet) }
+        }
+        if let created { selection = FlapSelection(sheetID: sheet.id, flapID: created.id) }
+        return ok
+    }
+
+    func checkout(_ flap: Flap) {
+        guard let sheet = sheets.first(where: { $0.id == flap.sheetID }) else { return }
+        perform("Changement de branche impossible") { try $0.checkout(flap.name, in: sheet) }
+    }
+
+    func setProtected(_ flap: Flap, _ protected: Bool) async {
+        guard let sheet = sheets.first(where: { $0.id == flap.sheetID }) else { return }
+        if !protected, !(await authorize(flap, "Retirer la protection")) { return }
+        perform("Modification de la protection impossible") { try $0.protect(flap.name, in: sheet, protected) }
+    }
+
+    func rename(_ flap: Flap, to newName: String) async {
+        guard let sheet = sheets.first(where: { $0.id == flap.sheetID }), await authorize(flap, "Renommer") else { return }
+        perform("Renommage impossible") { try $0.renameFlap(flap.name, to: newName, in: sheet, confirmed: true) }
+    }
+
+    func delete(_ flap: Flap) async {
+        guard let sheet = sheets.first(where: { $0.id == flap.sheetID }), await authorize(flap, "Supprimer") else { return }
+        perform("Suppression impossible") { try $0.deleteFlap(flap.name, in: sheet, confirmed: true) }
+    }
+
+    /// Enregistre une nouvelle version. Retourne le message d'erreur à afficher dans l'éditeur, s'il y en a un.
+    func commit(_ text: String, message: String, on flap: Flap) -> String? {
+        guard let origamist, let sheet = selectedSheet else { return nil }
+        let sketch: Sketch
+        do {
+            sketch = try CanonicalJSON.decode(Sketch.self, from: Data(text.utf8))
+        } catch {
+            return "La configuration n'est pas un JSON valide au format attendu ({ \"facets\": [ … ] })."
+        }
+        do {
+            let crease = try origamist.crease(sketch, on: flap.name, in: sheet, message: message)
+            reload()
+            selectedCreaseID = crease.id
+            return nil
+        } catch {
+            return error.localizedDescription
+        }
+    }
+
+    func interlock(_ source: String, into target: String, mends: [String: Mend]) async -> Bool {
+        guard let sheet = selectedSheet else { return false }
+        let targetFlap = flaps(of: sheet).first { $0.name == target }
+        guard await authorize(targetFlap, "Fusionner") else { return false }
+        var crease: Crease?
+        let ok = perform("Merge impossible") {
+            crease = try $0.interlock(source, into: target, in: sheet, mends: mends, confirmed: true)
+        }
+        if let crease { selectedCreaseID = crease.id }
+        return ok
+    }
+
+    func revert(_ crease: Crease, on flap: Flap) async {
+        guard let sheet = selectedSheet, await authorize(flap, "Annuler un commit") else { return }
+        perform("Annulation impossible") { origamist in
+            do {
+                let created = try origamist.revert(crease.id.uuidString, on: flap.name, in: sheet, confirmed: true)
+                selectedCreaseID = created.id
+            } catch let error as UnmendedTears {
+                throw OrigamiError.invalidResolution(
+                    "les changements de ce commit ont été modifiés depuis (\(error.tears.map(\.id).joined(separator: ", "))). Modifiez la configuration à la main."
+                )
+            }
+        }
+    }
+
+    func restore(_ crease: Crease, on flap: Flap) async {
+        guard let sheet = selectedSheet, await authorize(flap, "Restaurer une version") else { return }
+        perform("Restauration impossible") { origamist in
+            selectedCreaseID = try origamist.restore(crease.id.uuidString, on: flap.name, in: sheet, confirmed: true).id
+        }
+    }
+
+    func tag(_ crease: Crease, named name: String) {
+        guard let sheet = selectedSheet else { return }
+        perform("Création du tag impossible") { _ = try $0.tag(name, at: crease.id.uuidString, in: sheet) }
+    }
+}

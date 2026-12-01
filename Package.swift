@@ -7,6 +7,7 @@ let package = Package(
     platforms: [.macOS(.v15)],
     products: [
         .executable(name: "origami", targets: ["origami"]),
+        .executable(name: "OrigamiApp", targets: ["OrigamiApp"]),
         .library(name: "OrigamiBranching", targets: ["OrigamiBranching"]),
         .library(name: "OrigamiPersistence", targets: ["OrigamiPersistence"]),
     ],
@@ -41,6 +42,19 @@ let package = Package(
                 .product(name: "ArgumentParser", package: "swift-argument-parser"),
             ],
             path: "CLI/origami"
+        ),
+        .executableTarget(
+            name: "OrigamiApp",
+            dependencies: [
+                "OrigamiCore",
+                "OrigamiDomain",
+                "OrigamiDiff",
+                "OrigamiMerge",
+                "OrigamiBranching",
+                "OrigamiPersistence",
+            ],
+            path: "Applications/Origami",
+            linkerSettings: [.linkedFramework("LocalAuthentication")]
         ),
 
         .testTarget(name: "OrigamiCoreTests", dependencies: ["OrigamiCore"], path: "Packages/OrigamiCore/Tests"),
