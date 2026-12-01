@@ -87,10 +87,13 @@ struct BranchCommand: ParsableCommand {
         @OptionGroup var workspace: Workspace
         @Argument var name: String
         @Argument var newName: String
+        @Flag(name: .shortAndLong, help: "Confirmer sans saisie pour une branche protégée.") var yes = false
 
         func run() throws {
             let (origamist, sheet) = try workspace.open()
-            try origamist.renameFlap(name, to: newName, in: sheet)
+            let flap = try origamist.flap(name, in: sheet)
+            guard confirm(flap, yes: yes, action: "renommage") else { throw ExitCode.failure }
+            try origamist.renameFlap(name, to: newName, in: sheet, confirmed: true)
             print("Branche \(name) renommée en \(Style.bold(newName))")
         }
     }
@@ -220,7 +223,7 @@ struct DiffCommand: ParsableCommand {
 func parseMends(_ values: [String]) throws -> [String: Mend] {
     var mends: [String: Mend] = [:]
     for value in values {
-        guard let separator = value.lastIndex(of: "=") else {
+        guard let separator = value.firstIndex(of: "=") else {
             throw ValidationError("--resolve attend <id>=source|target|<valeur JSON> : \(value)")
         }
         let id = String(value[..<separator])

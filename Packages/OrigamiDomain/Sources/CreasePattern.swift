@@ -97,7 +97,23 @@ public struct CreasePattern: Codable, Hashable, Sendable {
 // MARK: - Validation
 
 extension CreasePattern {
-    static let forbiddenSecretKeys: Set<String> = ["value", "data", "stringData"]
+    static let forbiddenSecretKeys: Set<String> = ["value", "data", "stringdata"]
+
+    /// Première clé interdite trouvée dans l'arbre de la spec, quelle que soit sa casse ou sa profondeur.
+    private static func forbiddenSecretKey(in value: JSONValue) -> String? {
+        switch value {
+        case .object(let object):
+            for (key, child) in object {
+                if forbiddenSecretKeys.contains(key.lowercased()) { return key }
+                if let nested = forbiddenSecretKey(in: child) { return nested }
+            }
+            return nil
+        case .array(let items):
+            return items.lazy.compactMap(forbiddenSecretKey).first
+        default:
+            return nil
+        }
+    }
 
     public func validate() throws {
         var ids = Set<UUID>()
@@ -119,7 +135,7 @@ extension CreasePattern {
                 guard spec["ref"]?.stringValue != nil else {
                     throw OrigamiError.invalidManifest("\(facet.qualifiedName) doit contenir une référence « ref »")
                 }
-                if let key = spec.keys.first(where: Self.forbiddenSecretKeys.contains) {
+                if let key = Self.forbiddenSecretKey(in: facet.spec) {
                     throw OrigamiError.invalidManifest("\(facet.qualifiedName) ne doit pas contenir de valeur secrète (« \(key) »)")
                 }
             }

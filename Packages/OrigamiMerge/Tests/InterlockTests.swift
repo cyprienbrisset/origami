@@ -36,7 +36,7 @@ private let target = pattern(api(image: "api:1.4", memory: "2Gi"), redis(), netw
 @Test func prdExampleProducesOneTear() throws {
     let result = try Interlock.interlock(base: base, source: source, target: target)
 
-    #expect(result.tears.map(\.id) == ["api:spec.resources.memory"])
+    #expect(result.tears.map(\.id) == ["container/api:spec.resources.memory"])
     let merged = try #require(result.pattern.facet(apiID))
     #expect(merged.spec.objectValue?["image"] == .string("api:1.5"))
     #expect(merged.spec.objectValue?["resources"]?.objectValue?["memory"] == .string("2Gi"))
@@ -47,14 +47,14 @@ private let target = pattern(api(image: "api:1.4", memory: "2Gi"), redis(), netw
 @Test func mendsResolveValueTears() throws {
     let keepSource = try Interlock.interlock(
         base: base, source: source, target: target,
-        mends: ["api:spec.resources.memory": .keepSource]
+        mends: ["container/api:spec.resources.memory": .keepSource]
     )
     #expect(keepSource.isClean)
     #expect(keepSource.pattern.facet(apiID)?.spec.objectValue?["resources"]?.objectValue?["memory"] == .string("1Gi"))
 
     let manual = try Interlock.interlock(
         base: base, source: source, target: target,
-        mends: ["api:spec.resources.memory": .manual(.string("4Gi"))]
+        mends: ["container/api:spec.resources.memory": .manual(.string("4Gi"))]
     )
     #expect(manual.pattern.facet(apiID)?.spec.objectValue?["resources"]?.objectValue?["memory"] == .string("4Gi"))
 }
@@ -75,7 +75,7 @@ private let target = pattern(api(image: "api:1.4", memory: "2Gi"), redis(), netw
 
     let mended = try Interlock.interlock(
         base: base, source: deletedInSource, target: modifiedInTarget,
-        mends: ["redis:delete-modify": .keepSource]
+        mends: ["container/redis:delete-modify": .keepSource]
     )
     #expect(mended.isClean)
     #expect(mended.pattern.facet(redisID) == nil)

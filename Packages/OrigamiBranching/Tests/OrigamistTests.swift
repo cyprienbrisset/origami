@@ -104,10 +104,10 @@ struct OrigamistTests {
         let error = try #require(throws: UnmendedTears.self) {
             try origamist.interlock("feature/ram", into: "main", in: sheet)
         }
-        #expect(error.tears.map(\.id) == ["api:spec.resources.memory"])
+        #expect(error.tears.map(\.id) == ["container/api:spec.resources.memory"])
         #expect(try origamist.flap("main", in: sheet).headCreaseID == targetHead.id)
 
-        try origamist.interlock("feature/ram", into: "main", in: sheet, mends: ["api:spec.resources.memory": .keepSource])
+        try origamist.interlock("feature/ram", into: "main", in: sheet, mends: ["container/api:spec.resources.memory": .keepSource])
         let api = try origamist.pattern(at: "main", in: sheet).facets.first { $0.name == "api" }
         #expect(api?.spec.objectValue?["resources"]?.objectValue?["memory"] == .string("1Gi"))
     }

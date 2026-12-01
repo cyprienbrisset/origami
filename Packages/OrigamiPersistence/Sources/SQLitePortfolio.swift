@@ -190,9 +190,12 @@ public final class SQLitePortfolio: Portfolio {
     }
 
     public func creases(sheetID: UUID, idPrefix prefix: String) throws -> [Crease] {
-        let escaped = prefix.uppercased().replacingOccurrences(of: "%", with: "").replacingOccurrences(of: "_", with: "")
+        let escaped = prefix.uppercased()
+            .replacingOccurrences(of: "\\", with: "\\\\")
+            .replacingOccurrences(of: "%", with: "\\%")
+            .replacingOccurrences(of: "_", with: "\\_")
         return try db.query(
-            "SELECT \(Self.creaseColumns) FROM creases WHERE sheet_id = ? AND id LIKE ?",
+            "SELECT \(Self.creaseColumns) FROM creases WHERE sheet_id = ? AND id LIKE ? ESCAPE '\\'",
             [.text(sheetID.uuidString), .text("\(escaped)%")],
             map: crease
         )

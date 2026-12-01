@@ -112,7 +112,7 @@ public enum Interlock {
 
     private static func deleteModify(_ survivor: Facet, deletedIn side: Side) -> Tear {
         Tear(
-            id: "\(survivor.name):delete-modify",
+            id: "\(survivor.qualifiedName):delete-modify",
             kind: .deleteModify,
             facetID: survivor.id,
             facetName: survivor.name,
@@ -150,7 +150,7 @@ public enum Interlock {
                 value = sv
             } else {
                 let tear = Tear(
-                    id: "\(target.name):\(path)",
+                    id: "\(target.qualifiedName):\(path)",
                     kind: .valueConflict,
                     facetID: target.id,
                     facetName: target.name,
@@ -187,7 +187,7 @@ public enum Interlock {
                 let targetFacet = facets.first(where: { !fromSource.contains($0.id) })
             else { continue }
             let tear = Tear(
-                id: "\(targetFacet.name):duplicate-name",
+                id: "\(targetFacet.qualifiedName):duplicate-name",
                 kind: .duplicateName,
                 facetID: targetFacet.id,
                 facetName: qualifiedName,
@@ -213,7 +213,7 @@ public enum Interlock {
             let missing = facet.dependencies.filter { merged[$0] == nil }
             guard !missing.isEmpty else { continue }
             let tear = Tear(
-                id: "\(facet.name):broken-dependency",
+                id: "\(facet.qualifiedName):broken-dependency",
                 kind: .brokenDependency,
                 facetID: id,
                 facetName: facet.name,

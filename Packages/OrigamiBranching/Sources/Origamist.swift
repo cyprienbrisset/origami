@@ -143,13 +143,14 @@ public final class Origamist {
         }
     }
 
-    public func renameFlap(_ name: String, to newName: String, in sheet: Sheet) throws {
+    public func renameFlap(_ name: String, to newName: String, in sheet: Sheet, confirmed: Bool = false) throws {
         guard Naming.isValidBranchName(newName) else { throw OrigamiError.invalidName(newName) }
         try portfolio.withTransaction {
             guard try portfolio.flap(sheetID: sheet.id, named: newName) == nil else {
                 throw OrigamiError.alreadyExists("branche \(newName)")
             }
             var flap = try flap(name, in: sheet)
+            try requireConfirmation(for: flap, confirmed: confirmed, action: "renommage")
             flap.name = newName
             flap.updatedAt = clock()
             try portfolio.updateFlap(flap)
@@ -330,8 +331,12 @@ public final class Origamist {
     /// Vérifie que le journal d'audit n'a pas été altéré.
     public func verifyAuditChain() throws -> Bool {
         var previous = ""
-        for event in try portfolio.auditEvents(sheetID: nil) {
-            guard event.previousHash == previous, event.hash == (try Self.auditHash(of: event)) else { return false }
+        for (index, event) in try portfolio.auditEvents(sheetID: nil).enumerated() {
+            guard
+                event.sequence == index + 1,
+                event.previousHash == previous,
+                event.hash == (try Self.auditHash(of: event))
+            else { return false }
             previous = event.hash
         }
         return true
@@ -347,7 +352,9 @@ public final class Origamist {
         if let tag = try portfolio.tag(sheetID: sheet.id, named: reference) {
             return try graph.crease(tag.creaseID)
         }
-        guard reference.count >= 4 else { throw OrigamiError.notFound("référence \(reference)") }
+        guard reference.count >= 4, reference.allSatisfy({ $0.isHexDigit || $0 == "-" }) else {
+            throw OrigamiError.notFound("référence \(reference)")
+        }
         let matches = try portfolio.creases(sheetID: sheet.id, idPrefix: reference)
         guard matches.count <= 1 else { throw OrigamiError.ambiguous(reference) }
         guard let crease = matches.first else { throw OrigamiError.notFound("référence \(reference)") }
