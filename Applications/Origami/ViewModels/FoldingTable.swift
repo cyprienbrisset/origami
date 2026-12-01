@@ -86,6 +86,8 @@ final class FoldingTable {
     var prompt: NamePrompt?
     /// Zone affichée au centre : un écran du moteur ou l'historique du projet sélectionné.
     var place: Place = .project
+    /// Présentation rouverte depuis le menu Aide.
+    var showOnboarding = false
 
     init(path: String = ProcessInfo.processInfo.environment["ORIGAMI_PORTFOLIO"] ?? SQLitePortfolio.defaultPath) {
         portfolioPath = path

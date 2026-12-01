@@ -68,6 +68,20 @@ struct OrigamiApp: App {
                             to: path
                         )
                     }
+                    // ORIGAMI_SNAPSHOT_UNFOLD=<png> : planche de 5 instants du dépliage de lancement.
+                    if let path = ProcessInfo.processInfo.environment["ORIGAMI_SNAPSHOT_UNFOLD"] {
+                        WindowSnapshot.render(
+                            HStack(spacing: 8) {
+                                ForEach([0.06, 0.25, 0.45, 0.72, 0.95], id: \.self) { fraction in
+                                    LaunchUnfold(start: Date().addingTimeInterval(-fraction * LaunchUnfold.duration))
+                                        .frame(width: 400, height: 260)
+                                        .background(Color(white: 0.25))
+                                }
+                            },
+                            to: path
+                        )
+                        exit(0)
+                    }
                     if let path = ProcessInfo.processInfo.environment["ORIGAMI_SNAPSHOT_FULL"] {
                         WindowSnapshot.render(
                             ContentView().environment(table).environment(desk).environment(press).environment(controller)
@@ -101,6 +115,9 @@ struct OrigamiCommands: Commands {
             Button("Nouvelle branche…") { table.presentation = .newFlap(from: nil) }
                 .keyboardShortcut("b", modifiers: [.command, .shift])
                 .disabled(table.selectedSheet == nil)
+        }
+        CommandGroup(replacing: .help) {
+            Button("Revoir la présentation d'Origami") { table.showOnboarding = true }
         }
         CommandMenu("Branche") {
             Button("Enregistrer une version…") {
