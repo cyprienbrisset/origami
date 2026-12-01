@@ -361,7 +361,7 @@ final class MCPServer {
 
         case "start_branches", "stop_branches":
             let sheet = try sheet(arguments)
-            let press = Press(engine: try engine())
+            let press = Press(engine: try engine(), desk: SocketWorkshopDesk.standard())
             let named = Set(try arguments.strings("branches").map { try origamist.flap($0, in: sheet).id })
             let current = try await press.runningFlaps(sheetID: sheet.id)
             let running = name == "start_branches" ? current.union(named) : (named.isEmpty ? [] : current.subtracting(named))
@@ -389,16 +389,16 @@ final class MCPServer {
         case "sandbox_create":
             let sheet = try sheet(arguments)
             let ref = try arguments.optionalString("ref") ?? origamist.activeFlap(of: sheet).name
-            let info = try await Sandboxes(engine: try engine())
+            let info = try await Sandboxes(engine: try engine(), desk: SocketWorkshopDesk.standard())
                 .create(project: sheet.name, ref: ref, pattern: try origamist.pattern(at: ref, in: sheet), secrets: KeychainSecretStore(),
                         sources: try ReamDesk.forProject(origamist, sheet))
             return try json(info)
 
         case "sandbox_list":
-            return try json(try await Sandboxes(engine: try engine()).list())
+            return try json(try await Sandboxes(engine: try engine(), desk: SocketWorkshopDesk.standard()).list())
 
         case "sandbox_destroy":
-            await Sandboxes(engine: try engine()).destroy(try arguments.string("id"))
+            await Sandboxes(engine: try engine(), desk: SocketWorkshopDesk.standard()).destroy(try arguments.string("id"))
             return .object(["destroyed": .string(try arguments.string("id"))])
 
         case "containers":
@@ -466,7 +466,7 @@ final class MCPServer {
             guard let source, let target else { throw ToolError("une branche de la demande a été supprimée") }
             let plan = try origamist.plan(of: request, in: sheet)
             guard plan.result.isClean else { throw ToolError("la demande a des conflits : résolvez-les avant l'essai") }
-            let outcome = await Trial(engine: try engine()).run(project: sheet.name, id: UUID(), pattern: plan.result.pattern,
+            let outcome = await Trial(engine: try engine(), desk: SocketWorkshopDesk.standard()).run(project: sheet.name, id: UUID(), pattern: plan.result.pattern,
                                                                baseline: try origamist.pattern(at: target.name, in: sheet), secrets: KeychainSecretStore(),
                                                                sources: try ReamDesk.forProject(origamist, sheet))
             try origamist.recordInspection(number, in: sheet, passed: outcome.passed, detail: outcome.detail,

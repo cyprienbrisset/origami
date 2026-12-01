@@ -12,40 +12,55 @@ public struct Trial: Sendable {
     }
 
     let engine: any ContainerEngine
+    let desk: (any WorkshopDesk)?
     /// Durée pendant laquelle tous les services doivent rester en marche.
     public var stability: Duration = .seconds(10)
     /// Délai maximal (tirage des images compris).
     public var timeout: Duration = .seconds(240)
 
-    public init(engine: any ContainerEngine) {
+    /// - Parameter desk: agent invité, pour partir d'un instantané des données réelles (`seeds`)
+    ///   et supprimer les sous-volumes de l'essai.
+    public init(engine: any ContainerEngine, desk: (any WorkshopDesk)? = nil) {
         self.engine = engine
+        self.desk = desk
     }
 
     /// - Parameter id: identifiant propre à l'essai ; sert d'étiquette de feuille, ce qui isole
     ///   totalement ses conteneurs, réseaux et volumes de ceux des branches en marche.
     /// - Parameter baseline: configuration déjà admise (la branche cible). Une demande peut venir
     ///   d'un tiers : l'essai refuse les montages de l'hôte et les secrets que la cible n'utilise pas déjà.
+    /// - Parameter seeds: volumes de la branche cible (face → volume) dont l'essai part par instantané,
+    ///   pour essayer la fusion sur une copie des données réelles. Refusé si la demande modifie un
+    ///   service sensible (qui reçoit un secret ou accède à ces données) : seul un humain peut l'admettre.
     public func run(project: String, id: UUID, pattern: CreasePattern, baseline: CreasePattern?, secrets: SecretStore,
-                    sources: (any SourceDesk)? = nil) async -> Outcome {
+                    sources: (any SourceDesk)? = nil, seeds: [UUID: Volume] = [:]) async -> Outcome {
         if let refusal = Self.refusal(pattern, baseline: baseline) { return Outcome(passed: false, detail: refusal) }
+        if !seeds.isEmpty {
+            let altered = baseline.map { Self.alteredSensitiveFacets(pattern, baselines: [$0]) } ?? ["(aucune configuration admise)"]
+            if !altered.isEmpty {
+                return Outcome(passed: false, detail: "Essai sur les données réelles refusé : service(s) sensible(s) modifié(s) (\(altered.joined(separator: ", "))).")
+            }
+        }
         let recorder = RecordingSecretStore(secrets)
-        var outcome = await attempt(project: project, id: id, pattern: pattern, secrets: recorder, sources: sources)
+        var outcome = await attempt(project: project, id: id, pattern: pattern, secrets: recorder, sources: sources, seeds: seeds)
         outcome = Outcome(passed: outcome.passed, detail: Self.redact(outcome.detail, values: recorder.values))
         await cleanUp(id)
         return outcome
     }
 
-    /// Supprime tout ce que l'essai a créé (conteneurs, réseaux, volumes), avant de rendre la main.
+    /// Supprime tout ce que l'essai a créé (conteneurs, réseaux, volumes et leurs sous-volumes), avant de rendre la main.
     public func cleanUp(_ id: UUID) async {
-        try? await Press(engine: engine).stopAll(sheetID: id)
+        let press = Press(engine: engine, desk: desk)
+        try? await press.stopAll(sheetID: id)
         for volume in (try? await engine.volumes()) ?? [] where volume.labels["dev.origami.sheet"] == id.uuidString {
-            try? await engine.removeVolume(volume.name)
+            try? await press.removeVolume(volume)
         }
     }
 
-    private func attempt(project: String, id: UUID, pattern: CreasePattern, secrets: SecretStore, sources: (any SourceDesk)?) async -> Outcome {
+    private func attempt(project: String, id: UUID, pattern: CreasePattern, secrets: SecretStore, sources: (any SourceDesk)?,
+                         seeds: [UUID: Volume]) async -> Outcome {
         let flap = UUID()
-        let press = Press(engine: engine)
+        let press = Press(engine: engine, desk: desk)
         let sheet = id.uuidString
         do {
             let plan = try PressPlan.make(
@@ -53,7 +68,7 @@ public struct Trial: Sendable {
                 active: nil, patterns: [flap: pattern], secrets: secrets, sources: sources
             )
             guard !plan.containers.isEmpty else { return Outcome(passed: true, detail: "Aucun service à démarrer.") }
-            try await press.apply(plan)
+            try await press.apply(plan, seeds: seeds)
 
             let clock = ContinuousClock()
             let deadline = clock.now.advanced(by: timeout)

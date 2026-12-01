@@ -7,19 +7,35 @@ public struct PressReport: Sendable, Equatable {
     public var created: [String] = []
     public var removed: [String] = []
     public var kept: [String] = []
+    /// Volumes recopiés en entier (moteur sans volumes copie-à-l'écriture, ou source ancienne).
     public var clonedVolumes: [String] = []
+    /// Volumes branchés par instantané btrfs (temps constant, seuls les blocs modifiés ensuite occupent le disque).
+    public var snapshotVolumes: [String] = []
+    /// Remarques sur la cohérence des instantanés (point de contrôle impossible…).
+    public var notes: [String] = []
     /// Images construites (les autres étaient déjà à jour).
     public var built: [String] = []
 }
 
 /// La presse : rend le moteur conforme à un `PressPlan` (réconciliation idempotente).
+///
+/// Volumes copie-à-l'écriture (PRD §23.2, D1) : quand l'agent invité est joignable (`desk`) et que
+/// le disque btrfs des volumes est prêt, chaque volume d'Origami est un sous-volume btrfs, monté
+/// par Docker comme volume local `type=none, o=bind, device=<sous-volume>`. Brancher un volume
+/// (une branche diverge) en fait un instantané ; sinon, repli sur la copie complète.
 public struct Press: Sendable {
     let engine: any ContainerEngine
+    let desk: (any WorkshopDesk)?
     /// Image utilisée pour copier les données d'un volume vers un autre.
     public static let copyImage = "alpine:3.22"
+    /// Étiquette d'un volume porté par un sous-volume btrfs (valeur : nom du sous-volume).
+    public static let subvolumeLabel = "dev.origami.subvolume"
 
-    public init(engine: any ContainerEngine) {
+    /// - Parameter desk: agent invité (sous-volumes btrfs) ; sans lui, les volumes sont des volumes
+    ///   Docker ordinaires et le branchement recopie les données.
+    public init(engine: any ContainerEngine, desk: (any WorkshopDesk)? = nil) {
         self.engine = engine
+        self.desk = desk
     }
 
     /// Branches en marche pour une feuille, d'après les étiquettes des conteneurs.
@@ -34,8 +50,11 @@ public struct Press: Sendable {
         return flaps
     }
 
+    /// - Parameter seeds: volumes d'un autre environnement dont partir quand la feuille n'a pas
+    ///   encore d'instance de la face (essai ou bac à sable sur une copie des données réelles) ;
+    ///   seulement par instantané, jamais par copie complète.
     @discardableResult
-    public func apply(_ plan: PressPlan) async throws -> PressReport {
+    public func apply(_ plan: PressPlan, seeds: [UUID: Volume] = [:]) async throws -> PressReport {
         var report = PressReport()
         let sheet = plan.sheetID.uuidString
         let wanted = Dictionary(uniqueKeysWithValues: plan.containers.map { ($0.name, $0) })
@@ -68,15 +87,45 @@ public struct Press: Sendable {
 
         // 3. Volumes : un volume dupliqué repart des données d'une instance existante de la même face.
         let volumes = try await engine.volumes()
-        for volume in plan.volumes where !volumes.contains(where: { $0.name == volume.name }) {
+        let missingVolumes = plan.volumes.filter { volume in !volumes.contains(where: { $0.name == volume.name }) }
+        let store = missingVolumes.isEmpty ? nil : await subvolumeStore()
+        for volume in missingVolumes {
             var labels = PressPlan.labels(sheet: plan.sheetID)
             labels[PressPlan.facetLabel] = volume.facetID.uuidString
             labels[PressPlan.flapsLabel] = volume.flaps.map(\.uuidString).joined(separator: ",")
-            try await engine.createVolume(name: volume.name, labels: labels)
             let source = volumes.first {
                 $0.labels["dev.origami.sheet"] == sheet && $0.labels[PressPlan.facetLabel] == volume.facetID.uuidString
+            } ?? seeds[volume.facetID]
+            let seeded = source != nil && seeds[volume.facetID] == source
+            guard let store else {
+                try await engine.createVolume(name: volume.name, labels: labels)
+                if let source, !seeded {
+                    try await copy(volume: source.name, to: volume.name)
+                    report.clonedVolumes.append("\(source.name) → \(volume.name)")
+                }
+                continue
             }
-            if let source {
+            let subvolume = Self.subvolumeName(for: volume.name)
+            // Un sous-volume orphelin (volume Docker supprimé à la main) ne doit pas être repris.
+            if store.existing.contains(subvolume) { try await store.desk.deleteSubvolume(subvolume) }
+            let snapshotSource = source?.labels[Self.subvolumeLabel]
+            if let source, let snapshotSource {
+                if let note = await quiesce(volume: source.name) { report.notes.append(note) }
+                try await store.desk.snapshotSubvolume(snapshotSource, to: subvolume)
+            } else {
+                try await store.desk.createSubvolume(subvolume)
+            }
+            labels[Self.subvolumeLabel] = subvolume
+            do {
+                try await engine.createVolume(name: volume.name, labels: labels, options: Self.bindOptions(store.root, subvolume))
+            } catch {
+                try? await store.desk.deleteSubvolume(subvolume)
+                throw error
+            }
+            if let source, snapshotSource != nil {
+                report.snapshotVolumes.append("\(source.name) → \(volume.name)")
+            } else if let source, !seeded {
+                // Source ancienne (volume ext4 du disque principal) : copie complète, une seule fois.
                 try await copy(volume: source.name, to: volume.name)
                 report.clonedVolumes.append("\(source.name) → \(volume.name)")
             }
@@ -107,6 +156,17 @@ public struct Press: Sendable {
         return report
     }
 
+    /// Volumes d'une branche en marche (face → volume), propres ou partagés avec d'autres branches.
+    public func volumes(sheetID: UUID, flapID: UUID) async throws -> [UUID: Volume] {
+        var result: [UUID: Volume] = [:]
+        for volume in try await engine.volumes() where volume.labels["dev.origami.sheet"] == sheetID.uuidString {
+            let flaps = (volume.labels[PressPlan.flapsLabel] ?? "").split(separator: ",").map(String.init)
+            guard flaps.contains(flapID.uuidString), let facet = volume.labels[PressPlan.facetLabel].flatMap(UUID.init(uuidString:)) else { continue }
+            result[facet] = volume
+        }
+        return result
+    }
+
     /// Arrête et supprime tout ce qui tourne pour une feuille (les volumes sont conservés).
     public func stopAll(sheetID: UUID) async throws {
         let sheet = sheetID.uuidString
@@ -118,8 +178,74 @@ public struct Press: Sendable {
         }
     }
 
-    /// Copie le contenu d'un volume dans un autre avec un conteneur éphémère.
-    /// (Le clonage en copie à l'écriture viendra avec le stockage Btrfs.)
+    // MARK: Volumes copie-à-l'écriture
+
+    /// Accès aux sous-volumes, si l'agent invité les gère (disque btrfs prêt).
+    struct SubvolumeStore {
+        let desk: any WorkshopDesk
+        /// Point de montage des sous-volumes dans la VM.
+        let root: String
+        /// Sous-volumes présents au moment de la lecture.
+        let existing: Set<String>
+    }
+
+    func subvolumeStore() async -> SubvolumeStore? {
+        guard let desk, let facts = try? await desk.hello(), facts.supportsSubvolumes, let root = facts.volumesRoot,
+              root.hasPrefix("/"), !root.contains("..") else { return nil }
+        let existing = (try? await desk.subvolumes()) ?? []
+        return SubvolumeStore(desk: desk, root: root, existing: Set(existing))
+    }
+
+    /// Volumes copie-à-l'écriture disponibles (agent invité joignable et disque btrfs prêt) ?
+    public func supportsSnapshots() async -> Bool {
+        await subvolumeStore() != nil
+    }
+
+    /// Options du pilote `local` qui montent un sous-volume : un simple montage lié, sans copie.
+    static func bindOptions(_ root: String, _ subvolume: String) -> [String: String] {
+        ["type": "none", "o": "bind", "device": root + "/" + subvolume]
+    }
+
+    /// Nom du sous-volume d'un volume Docker : le nom lui-même s'il est admis par l'agent,
+    /// sinon une forme raccourcie et rendue unique par une empreinte.
+    public static func subvolumeName(for volume: String) -> String {
+        if SocketWorkshopDesk.isValidSubvolumeName(volume) { return volume }
+        let cleaned = PressPlan.dns(volume)
+        let digest = Digest.sha256(volume).prefix(12)
+        let base = cleaned.isEmpty ? "volume" : String(cleaned.prefix(100))
+        return "\(base)-\(digest)"
+    }
+
+    /// Supprime un volume d'Origami et, s'il en a un, son sous-volume (les données partent avec).
+    public func removeVolume(_ volume: Volume) async throws {
+        try await engine.removeVolume(volume.name)
+        if let subvolume = volume.labels[Self.subvolumeLabel], let desk {
+            try await desk.deleteSubvolume(subvolume)
+        }
+    }
+
+    /// Avant un instantané : point de contrôle de la base qui écrit dans le volume, si elle tourne
+    /// et si c'est une base connue (Postgres : `CHECKPOINT`). Sinon l'instantané est cohérent comme
+    /// après un arrêt brutal (la base rejoue son journal au démarrage). Renvoie une remarque en cas d'échec.
+    func quiesce(volume: String) async -> String? {
+        guard let containers = try? await engine.containers() else { return nil }
+        for container in containers where container.isRunning && container.labels["dev.origami.sheet"] != nil {
+            guard let detail = try? await engine.inspect(container: container.id).objectValue,
+                  let mounts = detail["Mounts"]?.arrayValue,
+                  mounts.contains(where: { $0.objectValue?["Name"]?.stringValue == volume }) else { continue }
+            let config = detail["Config"]?.objectValue
+            let image = config?["Image"]?.stringValue ?? container.image
+            guard let datastore = Datastore(image: image), let command = datastore.checkpoint(environment: Datastore.environment(config)) else { continue }
+            let outcome = try? await engine.exec(container: container.id, command: command, user: nil)
+            if outcome?.exitCode != 0 {
+                return "\(container.name) : point de contrôle impossible, instantané cohérent comme après un arrêt brutal"
+            }
+        }
+        return nil
+    }
+
+    /// Copie le contenu d'un volume dans un autre avec un conteneur éphémère
+    /// (repli quand les volumes copie-à-l'écriture ne sont pas disponibles).
     private func copy(volume source: String, to destination: String) async throws {
         let body: JSONValue = .object([
             "Image": .string(Self.copyImage),

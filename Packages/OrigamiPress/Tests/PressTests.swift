@@ -40,7 +40,32 @@ final class FakeEngine: ContainerEngine, @unchecked Sendable {
     func remove(container id: String) async throws { _ = lock.withLock { created.removeValue(forKey: id) } }
     func logs(container id: String, tail: Int) async throws -> [LogLine] { [] }
     func stats(container id: String) async throws -> ContainerStats { ContainerStats(cpuPercent: 0, memoryUsage: 0, memoryLimit: 0, networkReceived: 0, networkSent: 0) }
-    func inspect(container id: String) async throws -> JSONValue { .null }
+    /// Inspection : image, environnement et volumes montés (d'après le corps de création).
+    func inspect(container id: String) async throws -> JSONValue {
+        guard let body = lock.withLock({ created[id]?.body.objectValue }) else { return .null }
+        let binds = (body["HostConfig"]?.objectValue?["Binds"]?.arrayValue ?? []).compactMap(\.stringValue)
+        return .object([
+            "Config": .object(["Image": body["Image"] ?? .null, "Env": body["Env"] ?? .array([])]),
+            "Mounts": .array(binds.map { .object(["Name": .string(String($0.split(separator: ":")[0]))]) }),
+        ])
+    }
+    /// Commandes exécutées dans les conteneurs (nom du conteneur, commande).
+    var execs: [(String, [String])] = []
+    var execExitCode = 0
+    func exec(container id: String, command: [String], user: String?) async throws -> ExecOutcome {
+        let name = lock.withLock { created[id]?.name ?? id }
+        lock.withLock { execs.append((name, command)) }
+        return ExecOutcome(exitCode: execExitCode, stdout: "", stderr: "")
+    }
+    /// Options de pilote des volumes créés.
+    var volumeOptions: [String: [String: String]] = [:]
+    func createVolume(name: String, labels: [String: String], options: [String: String]) async throws {
+        lock.withLock {
+            volumeOptions[name] = options
+            volumeList.append(OrigamiEngine.Volume(name: name, driver: "local", mountpoint: "", createdAt: nil, labels: labels))
+        }
+    }
+    var removedVolumes: [String] = []
     /// Images construites : les étiquettes `origami/…` n'existent qu'une fois construites.
     var builds: [BuildRequest] = []
     /// Contenu des fichiers de chaque archive construite (chemin → texte), lu dans le tar.
@@ -65,7 +90,12 @@ final class FakeEngine: ContainerEngine, @unchecked Sendable {
     func removeImage(_ id: String) async throws {}
     func pull(_ reference: String) async throws {}
     func volumes() async throws -> [OrigamiEngine.Volume] { lock.withLock { volumeList } }
-    func removeVolume(_ name: String) async throws {}
+    func removeVolume(_ name: String) async throws {
+        lock.withLock {
+            removedVolumes.append(name)
+            volumeList.removeAll { $0.name == name }
+        }
+    }
     func networks() async throws -> [OrigamiEngine.Network] { lock.withLock { networkList } }
     func removeNetwork(_ id: String) async throws { lock.withLock { networkList.removeAll { $0.id == id } } }
 
@@ -235,4 +265,176 @@ private let secrets = MemorySecretStore(["shop/db-password": "pg-s3cret", "shop/
         "image": .string("busybox"), "mounts": .object(["/d": .string("volume:pgdata")])]), dependencies: [volume])])
     #expect(Trial.alteredSensitiveFacets(reader, baselines: [target]) == ["container/peek"])
     #expect(Trial.scrub("pwd=pg-s3cret", values: ["pg-s3cret"]) == "pwd=•••")
+}
+
+/// Agent invité simulé : sous-volumes en mémoire, appels notés.
+final class FakeDesk: WorkshopDesk, @unchecked Sendable {
+    private let lock = NSLock()
+    var subvolumes: Set<String> = []
+    var readOnly: Set<String> = []
+    var calls: [[String]] = []
+    var ready = true
+    var online = true
+
+    func call(_ words: [String]) async throws -> JSONValue {
+        try lock.withLock {
+            guard online else { throw WorkshopDeskError.unavailable("absent") }
+            calls.append(words)
+            switch words {
+            case ["hello"]:
+                return .object(["version": .number(1),
+                                "commands": .array(["hello", "subvolume create", "subvolume delete", "subvolume snapshot", "subvolume list", "subvolume usage"].map(JSONValue.string)),
+                                "facts": .object(["volumes": .object(["root": .string("/var/lib/origami/volumes"), "ready": .bool(ready)])])])
+            case ["subvolume", "list"]:
+                return .object(["names": .array(subvolumes.sorted().map(JSONValue.string))])
+            default: break
+            }
+            guard words.count >= 3, words[0] == "subvolume" else { throw WorkshopDeskError.refused("commande inconnue") }
+            switch words[1] {
+            case "create":
+                guard subvolumes.insert(words[2]).inserted else { throw WorkshopDeskError.refused("déjà présent") }
+            case "snapshot":
+                guard subvolumes.contains(words[2]), subvolumes.insert(words[3]).inserted else { throw WorkshopDeskError.refused("instantané impossible") }
+                if words.count == 5 { readOnly.insert(words[3]) }
+            case "delete":
+                guard subvolumes.remove(words[2]) != nil else { throw WorkshopDeskError.refused("introuvable") }
+            case "usage":
+                return .object(["total": .number(1000), "exclusive": .number(10), "shared": .number(990)])
+            default:
+                throw WorkshopDeskError.refused("commande inconnue")
+            }
+            return .object([:])
+        }
+    }
+
+    func commands(_ verb: String) -> [[String]] { lock.withLock { calls.filter { $0.count > 1 && $0[1] == verb } } }
+}
+
+@Test func divergingBranchSnapshotsItsDataInConstantTime() async throws {
+    let engine = FakeEngine()
+    let desk = FakeDesk()
+    let press = Press(engine: engine, desk: desk)
+    try await press.apply(try PressPlan.make(project: "shop", sheetID: sheet, flaps: [main: "main"], active: main,
+                                             patterns: [main: pattern(api: "api:1")], secrets: secrets))
+    // Le volume de main est un sous-volume, monté par Docker en montage lié.
+    #expect(desk.subvolumes == ["origami-shop-main-pgdata"])
+    #expect(engine.volumeOptions["origami-shop-main-pgdata"] == ["type": "none", "o": "bind", "device": "/var/lib/origami/volumes/origami-shop-main-pgdata"])
+    #expect(engine.volumeList.first?.labels[Press.subvolumeLabel] == "origami-shop-main-pgdata")
+
+    let report = try await press.apply(try PressPlan.make(
+        project: "shop", sheetID: sheet, flaps: flaps, active: main,
+        patterns: [main: pattern(api: "api:1"), feature: pattern(api: "api:2")], secrets: secrets
+    ))
+    #expect(report.snapshotVolumes == ["origami-shop-main-pgdata → origami-shop-feature-auth-pgdata"])
+    #expect(report.clonedVolumes.isEmpty && engine.copies.isEmpty, "aucune copie complète")
+    #expect(desk.commands("snapshot") == [["subvolume", "snapshot", "origami-shop-main-pgdata", "origami-shop-feature-auth-pgdata"]])
+    // Point de contrôle Postgres dans la base de main (qui tourne et monte la source) avant l'instantané.
+    #expect(engine.execs.map(\.0) == ["origami-shop-main-db"])
+    #expect(engine.execs.first?.1 == ["psql", "-X", "-q", "-U", "postgres", "-d", "postgres", "-c", "CHECKPOINT"])
+}
+
+@Test func failedCheckpointFallsBackToCrashConsistency() async throws {
+    let engine = FakeEngine()
+    engine.execExitCode = 2
+    let press = Press(engine: engine, desk: FakeDesk())
+    try await press.apply(try PressPlan.make(project: "shop", sheetID: sheet, flaps: [main: "main"], active: main,
+                                             patterns: [main: pattern(api: "api:1")], secrets: secrets))
+    let report = try await press.apply(try PressPlan.make(project: "shop", sheetID: sheet, flaps: flaps, active: main,
+                                                          patterns: [main: pattern(api: "api:1"), feature: pattern(api: "api:2")], secrets: secrets))
+    #expect(report.snapshotVolumes.count == 1)
+    #expect(report.notes.first?.contains("arrêt brutal") == true)
+}
+
+@Test func legacyVolumesAreCopiedOnceIntoASubvolume() async throws {
+    let engine = FakeEngine()
+    // main a démarré avec un moteur ancien : volume ext4 sans sous-volume.
+    try await Press(engine: engine).apply(try PressPlan.make(project: "shop", sheetID: sheet, flaps: [main: "main"], active: main,
+                                                            patterns: [main: pattern(api: "api:1")], secrets: secrets))
+    #expect(engine.volumeList.first?.labels[Press.subvolumeLabel] == nil)
+    let desk = FakeDesk()
+    let report = try await Press(engine: engine, desk: desk).apply(try PressPlan.make(
+        project: "shop", sheetID: sheet, flaps: flaps, active: main,
+        patterns: [main: pattern(api: "api:1"), feature: pattern(api: "api:2")], secrets: secrets))
+    #expect(desk.subvolumes == ["origami-shop-feature-auth-pgdata"])
+    #expect(report.clonedVolumes == ["origami-shop-main-pgdata → origami-shop-feature-auth-pgdata"])
+    #expect(engine.copies.map(\.1) == ["origami-shop-feature-auth-pgdata"])
+}
+
+@Test func unavailableAgentFallsBackToFullCopy() async throws {
+    let offline = FakeDesk()
+    offline.online = false
+    for desk in [nil, offline] as [FakeDesk?] {
+        let engine = FakeEngine()
+        let press = Press(engine: engine, desk: desk)
+        try await press.apply(try PressPlan.make(project: "shop", sheetID: sheet, flaps: [main: "main"], active: main,
+                                                 patterns: [main: pattern(api: "api:1")], secrets: secrets))
+        let report = try await press.apply(try PressPlan.make(project: "shop", sheetID: sheet, flaps: flaps, active: main,
+                                                              patterns: [main: pattern(api: "api:1"), feature: pattern(api: "api:2")], secrets: secrets))
+        #expect(report.clonedVolumes.count == 1 && report.snapshotVolumes.isEmpty)
+        #expect(engine.volumeOptions.values.allSatisfy { $0.isEmpty })
+    }
+    // Disque btrfs absent (VM sans second disque) : même repli.
+    let notReady = FakeDesk()
+    notReady.ready = false
+    #expect(await Press(engine: FakeEngine(), desk: notReady).supportsSnapshots() == false)
+}
+
+@Test func removingAVolumeDeletesItsSubvolume() async throws {
+    let engine = FakeEngine()
+    let desk = FakeDesk()
+    let trialID = UUID()
+    let press = Press(engine: engine, desk: desk)
+    try await press.apply(try PressPlan.make(project: "shop", sheetID: trialID, flaps: [main: "essai"], active: nil,
+                                             patterns: [main: pattern(api: "api:1")], secrets: secrets))
+    #expect(desk.subvolumes.count == 1)
+    await Trial(engine: engine, desk: desk).cleanUp(trialID)
+    #expect(desk.subvolumes.isEmpty)
+    #expect(engine.removedVolumes == ["origami-shop-essai-pgdata"])
+}
+
+@Test func orphanSubvolumesAreNotReused() async throws {
+    let engine = FakeEngine()
+    let desk = FakeDesk()
+    desk.subvolumes = ["origami-shop-main-pgdata"] // volume Docker supprimé à la main
+    try await Press(engine: engine, desk: desk).apply(try PressPlan.make(project: "shop", sheetID: sheet, flaps: [main: "main"], active: main,
+                                                                        patterns: [main: pattern(api: "api:1")], secrets: secrets))
+    #expect(desk.commands("delete").count == 1 && desk.commands("create").count == 1)
+}
+
+@Test func seedsStartATrialFromRealDataBySnapshot() async throws {
+    let engine = FakeEngine()
+    let desk = FakeDesk()
+    let press = Press(engine: engine, desk: desk)
+    try await press.apply(try PressPlan.make(project: "shop", sheetID: sheet, flaps: [main: "main"], active: main,
+                                             patterns: [main: pattern(api: "api:1")], secrets: secrets))
+    let seeds = try await press.volumes(sheetID: sheet, flapID: main)
+    #expect(seeds.keys.map { $0 } == [volume])
+    let trialID = UUID(), trialFlap = UUID()
+    try await press.apply(try PressPlan.make(project: "shop", sheetID: trialID, flaps: [trialFlap: "essai"], active: nil,
+                                             patterns: [trialFlap: pattern(api: "api:1")], secrets: secrets),
+                          seeds: seeds)
+    #expect(desk.commands("snapshot").first?[2] == "origami-shop-main-pgdata")
+
+    // Une demande qui modifie un service sensible n'est jamais essayée sur les données réelles.
+    let outcome = await Trial(engine: engine, desk: desk).run(project: "shop", id: UUID(), pattern: pattern(api: "api:2"),
+                                                              baseline: pattern(api: "api:1"), secrets: secrets, seeds: seeds)
+    #expect(!outcome.passed && outcome.detail.contains("container/api"))
+}
+
+@Test func subvolumeNamesStayValid() {
+    #expect(Press.subvolumeName(for: "origami-shop-main-pgdata") == "origami-shop-main-pgdata")
+    let long = Press.subvolumeName(for: "origami-" + String(repeating: "x", count: 200))
+    #expect(SocketWorkshopDesk.isValidSubvolumeName(long) && long.count <= 128)
+    #expect(SocketWorkshopDesk.isValidSubvolumeName(Press.subvolumeName(for: "Ünïcode_vol")))
+}
+
+@Test func datastoresAreRecognisedFromTheirImage() {
+    #expect(Datastore(image: "postgres:17-alpine") == .postgres)
+    #expect(Datastore(image: "docker.io/library/postgres@sha256:abc") == .postgres)
+    #expect(Datastore(image: "pgvector/pgvector:pg17") == .postgres)
+    #expect(Datastore(image: "mariadb:11") == .mysql)
+    #expect(Datastore(image: "redis:7") == nil)
+    #expect(Datastore.postgres.checkpoint(environment: ["POSTGRES_USER": "app"])?.contains("app") == true)
+    #expect(Datastore.postgres.checkpoint(environment: ["POSTGRES_USER": "-c reboot"]) == nil)
+    #expect(Datastore.mysql.checkpoint(environment: [:]) == nil)
 }

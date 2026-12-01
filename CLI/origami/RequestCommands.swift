@@ -104,6 +104,8 @@ struct RequestCommand: AsyncParsableCommand {
         )
         @OptionGroup var workspace: Workspace
         @Argument var number: Int
+        @Flag(name: .customLong("with-data"), help: "Essayer sur un instantané des données de la branche cible en marche (copie à l'écriture).")
+        var withData = false
 
         func run() async throws {
             let (origamist, sheet) = try workspace.open()
@@ -118,11 +120,12 @@ struct RequestCommand: AsyncParsableCommand {
                 Output.print(plan.result.tears)
                 throw ExitCode.failure
             }
-            print("Essai de la demande #\(number) (\(source.name) → \(target.name))…")
-            let outcome = await Trial(engine: DockerEngine(socketPath: EngineLocator.socketPath))
+            let seeds = withData ? try await seedVolumes(origamist, sheet, branch: target.name) : [:]
+            print("Essai de la demande #\(number) (\(source.name) → \(target.name))\(withData ? " sur les données de \(target.name)" : "")…")
+            let outcome = await Trial(engine: DockerEngine(socketPath: EngineLocator.socketPath), desk: SocketWorkshopDesk.standard())
                 .run(project: sheet.name, id: UUID(), pattern: plan.result.pattern,
                      baseline: try origamist.pattern(at: target.name, in: sheet), secrets: KeychainSecretStore(),
-                     sources: try ReamDesk.forProject(origamist, sheet))
+                     sources: try ReamDesk.forProject(origamist, sheet), seeds: seeds)
             try origamist.recordInspection(number, in: sheet, passed: outcome.passed, detail: outcome.detail,
                                            source: source.headCreaseID, target: target.headCreaseID)
             print((outcome.passed ? Style.green("✓ réussi") : Style.red("✗ échoué")) + " — " + Style.cleanLine(outcome.detail))
