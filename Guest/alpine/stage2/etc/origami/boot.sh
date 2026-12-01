@@ -1,6 +1,7 @@
 #!/bin/sh
 # Origami — préparation du système invité : réseau, disque de données, paquets, partage.
-log() { echo "origami[boot]: $*"; }
+# Chaque étape porte le temps écoulé depuis le démarrage du noyau (secondes), pour mesurer le démarrage.
+log() { echo "origami[boot]: [$(cut -d" " -f1 /proc/uptime) s] $*"; }
 
 param() { tr ' ' '\n' < /etc/origami/cmdline | sed -n "s/^$1=//p" | tail -n 1; }
 
@@ -66,6 +67,32 @@ mkdir -p /var/lib/origami/docker /var/lib/origami/apk-cache /var/lib/docker
 mount --bind /var/lib/origami/docker /var/lib/docker
 rm -rf /etc/apk/cache && ln -s /var/lib/origami/apk-cache /etc/apk/cache
 
+log "paquets"
+PACKAGES="docker socat e2fsprogs btrfs-progs iptables ip6tables ca-certificates"
+# Les paquets s'installent dans la racine en mémoire, donc à chaque démarrage. Le premier démarrage
+# d'une image invitée met les fichiers installés dans une archive non compressée sur le disque de
+# données ; les suivants l'extraient (≈ 0,5 s au lieu de ≈ 3 s de décompression des .apk).
+# Une autre liste de paquets ou une autre version d'Alpine invalide l'archive.
+STAMP=$(echo "$PACKAGES $(cat /etc/alpine-release 2>/dev/null)" | md5sum | cut -c1-12)
+CACHE=/var/lib/origami/packages-$STAMP.tar
+if [ -f "$CACHE" ] && tar -xf "$CACHE" -C / 2>/dev/null; then
+    log "paquets restaurés depuis le cache"
+else
+    rm -f /var/lib/origami/packages-*.tar /var/lib/origami/packages-*.tmp
+    apk info 2>/dev/null | sort > /tmp/apk-before
+    apk add --quiet --no-progress --no-network $PACKAGES 2>/dev/null || apk add --quiet --no-progress $PACKAGES \
+        || log "installation des paquets impossible"
+    apk info 2>/dev/null | sort > /tmp/apk-after
+    ADDED=$(comm -13 /tmp/apk-before /tmp/apk-after)
+    if [ -n "$ADDED" ]; then
+        # shellcheck disable=SC2086
+        apk info -L $ADDED 2>/dev/null | grep -v ' contains:$' | grep -v '^$' > /tmp/apk-files
+        echo lib/apk/db/installed >> /tmp/apk-files
+        (cd / && tar -cf "$CACHE.tmp" -T /tmp/apk-files 2>/dev/null) && mv "$CACHE.tmp" "$CACHE" \
+            || { rm -f "$CACHE.tmp"; log "cache des paquets impossible"; }
+    fi
+fi
+
 # Second disque : volumes copie-à-l'écriture d'Origami (sous-volumes btrfs, PRD §23.2).
 # Formaté seulement s'il est vierge : un disque qui porte déjà un autre système n'est jamais effacé.
 # Sans ce disque (moteur ancien), les volumes restent sur le disque principal, en ext4.
@@ -89,9 +116,6 @@ if [ -b /dev/vdb ]; then
     fi
 fi
 
-log "paquets"
-PACKAGES="docker socat e2fsprogs btrfs-progs iptables ip6tables ca-certificates"
-apk add --quiet --no-progress --no-network $PACKAGES 2>/dev/null || apk add --quiet --no-progress $PACKAGES || log "installation des paquets impossible"
 
 HOME_PATH="$(param origami.home)"
 if [ -n "$HOME_PATH" ]; then
