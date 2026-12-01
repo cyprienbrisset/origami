@@ -8,14 +8,20 @@ struct OrigamiApp: App {
     init() {
         // Lancée hors d'un bundle .app (swift run), l'app doit se déclarer comme application régulière.
         NSApplication.shared.setActivationPolicy(.regular)
+        // Outil de développement : forcer l'apparence (ORIGAMI_APPEARANCE=dark|light).
+        switch ProcessInfo.processInfo.environment["ORIGAMI_APPEARANCE"] {
+        case "dark": NSApplication.shared.appearance = NSAppearance(named: .darkAqua)
+        case "light": NSApplication.shared.appearance = NSAppearance(named: .aqua)
+        default: break
+        }
     }
 
     var body: some Scene {
         Window("Origami", id: "main") {
             ContentView()
                 .environment(table)
-                .frame(minWidth: 980, minHeight: 600)
-                .tint(Washi.ai)
+                .frame(minWidth: 1000, minHeight: 600)
+                .tint(Kami.paper(0).face)
                 .onAppear {
                     NSApplication.shared.activate()
                     WindowSnapshot.scheduleIfRequested()
@@ -24,11 +30,17 @@ struct OrigamiApp: App {
                             VStack(spacing: 0) {
                                 ForEach(table.rows) { HistoryRow(row: $0, isSelected: $0.crease.id == table.selectedCreaseID) }
                             }
-                            .frame(width: 560)
-                            .background(Color(nsColor: .windowBackgroundColor))
+                            .padding(14)
+                            .frame(width: 600)
+                            .background(Kami.board)
+                            .font(Kami.font(13))
+                            .foregroundStyle(Kami.ink)
                             .environment(table),
                             to: path
                         )
+                    }
+                    if let path = ProcessInfo.processInfo.environment["ORIGAMI_SNAPSHOT_FULL"] {
+                        WindowSnapshot.render(ContentView().environment(table).frame(width: 1280, height: 780), to: path)
                     }
                     if let sheet = ProcessInfo.processInfo.environment["ORIGAMI_SNAPSHOT_SHEET"] {
                         table.presentation = switch sheet {
@@ -39,6 +51,9 @@ struct OrigamiApp: App {
                     }
                 }
         }
+        .windowStyle(.hiddenTitleBar)
+        .windowToolbarStyle(.unifiedCompact)
+        .defaultSize(width: 1280, height: 780)
         .commands { OrigamiCommands(table: table) }
     }
 }

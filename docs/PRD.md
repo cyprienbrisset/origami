@@ -1030,6 +1030,19 @@ origami gc
 
 La fonctionnalité doit être visible comme une partie centrale du produit, pas comme un écran secondaire de gestion de conteneurs.
 
+### 10.0 Direction artistique « Kami »
+
+L'interface reprend l'univers du papier origami (*kami*), avec une mise en page entièrement dessinée (pas de barre latérale ni de listes système ; menus, raccourcis, clavier et accessibilité macOS conservés).
+
+| Principe | Application |
+|----------|-------------|
+| Une branche = une feuille de couleur | Chaque branche reçoit une couleur de carnet origami (`main` en indigo *kon*, puis *wakatake*, *yamabuki*, *momo*, *sora*, *murasaki*, *kaki*). Elle la garde partout : bandeau de la barre latérale, couloir du graphe, badge, coin corné de la feuille de détail, bouton d'action |
+| Matière | Planche gris-vert froid, feuilles blanches à coin corné, aplats colorés à deux facettes séparées par un pli ; lumière venant du haut à gauche |
+| Notation de pliage | Graphe : pli plein pour `main`, pli vallée (tirets) pour les branches, pli montagne (tiret-point) pour les merges ; nœuds : carré plié, losange pour un merge, carré à plat pour la feuille vierge, feuille retournée pour un revert ou un restore. Patron de la base de la grue en filigrane de la feuille de détail |
+| Typographie | Hiragino Sans (W3 à W6), linéale dessinée au Japon et livrée avec macOS ; SF Mono pour les identifiants et les valeurs |
+| Mouvement | Un seul : le commit qu'on vient de créer se déplie dans l'historique (désactivé avec « Réduire les animations ») |
+| Conflits | Une déchirure (`Tear`) à réparer (`Mend`) : marque de papier fendu, choix explicites |
+
 ### 10.1 Écran Environments
 
 Informations à présenter :

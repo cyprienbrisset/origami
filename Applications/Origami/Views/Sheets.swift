@@ -14,16 +14,23 @@ struct NewProjectSheet: View {
     @State private var kind: EnvironmentKind = .full
 
     var body: some View {
-        Form {
-            TextField("Nom", text: $name, prompt: Text("project-api"))
-            Picker("Type", selection: $kind) {
-                ForEach(EnvironmentKind.allCases, id: \.self) { Text($0.label) }
+        VStack(alignment: .leading, spacing: 18) {
+            Field(label: "Nom") {
+                TextField("", text: $name, prompt: Text("project-api"))
+                    .textFieldStyle(PaperFieldStyle())
             }
-            .pickerStyle(.radioGroup)
+            Field(label: "Type d'environnement") {
+                HStack(spacing: 8) {
+                    ForEach(EnvironmentKind.allCases, id: \.self) { option in
+                        ChoiceButton(title: option.label, isOn: kind == option) { kind = option }
+                    }
+                }
+            }
             Text("Le projet démarre avec une branche main vide.")
-                .foregroundStyle(.secondary)
+                .font(Kami.font(12))
+                .foregroundStyle(Kami.inkSoft)
         }
-        .formStyle(.grouped)
+        .padding(20)
         .sheetChrome(title: "Nouveau projet", action: "Créer le projet", disabled: name.isEmpty) {
             if table.createSheet(named: name, kind: kind) { dismiss() }
         }
@@ -44,18 +51,19 @@ struct NewFlapSheet: View {
     }
 
     var body: some View {
-        Form {
-            TextField("Nom", text: $name, prompt: Text("feature/auth"))
-            Picker("Depuis", selection: $from) {
-                Text("Branche active").tag("")
-                ForEach(table.references, id: \.self) { Text($0).tag($0) }
-                if !from.isEmpty, !table.references.contains(from) {
-                    Text("Commit \(from.prefix(8).lowercased())").tag(from)
-                }
+        VStack(alignment: .leading, spacing: 18) {
+            Field(label: "Nom") {
+                TextField("", text: $name, prompt: Text("feature/auth"))
+                    .textFieldStyle(PaperFieldStyle())
+            }
+            Field(label: "À partir de") {
+                RefMenu(selection: $from, placeholder: "Branche active", extra: from.count == 36 ? from : nil)
             }
             Toggle("Basculer sur la nouvelle branche", isOn: $checkout)
+                .toggleStyle(.checkbox)
+                .font(Kami.font(13))
         }
-        .formStyle(.grouped)
+        .padding(20)
         .sheetChrome(title: "Nouvelle branche", action: "Créer la branche", disabled: name.isEmpty) {
             if table.createFlap(named: name, from: from.isEmpty ? nil : from, checkout: checkout) { dismiss() }
         }
@@ -73,30 +81,41 @@ struct CreaseEditorSheet: View {
     @State private var error: String?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 14) {
             if flap.protected {
-                Label("« \(flap.name) » est protégée : créez une branche pour la modifier, puis fusionnez-la.", systemImage: "lock")
-                    .foregroundStyle(.secondary)
+                Label("« \(flap.name) » est protégée : créez une branche pour la modifier, puis fusionnez-la.", systemImage: "lock.fill")
+                    .font(Kami.font(12.5))
+                    .foregroundStyle(Kami.inkSoft)
             }
-            TextEditor(text: $text)
-                .font(.body.monospaced())
-                .scrollContentBackground(.hidden)
-                .padding(6)
-                .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 6))
-                .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(.separator))
-                .frame(minHeight: 320)
-            TextField("Description", text: $message, prompt: Text("Ce qui change, en une phrase"))
-                .textFieldStyle(.roundedBorder)
+            Field(label: "Configuration") {
+                TextEditor(text: $text)
+                    .font(Kami.mono(12.5))
+                    .scrollContentBackground(.hidden)
+                    .padding(8)
+                    .background(Kami.board.opacity(0.5))
+                    .overlay(Rectangle().strokeBorder(Kami.crease))
+                    .frame(minHeight: 320)
+            }
+            Field(label: "Ce qui change") {
+                TextField("", text: $message, prompt: Text("Passage à Postgres 17"))
+                    .textFieldStyle(PaperFieldStyle())
+            }
             if let error {
                 Label(error, systemImage: "exclamationmark.triangle.fill")
-                    .foregroundStyle(Washi.removed)
+                    .font(Kami.font(12.5))
+                    .foregroundStyle(Kami.removed)
                     .textSelection(.enabled)
             }
         }
-        .padding(16)
-        .frame(minWidth: 640, minHeight: 480)
+        .padding(20)
         .onAppear { text = table.sketchText(of: flap) }
-        .sheetChrome(title: "Nouvelle version de « \(flap.name) »", action: "Enregistrer la version", disabled: message.isEmpty || flap.protected) {
+        .sheetChrome(
+            title: "Nouvelle version de « \(flap.name) »",
+            action: "Enregistrer la version",
+            paper: table.paper(of: flap),
+            size: CGSize(width: 680, height: 600),
+            disabled: message.isEmpty || flap.protected
+        ) {
             error = table.commit(text, message: message, on: flap)
             if error == nil { dismiss() }
         }
@@ -112,13 +131,13 @@ struct CompareSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack {
-                RefPicker(title: "De", selection: $from)
-                Image(systemName: "arrow.right").foregroundStyle(.secondary)
-                RefPicker(title: "À", selection: $to)
+            HStack(spacing: 12) {
+                RefMenu(selection: $from, placeholder: "Choisir")
+                Image(systemName: "arrow.right").foregroundStyle(Kami.inkSoft)
+                RefMenu(selection: $to, placeholder: "Choisir")
             }
-            .padding(16)
-            Divider()
+            .padding(20)
+            CreaseRule(axis: .horizontal)
             ScrollView {
                 Group {
                     if !from.isEmpty, !to.isEmpty {
@@ -126,33 +145,19 @@ struct CompareSheet: View {
                         case .success(let diagram):
                             DiagramView(diagram: diagram, emptyMessage: "Les deux configurations sont identiques.")
                         case .failure(let error):
-                            Text(error.localizedDescription).foregroundStyle(Washi.removed)
+                            Text(error.localizedDescription).foregroundStyle(Kami.removed)
                         }
                     }
                 }
-                .padding(16)
+                .padding(20)
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
-        .frame(minWidth: 620, minHeight: 440)
         .onAppear {
-            from = table.sheets.isEmpty ? "" : (table.selectedSheet.flatMap { table.activeFlap(of: $0)?.name } ?? "")
+            from = table.selectedSheet.flatMap { table.activeFlap(of: $0)?.name } ?? ""
             to = table.selectedFlap?.name ?? from
         }
-        .sheetChrome(title: "Comparer", action: nil, disabled: true) {}
-    }
-}
-
-struct RefPicker: View {
-    @Environment(FoldingTable.self) private var table
-    let title: String
-    @Binding var selection: String
-
-    var body: some View {
-        Picker(title, selection: $selection) {
-            ForEach(table.references, id: \.self) { Text($0).tag($0) }
-        }
-        .frame(maxWidth: 240)
+        .sheetChrome(title: "Comparer", action: nil, size: CGSize(width: 660, height: 520), disabled: true) {}
     }
 }
 
@@ -170,50 +175,51 @@ struct InterlockSheet: View {
     }
 
     var body: some View {
-        let plan = (!source.isEmpty && !target.isEmpty && source != target)
-            ? table.plan(source, into: target, mends: mends)
-            : nil
+        let bare = (!source.isEmpty && !target.isEmpty && source != target) ? table.plan(source, into: target, mends: [:]) : nil
+        let plan = bare == nil ? nil : table.plan(source, into: target, mends: mends)
         let unresolved = (try? plan?.get())?.result.tears ?? []
 
         VStack(alignment: .leading, spacing: 0) {
-            HStack {
-                RefPicker(title: "Fusionner", selection: $source)
-                RefPicker(title: "dans", selection: $target)
+            HStack(spacing: 12) {
+                RefMenu(selection: $source, placeholder: "Branche à fusionner", flapsOnly: true)
+                Text("dans").foregroundStyle(Kami.inkSoft)
+                RefMenu(selection: $target, placeholder: "Branche cible", flapsOnly: true)
             }
-            .padding(16)
-            Divider()
+            .padding(20)
+            CreaseRule(axis: .horizontal)
             ScrollView {
-                VStack(alignment: .leading, spacing: 18) {
+                VStack(alignment: .leading, spacing: 22) {
                     switch plan {
                     case nil:
-                        Text("Choisissez deux branches différentes.").foregroundStyle(.secondary)
+                        Text("Choisissez deux branches différentes.").foregroundStyle(Kami.inkSoft)
                     case .failure(let error):
-                        Text(error.localizedDescription).foregroundStyle(.secondary)
+                        Text(error.localizedDescription).foregroundStyle(Kami.inkSoft)
                     case .success(let plan):
-                        if !allTears(plan).isEmpty {
-                            TearsView(tears: allTears(plan), choices: $choices)
+                        if case .success(let bare) = bare, !bare.result.tears.isEmpty {
+                            TearsView(tears: bare.result.tears, choices: $choices)
                         }
-                        Text("Résultat sur « \(target) »").font(.headline)
+                        Text("Résultat sur « \(target) »").font(Kami.font(13, .bold))
                         DiagramView(
                             diagram: Diagrammer.diagram(from: targetPattern ?? plan.result.pattern, to: plan.result.pattern),
                             emptyMessage: "Le merge ne change pas la configuration de la cible."
                         )
                     }
                 }
-                .padding(16)
+                .padding(20)
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
-        .frame(minWidth: 680, minHeight: 500)
         .onAppear {
             target = table.selectedSheet.flatMap { table.activeFlap(of: $0)?.name } ?? ""
-            if source.isEmpty { source = table.references.first { $0 != target } ?? "" }
+            if source.isEmpty { source = flapNames.first { $0 != target } ?? "" }
         }
         .onChange(of: source) { choices = [:] }
         .onChange(of: target) { choices = [:] }
         .sheetChrome(
             title: "Fusionner",
-            action: "Fusionner « \(source) » dans « \(target) »",
+            action: "Fusionner",
+            paper: sourcePaper,
+            size: CGSize(width: 720, height: 560),
             disabled: plan.map { (try? $0.get()) == nil } ?? true || !unresolved.isEmpty
         ) {
             Task {
@@ -222,17 +228,19 @@ struct InterlockSheet: View {
         }
     }
 
+    private var flapNames: [String] {
+        table.selectedSheet.map { table.flaps(of: $0).map(\.name) } ?? []
+    }
+
+    private var sourcePaper: Kami.Paper {
+        table.selectedSheet.flatMap { sheet in table.flaps(of: sheet).first { $0.name == source } }.map(table.paper(of:)) ?? Kami.paper(0)
+    }
+
     private var targetPattern: CreasePattern? {
         guard let flap = table.selectedSheet.flatMap({ sheet in table.flaps(of: sheet).first { $0.name == target } }),
               let row = table.rows.first(where: { $0.crease.id == flap.headCreaseID })
         else { return nil }
         return table.pattern(of: row.crease)
-    }
-
-    /// Conflits du plan sans réparation, pour lister aussi ceux déjà résolus.
-    private func allTears(_ plan: InterlockPlan) -> [Tear] {
-        guard case .success(let bare) = table.plan(source, into: target, mends: [:]) else { return plan.result.tears }
-        return bare.result.tears
     }
 
     private var mends: [String: Mend] {
@@ -260,75 +268,198 @@ struct MendChoice: Equatable {
     }
 }
 
+/// Les déchirures (conflits) et leur réparation.
 private struct TearsView: View {
     let tears: [Tear]
     @Binding var choices: [String: MendChoice]
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Label(
-                tears.count == 1 ? "1 conflit à résoudre" : "\(tears.count) conflits à résoudre",
-                systemImage: "exclamationmark.triangle.fill"
-            )
-            .font(.headline)
-            .foregroundStyle(Washi.kohaku)
+        VStack(alignment: .leading, spacing: 16) {
+            HStack(spacing: 8) {
+                TearMark()
+                Text(tears.count == 1 ? "1 conflit à résoudre" : "\(tears.count) conflits à résoudre")
+                    .font(Kami.font(13, .bold))
+            }
             ForEach(tears) { tear in
-                VStack(alignment: .leading, spacing: 6) {
-                    HStack {
-                        Image(systemName: "scissors").foregroundStyle(Washi.kohaku)
-                        Text(title(tear)).fontWeight(.medium)
-                    }
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(title(tear)).font(Kami.font(13, .semibold))
                     if tear.kind == .valueConflict {
-                        Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 10, verticalSpacing: 3) {
-                            GridRow { Text("Avant").foregroundStyle(.secondary); ValueText(value: tear.base) }
-                            GridRow { Text("Source").foregroundStyle(.secondary); ValueText(value: tear.source) }
-                            GridRow { Text("Cible").foregroundStyle(.secondary); ValueText(value: tear.target) }
+                        Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 12, verticalSpacing: 4) {
+                            GridRow { Text("Avant").foregroundStyle(Kami.inkSoft); ValueText(value: tear.base) }
+                            GridRow { Text("Source").foregroundStyle(Kami.inkSoft); ValueText(value: tear.source) }
+                            GridRow { Text("Cible").foregroundStyle(Kami.inkSoft); ValueText(value: tear.target) }
                         }
+                        .font(Kami.font(12))
                     }
-                    Picker("Résolution", selection: binding(tear).side) {
-                        Text("Garder la source").tag(MendChoice.Side.source)
-                        Text("Garder la cible").tag(MendChoice.Side.target)
+                    HStack(spacing: 6) {
+                        ChoiceButton(title: "Garder la source", isOn: choices[tear.id]?.side == .source) {
+                            choices[tear.id] = MendChoice(side: .source)
+                        }
+                        ChoiceButton(title: "Garder la cible", isOn: choices[tear.id]?.side == .target) {
+                            choices[tear.id] = MendChoice(side: .target)
+                        }
                         if tear.kind == .valueConflict {
-                            Text("Autre valeur").tag(MendChoice.Side.manual)
+                            ChoiceButton(title: "Autre valeur", isOn: choices[tear.id]?.side == .manual) {
+                                choices[tear.id] = MendChoice(side: .manual)
+                            }
                         }
                     }
-                    .pickerStyle(.segmented)
-                    .labelsHidden()
-                    .frame(maxWidth: 380)
                     if choices[tear.id]?.side == .manual {
-                        TextField("Valeur", text: binding(tear).manualText, prompt: Text("4Gi"))
-                            .textFieldStyle(.roundedBorder)
-                            .frame(maxWidth: 380)
+                        TextField("", text: Binding(
+                            get: { choices[tear.id]?.manualText ?? "" },
+                            set: { choices[tear.id]?.manualText = $0 }
+                        ), prompt: Text("4Gi"))
+                        .textFieldStyle(PaperFieldStyle())
+                        .frame(maxWidth: 320)
                     }
                 }
-                .padding(.leading, 4)
+                .padding(.leading, 22)
             }
         }
     }
 
     private func title(_ tear: Tear) -> String {
         switch tear.kind {
-        case .valueConflict: "\(tear.facetName) : \(tear.path?.displayName ?? "")"
+        case .valueConflict: "\(tear.facetName) — \(tear.path?.displayName ?? "")"
         case .deleteModify: "\(tear.facetName) : supprimée d'un côté, modifiée de l'autre"
         case .duplicateName: "\(tear.facetName) : créée des deux côtés sous le même nom"
         case .brokenDependency: "\(tear.facetName) : dépend d'une ressource supprimée"
         }
     }
+}
 
-    private func binding(_ tear: Tear) -> Binding<MendChoice> {
-        Binding(
-            get: { choices[tear.id] ?? MendChoice(side: .target) },
-            set: { choices[tear.id] = $0 }
-        )
+/// Marque de déchirure : un carré de papier fendu en deux.
+private struct TearMark: View {
+    var body: some View {
+        Canvas { context, size in
+            let w = size.width, h = size.height
+            let left = Path { path in
+                path.addLines([CGPoint(x: 0, y: 0), CGPoint(x: w * 0.55, y: 0), CGPoint(x: w * 0.4, y: h * 0.45),
+                               CGPoint(x: w * 0.55, y: h * 0.6), CGPoint(x: w * 0.42, y: h), CGPoint(x: 0, y: h)])
+                path.closeSubpath()
+            }
+            let right = Path { path in
+                path.addLines([CGPoint(x: w * 0.65, y: 0), CGPoint(x: w, y: 0), CGPoint(x: w, y: h),
+                               CGPoint(x: w * 0.52, y: h), CGPoint(x: w * 0.65, y: h * 0.6), CGPoint(x: w * 0.5, y: h * 0.45)])
+                path.closeSubpath()
+            }
+            context.fill(left, with: .color(Kami.modified))
+            context.fill(right, with: .color(Kami.paper(2).shade))
+        }
+        .frame(width: 14, height: 14)
+        .accessibilityHidden(true)
     }
 }
 
-// MARK: - Habillage commun
+// MARK: - Contrôles
+
+/// Champ de formulaire : libellé au-dessus du contrôle.
+struct Field<Content: View>: View {
+    let label: String
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            FieldLabel(text: label)
+            content
+        }
+    }
+}
+
+/// Bouton de choix exclusif : le choix courant est une feuille indigo.
+struct ChoiceButton: View {
+    let title: String
+    let isOn: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(title, action: action)
+            .buttonStyle(PaperButtonStyle(prominence: isOn ? .filled(Kami.paper(0)) : .plain))
+            .accessibilityAddTraits(isOn ? .isSelected : [])
+    }
+}
+
+/// Sélecteur de branche ou de tag, chaque entrée précédée de son carré de papier.
+struct RefMenu: View {
+    @Environment(FoldingTable.self) private var table
+    @Binding var selection: String
+    var placeholder: String
+    var flapsOnly = false
+    var extra: String?
+
+    var body: some View {
+        Menu {
+            if !flapsOnly && placeholder == "Branche active" {
+                Button("Branche active") { selection = "" }
+            }
+            if let sheet = table.selectedSheet {
+                Section("Branches") {
+                    ForEach(table.flaps(of: sheet)) { flap in
+                        Button(flap.name) { selection = flap.name }
+                    }
+                }
+                if !flapsOnly, let tags = table.tags[sheet.id], !tags.isEmpty {
+                    Section("Tags") {
+                        ForEach(tags, id: \.name) { tag in
+                            Button(tag.name) { selection = tag.name }
+                        }
+                    }
+                }
+            }
+        } label: {
+            HStack(spacing: 8) {
+                FoldedSquare(paper: paper, size: 11)
+                Text(label)
+                    .font(Kami.font(13))
+                    .lineLimit(1)
+                Spacer(minLength: 6)
+                Image(systemName: "chevron.up.chevron.down")
+                    .font(.system(size: 9, weight: .semibold))
+                    .foregroundStyle(Kami.inkSoft)
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 7)
+            .frame(minWidth: 180, maxWidth: 260)
+            .background(Kami.sheet)
+            .overlay(Rectangle().strokeBorder(Kami.crease))
+            .contentShape(Rectangle())
+        }
+        .menuStyle(.button)
+        .buttonStyle(.plain)
+        .menuIndicator(.hidden)
+        .fixedSize()
+    }
+
+    private var label: String {
+        if selection.isEmpty { return placeholder }
+        if selection == extra { return "Commit \(selection.prefix(8).lowercased())" }
+        return selection
+    }
+
+    private var paper: Kami.Paper {
+        guard let sheet = table.selectedSheet else { return Kami.nezumi }
+        if let flap = (selection.isEmpty ? table.activeFlap(of: sheet) : table.flaps(of: sheet).first { $0.name == selection }) {
+            return table.paper(of: flap)
+        }
+        let creaseID = table.tags[sheet.id]?.first { $0.name == selection }?.creaseID ?? UUID(uuidString: selection)
+        let node = creaseID.flatMap { table.rowPapers[$0]?.node } ?? -1
+        return Kami.paper(node >= 0 ? node : nil)
+    }
+}
+
+// MARK: - Habillage des fenêtres modales
 
 extension View {
-    /// Titre, bouton d'annulation et bouton d'action principal d'une feuille modale.
-    func sheetChrome(title: String, action: String?, disabled: Bool, perform: @escaping () -> Void) -> some View {
-        modifier(SheetChrome(title: title, action: action, disabled: disabled, perform: perform))
+    /// Titre, bouton d'annulation et bouton d'action principal d'une fenêtre modale.
+    func sheetChrome(
+        title: String,
+        action: String?,
+        paper: Kami.Paper = Kami.paper(0),
+        size: CGSize = CGSize(width: 480, height: 0),
+        disabled: Bool,
+        perform: @escaping () -> Void
+    ) -> some View {
+        modifier(SheetChrome(title: title, action: action, paper: paper, size: size, disabled: disabled, perform: perform))
     }
 }
 
@@ -336,29 +467,43 @@ private struct SheetChrome: ViewModifier {
     @Environment(\.dismiss) private var dismiss
     let title: String
     let action: String?
+    let paper: Kami.Paper
+    /// Taille de la fenêtre modale ; une hauteur nulle laisse le contenu décider.
+    let size: CGSize
     let disabled: Bool
     let perform: () -> Void
 
     func body(content: Content) -> some View {
-        VStack(spacing: 0) {
-            Text(title)
-                .font(.headline)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding([.horizontal, .top], 16)
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 10) {
+                FoldedSquare(paper: paper, size: 14)
+                Text(title).font(Kami.font(15, .bold))
+            }
+            .padding(.horizontal, 20)
+            .padding(.top, 20)
             content
-            Divider()
-            HStack {
+            CreaseRule(axis: .horizontal)
+            HStack(spacing: 10) {
                 Spacer()
                 Button(action == nil ? "Fermer" : "Annuler") { dismiss() }
+                    .buttonStyle(PaperButtonStyle())
                     .keyboardShortcut(.cancelAction)
                 if let action {
                     Button(action, action: perform)
+                        .buttonStyle(PaperButtonStyle(prominence: .filled(paper)))
                         .keyboardShortcut(.defaultAction)
                         .disabled(disabled)
+                        .opacity(disabled ? 0.45 : 1)
                 }
             }
-            .padding(12)
+            .padding(16)
         }
-        .frame(minWidth: 460)
+        .frame(
+            minWidth: size.width,
+            idealWidth: size.width,
+            minHeight: size.height > 0 ? size.height : nil,
+            idealHeight: size.height > 0 ? size.height : nil
+        )
+        .background(Kami.sheet)
     }
 }

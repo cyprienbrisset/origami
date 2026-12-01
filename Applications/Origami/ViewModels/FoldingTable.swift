@@ -50,6 +50,13 @@ struct NamePrompt: Identifiable {
     let purpose: Purpose
 }
 
+/// Couleurs de papier d'une ligne du graphe (indices dans `Kami.papers`, `-1` pour le papier gris).
+struct RowPapers {
+    var node = -1
+    var upper: [FoldSegment: Int] = [:]
+    var lower: [FoldSegment: Int] = [:]
+}
+
 /// La table de pliage : état de l'application et actions, au-dessus de l'`Origamist`.
 @MainActor
 @Observable
@@ -60,6 +67,11 @@ final class FoldingTable {
     private(set) var flaps: [UUID: [Flap]] = [:]
     private(set) var tags: [UUID: [Tag]] = [:]
     private(set) var rows: [FoldRow] = []
+    /// Papier de chaque branche de la feuille sélectionnée : `main` en indigo, puis par ordre de création.
+    private(set) var flapPapers: [UUID: Int] = [:]
+    private(set) var rowPapers: [UUID: RowPapers] = [:]
+    /// Dernier pli créé depuis l'interface, pour l'animer à son apparition.
+    private(set) var lastCreatedID: UUID?
 
     var selection: FlapSelection? {
         didSet {
@@ -183,9 +195,61 @@ final class FoldingTable {
         do {
             let reference = flaps(of: sheet).first { $0.name == Origamist.defaultFlapName } ?? activeFlap(of: sheet)
             rows = FoldLayout.rows(for: try origamist.reachableCreases(in: sheet), primaryHead: reference?.headCreaseID)
+            assignPapers(in: sheet, reference: reference)
         } catch {
             report("Lecture de l'historique impossible", error)
         }
+    }
+
+    /// Une branche = une feuille de couleur. Chaque pli prend la couleur de la première
+    /// branche (par ordre) dont la lignée le contient ; les tronçons suivent leur pli.
+    private func assignPapers(in sheet: Sheet, reference: Flap?) {
+        let ordered = flaps(of: sheet).sorted { lhs, rhs in
+            if lhs.id == reference?.id { return true }
+            if rhs.id == reference?.id { return false }
+            return lhs.createdAt < rhs.createdAt
+        }
+        flapPapers = Dictionary(uniqueKeysWithValues: ordered.enumerated().map { ($1.id, $0) })
+
+        let byID = Dictionary(uniqueKeysWithValues: rows.map { ($0.crease.id, $0.crease) })
+        var creasePapers: [UUID: Int] = [:]
+        for (index, flap) in ordered.enumerated() {
+            var cursor: UUID? = flap.headCreaseID
+            while let id = cursor, creasePapers[id] == nil, let crease = byID[id] {
+                creasePapers[id] = index
+                cursor = crease.parentCreaseIDs.first
+            }
+        }
+
+        // Le couloir 0 appartient à la branche de référence dès le haut de l'historique.
+        var laneColors: [Int: Int] = reference == nil ? [:] : [0: 0]
+        rowPapers = [:]
+        for row in rows {
+            let node = creasePapers[row.crease.id] ?? -1
+            var papers = RowPapers(node: node)
+            for segment in row.upper {
+                papers.upper[segment] = laneColors[segment.from] ?? node
+            }
+            var next: [Int: Int] = [:]
+            for segment in row.lower where segment.from != row.lane {
+                let color = laneColors[segment.from] ?? node
+                papers.lower[segment] = color
+                next[segment.to] = color
+            }
+            for segment in row.lower where segment.from == row.lane {
+                let color = segment.style == .interlock
+                    ? (row.crease.parentCreaseIDs.count > 1 ? creasePapers[row.crease.parentCreaseIDs[1]] ?? -1 : node)
+                    : node
+                papers.lower[segment] = color
+                if next[segment.to] == nil { next[segment.to] = color }
+            }
+            laneColors = next
+            rowPapers[row.crease.id] = papers
+        }
+    }
+
+    func paper(of flap: Flap) -> Kami.Paper {
+        Kami.paper(flapPapers[flap.id])
     }
 
     // MARK: - Actions
@@ -270,6 +334,7 @@ final class FoldingTable {
         }
         do {
             let crease = try origamist.crease(sketch, on: flap.name, in: sheet, message: message)
+            lastCreatedID = crease.id
             reload()
             selectedCreaseID = crease.id
             return nil
@@ -286,7 +351,10 @@ final class FoldingTable {
         let ok = perform("Merge impossible") {
             crease = try $0.interlock(source, into: target, in: sheet, mends: mends, confirmed: true)
         }
-        if let crease { selectedCreaseID = crease.id }
+        if let crease {
+            lastCreatedID = crease.id
+            selectedCreaseID = crease.id
+        }
         return ok
     }
 
@@ -295,6 +363,7 @@ final class FoldingTable {
         perform("Annulation impossible") { origamist in
             do {
                 let created = try origamist.revert(crease.id.uuidString, on: flap.name, in: sheet, confirmed: true)
+                lastCreatedID = created.id
                 selectedCreaseID = created.id
             } catch let error as UnmendedTears {
                 throw OrigamiError.invalidResolution(
@@ -307,7 +376,9 @@ final class FoldingTable {
     func restore(_ crease: Crease, on flap: Flap) async {
         guard let sheet = selectedSheet, await authorize(flap, "Restaurer une version") else { return }
         perform("Restauration impossible") { origamist in
-            selectedCreaseID = try origamist.restore(crease.id.uuidString, on: flap.name, in: sheet, confirmed: true).id
+            let created = try origamist.restore(crease.id.uuidString, on: flap.name, in: sheet, confirmed: true)
+            lastCreatedID = created.id
+            selectedCreaseID = created.id
         }
     }
 

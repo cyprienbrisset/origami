@@ -3,9 +3,30 @@ import OrigamiDiff
 import OrigamiDomain
 import SwiftUI
 
+/// Colonne de droite : la feuille du commit sélectionné, posée sur la planche.
+struct DetailPane: View {
+    @Environment(FoldingTable.self) private var table
+
+    var body: some View {
+        Group {
+            if let row = table.selectedRow {
+                let node = table.rowPapers[row.crease.id]?.node ?? -1
+                CreaseDetailView(crease: row.crease, paper: Kami.paper(node >= 0 ? node : nil))
+                    .id(row.crease.id)
+            } else {
+                EmptyState(title: "Aucun commit sélectionné", message: "Choisissez un commit dans l'historique pour voir sa configuration et ce qu'il change.")
+            }
+        }
+        .padding(.top, 16)
+        .padding(.trailing, 18)
+        .padding(.bottom, 18)
+    }
+}
+
 struct CreaseDetailView: View {
     @Environment(FoldingTable.self) private var table
     let crease: Crease
+    let paper: Kami.Paper
 
     enum Tab: String, CaseIterable {
         case changes = "Changements"
@@ -15,81 +36,103 @@ struct CreaseDetailView: View {
     @State private var tab: Tab = .changes
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            header
-                .padding(.horizontal, 20)
-                .padding(.top, 16)
-                .padding(.bottom, 12)
-            Picker("Vue", selection: $tab) {
-                ForEach(Tab.allCases, id: \.self) { Text($0.rawValue) }
-            }
-            .pickerStyle(.segmented)
-            .labelsHidden()
-            .frame(maxWidth: 280)
-            .padding(.horizontal, 20)
-            .padding(.bottom, 12)
-            Divider()
-            ScrollView {
-                Group {
-                    switch tab {
-                    case .changes:
-                        if let diagram = table.changes(of: crease) {
-                            DiagramView(diagram: diagram, emptyMessage: "Ce commit ne change pas la configuration.")
-                        }
-                    case .configuration:
-                        if let pattern = table.pattern(of: crease) {
-                            PatternView(pattern: pattern)
+        PaperSheet(fold: 26, back: paper.face) {
+            VStack(alignment: .leading, spacing: 0) {
+                header
+                    .padding(.horizontal, 24)
+                    .padding(.top, 24)
+                    .padding(.trailing, 20)
+                tabs
+                    .padding(.horizontal, 24)
+                    .padding(.top, 18)
+                CreaseRule(axis: .horizontal)
+                ScrollView {
+                    Group {
+                        switch tab {
+                        case .changes:
+                            if let diagram = table.changes(of: crease) {
+                                DiagramView(diagram: diagram, emptyMessage: "Ce commit ne change pas la configuration.")
+                            }
+                        case .configuration:
+                            if let pattern = table.pattern(of: crease) {
+                                PatternView(pattern: pattern)
+                            }
                         }
                     }
+                    .padding(24)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                .padding(20)
-                .frame(maxWidth: .infinity, alignment: .leading)
+                .scrollIndicators(.automatic)
             }
+            .background(alignment: .bottomTrailing) {
+                CreasePatternWatermark(color: paper.face)
+                    .frame(width: 300, height: 300)
+                    .opacity(0.09)
+                    .offset(x: 70, y: 70)
+                    .clipped()
+            }
+            .clipShape(DogEarShape(fold: 26))
         }
-        .toolbar {
-            ToolbarItem {
-                Menu {
-                    CreaseMenu(crease: crease)
-                } label: {
-                    Label("Actions", systemImage: "ellipsis.circle")
-                }
-                .help("Actions sur ce commit")
+    }
+
+    private var header: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
+                FoldedSquare(paper: paper, size: 12)
+                Text(crease.kindLabel ?? "Version")
+                    .font(Kami.font(11.5, .bold))
+                    .foregroundStyle(paper.face)
+            }
+            Text(crease.message)
+                .font(Kami.font(20, .bold, relativeTo: .title2))
+                .lineSpacing(3)
+                .textSelection(.enabled)
+                .fixedSize(horizontal: false, vertical: true)
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 14) { metadata }
+                VStack(alignment: .leading, spacing: 4) { metadata }
+            }
+            .font(Kami.font(12))
+            .foregroundStyle(Kami.inkSoft)
+            if crease.parentCreaseIDs.count == 2 {
+                Text("Les changements sont affichés par rapport à la branche qui a reçu le merge.")
+                    .font(Kami.font(12))
+                    .lineSpacing(3)
+                    .foregroundStyle(Kami.inkSoft)
             }
         }
     }
 
     @ViewBuilder
     private var metadata: some View {
-        Label(crease.author, systemImage: "person").fixedSize()
-        Label(crease.createdAt.formatted(date: .abbreviated, time: .shortened), systemImage: "clock").fixedSize()
-        HStack(spacing: 8) {
-            Text(crease.shortID)
-                .font(.callout.monospaced())
-                .textSelection(.enabled)
-            if let kind = crease.kindLabel {
-                Text(kind)
-                    .padding(.horizontal, 6)
-                    .background(.quaternary, in: Capsule())
-            }
-        }
-        .fixedSize()
+        Text(crease.author).fixedSize()
+        Text(crease.createdAt.formatted(date: .abbreviated, time: .shortened)).fixedSize()
+        Text(crease.shortID)
+            .font(Kami.mono(11.5))
+            .textSelection(.enabled)
+            .fixedSize()
     }
 
-    private var header: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text(crease.message)
-                .font(.title2.weight(.semibold))
-                .textSelection(.enabled)
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 12) { metadata }
-                VStack(alignment: .leading, spacing: 4) { metadata }
-            }
-            .font(.callout)
-            .foregroundStyle(.secondary)
-            if crease.parentCreaseIDs.count == 2 {
-                Text("Merge de deux branches : les changements sont affichés par rapport à la branche cible.")
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
+    /// Onglets : le choix courant est souligné d'un pli de la couleur de la branche.
+    private var tabs: some View {
+        HStack(spacing: 22) {
+            ForEach(Tab.allCases, id: \.self) { item in
+                Button {
+                    tab = item
+                } label: {
+                    Text(item.rawValue)
+                        .font(Kami.font(13, tab == item ? .bold : .regular))
+                        .foregroundStyle(tab == item ? Kami.ink : Kami.inkSoft)
+                        .padding(.bottom, 9)
+                        .overlay(alignment: .bottom) {
+                            Rectangle()
+                                .fill(tab == item ? paper.face : .clear)
+                                .frame(height: 2.5)
+                        }
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(tab == item ? .isSelected : [])
             }
         }
     }
@@ -103,9 +146,9 @@ struct DiagramView: View {
     var body: some View {
         if diagram.isEmpty {
             Text(emptyMessage)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Kami.inkSoft)
         } else {
-            VStack(alignment: .leading, spacing: 14) {
+            VStack(alignment: .leading, spacing: 18) {
                 ForEach(diagram.steps, id: \.facetID) { step in
                     StepView(step: step)
                 }
@@ -119,50 +162,58 @@ private struct StepView: View {
 
     private var color: Color {
         switch step.action {
-        case .added: Washi.added
-        case .removed: Washi.removed
-        case .modified: Washi.modified
+        case .added: Kami.added
+        case .removed: Kami.removed
+        case .modified: Kami.modified
         }
     }
 
     private var verb: String {
         switch step.action {
-        case .added: "Ajoutée"
-        case .removed: "Supprimée"
-        case .modified: step.isRename ? "Renommée depuis « \(step.nameBefore ?? "") »" : "Modifiée"
+        case .added: "ajoutée"
+        case .removed: "supprimée"
+        case .modified: step.isRename ? "renommée, anciennement « \(step.nameBefore ?? "") »" : "modifiée"
         }
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 8) {
-                Image(systemName: step.kind.symbol)
-                    .frame(width: 18)
-                    .foregroundStyle(color)
-                Text(step.name).fontWeight(.semibold)
-                Text(verb).foregroundStyle(color)
-                Spacer()
-            }
-            .accessibilityElement(children: .combine)
-            if step.action == .modified {
-                Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 10, verticalSpacing: 4) {
-                    ForEach(step.fields.filter { $0.path != .name }, id: \.path) { field in
-                        GridRow {
-                            Text(field.path.displayName)
-                                .foregroundStyle(.secondary)
-                            ValueText(value: field.before)
-                                .strikethrough(field.before != nil, color: Washi.removed)
-                                .foregroundStyle(.secondary)
-                            Image(systemName: "arrow.right")
-                                .imageScale(.small)
-                                .foregroundStyle(.tertiary)
-                            ValueText(value: field.after)
+        HStack(alignment: .top, spacing: 12) {
+            // Pastille d'action : un pli de couleur sur le bord de la ligne.
+            Rectangle()
+                .fill(color)
+                .frame(width: 3)
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 8) {
+                    Image(systemName: step.kind.symbol)
+                        .font(.system(size: 12))
+                        .foregroundStyle(Kami.inkSoft)
+                    Text(step.name).font(Kami.font(13.5, .bold))
+                    Text(verb)
+                        .font(Kami.font(12))
+                        .foregroundStyle(color)
+                }
+                .accessibilityElement(children: .combine)
+                if step.action == .modified {
+                    Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 10, verticalSpacing: 5) {
+                        ForEach(step.fields.filter { $0.path != .name }, id: \.path) { field in
+                            GridRow {
+                                Text(field.path.displayName)
+                                    .font(Kami.font(12))
+                                    .foregroundStyle(Kami.inkSoft)
+                                ValueText(value: field.before)
+                                    .strikethrough(field.before != nil, color: Kami.removed)
+                                    .foregroundStyle(Kami.inkSoft)
+                                Image(systemName: "arrow.right")
+                                    .font(.system(size: 9, weight: .semibold))
+                                    .foregroundStyle(Kami.inkFaint)
+                                ValueText(value: field.after)
+                            }
                         }
                     }
                 }
-                .padding(.leading, 26)
             }
         }
+        .fixedSize(horizontal: false, vertical: true)
     }
 }
 
@@ -171,7 +222,7 @@ struct ValueText: View {
 
     var body: some View {
         Text(value.map(\.displayText) ?? "absent")
-            .font(.callout.monospaced())
+            .font(Kami.mono(12))
             .italic(value == nil)
             .textSelection(.enabled)
             .lineLimit(3)
@@ -185,33 +236,42 @@ struct PatternView: View {
     var body: some View {
         if pattern.facets.isEmpty {
             Text("Configuration vide. Enregistrez une version pour décrire les ressources de l'environnement.")
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Kami.inkSoft)
         } else {
             let names = pattern.facetsByID
-            VStack(alignment: .leading, spacing: 20) {
+            VStack(alignment: .leading, spacing: 24) {
                 ForEach(FacetKind.allCases.filter { kind in pattern.facets.contains { $0.kind == kind } }, id: \.self) { kind in
-                    VStack(alignment: .leading, spacing: 10) {
-                        Label(kind.label, systemImage: kind.symbol)
-                            .font(.headline)
+                    VStack(alignment: .leading, spacing: 12) {
+                        HStack(spacing: 8) {
+                            Image(systemName: kind.symbol).font(.system(size: 12))
+                            Text(kind.label).font(Kami.font(12, .bold))
+                        }
+                        .foregroundStyle(Kami.inkSoft)
+                        .accessibilityAddTraits(.isHeader)
                         ForEach(pattern.facets.filter { $0.kind == kind }.sorted { $0.name < $1.name }) { facet in
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text(facet.name).fontWeight(.medium)
-                                Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 10, verticalSpacing: 3) {
+                            VStack(alignment: .leading, spacing: 5) {
+                                Text(facet.name).font(Kami.font(13.5, .bold))
+                                Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 12, verticalSpacing: 4) {
                                     ForEach(FacetFields.unfold(facet).filter { $0.key.isSpec }.sorted { $0.key < $1.key }, id: \.key) { path, value in
                                         GridRow {
-                                            Text(path.displayName).foregroundStyle(.secondary)
+                                            Text(path.displayName)
+                                                .font(Kami.font(12))
+                                                .foregroundStyle(Kami.inkSoft)
                                             ValueText(value: value)
                                         }
                                     }
                                     if !facet.dependencies.isEmpty {
                                         GridRow {
-                                            Text("dépend de").foregroundStyle(.secondary)
+                                            Text("dépend de")
+                                                .font(Kami.font(12))
+                                                .foregroundStyle(Kami.inkSoft)
                                             Text(facet.dependencies.compactMap { names[$0]?.qualifiedName }.sorted().joined(separator: ", "))
+                                                .font(Kami.mono(12))
                                         }
                                     }
                                 }
                             }
-                            .padding(.leading, 26)
+                            .padding(.leading, 20)
                         }
                     }
                 }

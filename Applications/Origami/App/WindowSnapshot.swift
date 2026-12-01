@@ -64,8 +64,10 @@ enum WindowSnapshot {
         context.setFillColor(NSColor.windowBackgroundColor.cgColor)
         context.fill(CGRect(origin: .zero, size: CGSize(width: bounds.width * scale, height: bounds.height * scale)))
         context.scaleBy(x: scale, y: scale)
-        if !view.isFlipped {
-            // Les calques AppKit sont dessinés dans le repère de la vue.
+        if view.isFlipped {
+            // Une vue à repère inversé (origine en haut) doit être retournée pour l'image.
+            context.translateBy(x: 0, y: bounds.height)
+            context.scaleBy(x: 1, y: -1)
         }
         layer.render(in: context)
         guard let image = context.makeImage() else { return nil }
