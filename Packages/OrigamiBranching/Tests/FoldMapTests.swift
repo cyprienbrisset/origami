@@ -125,11 +125,45 @@ private func shop() throws -> CreasePattern {
     let map = FoldMap.make(try shop())
     let mermaid = map.mermaid()
     #expect(mermaid.hasPrefix("flowchart LR"))
-    #expect(mermaid.contains("n_container_api") && mermaid.contains("REDIS_URL :6379"))
+    #expect(mermaid.contains("\"api") && mermaid.contains("REDIS_URL :6379"))
     let dot = map.dot()
     #expect(dot.hasPrefix("digraph origami {") && dot.contains("\"container/db\" [label=") && dot.hasSuffix("}"))
     let text = map.text()
     #expect(text.contains("service api") && text.contains("build back:api @feature/x") && text.contains("mém. 512Mi"))
     let json = try CanonicalJSON.decode(FoldMap.self, from: CanonicalJSON.encode(map))
     #expect(json == map)
+}
+
+@Test func exportedIdentifiersNeverMergeTwoNodes() throws {
+    let pattern = try Sketch(facets: [
+        FacetSketch(kind: .container, name: "api-v1", spec: .object(["image": .string("a")])),
+        FacetSketch(kind: .container, name: "api_v1", spec: .object(["image": .string("b")])),
+        FacetSketch(kind: .volume, name: "api-v1"),
+    ]).crease(kind: .full, previous: nil)
+    let map = FoldMap.make(pattern)
+    let declared = map.mermaid().split(separator: "\n").dropFirst()
+        .map { String($0.trimmingCharacters(in: .whitespaces).prefix { $0 != "[" && $0 != "(" }) }
+    #expect(Set(declared).count == 3)
+    #expect(map.dot().components(separatedBy: " [label=").count == 4)
+}
+
+@Test func portsInEveryFormAndOnlyRelayedOnesReachTheMac() throws {
+    let pattern = try Sketch(facets: [
+        FacetSketch(kind: .container, name: "app", spec: .object(["image": .string("app"), "ports": .array([
+            .string("8080:80"), .string("127.0.0.1:9000:9000"), .string("[::]:7000:7000"), .string("0.0.0.0:6000:6000"),
+            .string("8000-8002:8000-8002"), .number(3000), .string("5353:53/udp"), .string("pas-un-port"), .string("1-100:1-100"),
+        ])])),
+    ]).crease(kind: .full, previous: nil)
+    let map = FoldMap.make(pattern)
+    let app = try #require(map.nodes.first { $0.name == "app" })
+    #expect(app.ports.map { "\($0.host!):\($0.container)/\($0.proto)\($0.relayed ? "" : " interne")" } == [
+        "8080:80/tcp", "9000:9000/tcp interne", "7000:7000/tcp", "6000:6000/tcp", "8000:8000/tcp", "8001:8001/tcp", "8002:8002/tcp",
+        "3000:3000/tcp", "5353:53/udp interne",
+    ])
+    #expect(app.ports[1].bindAddress == "127.0.0.1" && app.ports[1].url == nil)
+    #expect(app.invalidPorts == ["pas-un-port", "1-100:1-100"])
+    let http = map.edges.filter { $0.kind == .http }.compactMap(\.port)
+    #expect(Set(http) == [8080, 7000, 6000, 8000, 8001, 8002, 3000])
+    #expect(map.text().contains("interne à la VM : 127.0.0.1:9000/tcp, 5353/udp"))
+    #expect(map.text().contains("ports illisibles : pas-un-port"))
 }

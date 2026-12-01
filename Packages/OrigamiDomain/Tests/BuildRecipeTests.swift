@@ -55,3 +55,16 @@ private func container(_ spec: [String: JSONValue]) -> CreasePattern {
     }
     #expect(throws: OrigamiError.self) { try container(["resources": .object(["gpu": .string("1")])]).validate() }
 }
+
+@Test func publishedPortsParse() {
+    #expect(PublishedPort.parse(.string("8080:80")) == [PublishedPort(host: 8080, container: 80)])
+    #expect(PublishedPort.parse(.string("127.0.0.1:8080:80/udp")) == [PublishedPort(bindAddress: "127.0.0.1", host: 8080, container: 80, proto: "udp")])
+    #expect(PublishedPort.parse(.string("[::1]:8080:80")) == [PublishedPort(bindAddress: "::1", host: 8080, container: 80)])
+    #expect(PublishedPort.parse(.number(443)) == [PublishedPort(host: 443, container: 443)])
+    #expect(PublishedPort.parse(.string("9000-9001:80-81"))?.map(\.host) == [9000, 9001])
+    #expect(PublishedPort.parse(.string("9000:80-81"))?.map(\.container) == [80, 81])
+    for bad: JSONValue in [.string("x"), .string("70000:80"), .string("1-50:1-50"), .string("80:80/icmp"), .number(1.5), .bool(true)] {
+        #expect(PublishedPort.parse(bad) == nil)
+    }
+    #expect(PublishedPort(host: 1, container: 1).isRelayed && !PublishedPort(bindAddress: "127.0.0.1", host: 1, container: 1).isRelayed)
+}

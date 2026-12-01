@@ -164,3 +164,18 @@ private let secrets = MemorySecretStore(["shop/npm-token": "npm-xyz"])
     #expect(try container(nil).body.objectValue?["HostConfig"]?.objectValue?["Memory"] == nil)
     #expect(throws: OrigamiError.self) { try container(["memory": .string("beaucoup")]) }
 }
+
+@Test func bindAddressesRangesAndNumbersArePublished() throws {
+    let pattern = CreasePattern(kind: .full, facets: [Facet(kind: .container, name: "web", spec: .object([
+        "image": .string("nginx"),
+        "ports": .array([.string("127.0.0.1:9000:9000"), .string("8000-8001:80-81"), .number(3000)]),
+    ]))])
+    let body = try PressPlan.make(project: "shop", sheetID: UUID(), flaps: [flap: "main"], active: flap,
+                                  patterns: [flap: pattern], secrets: secrets).containers[0].body.objectValue!
+    #expect(body["HostConfig"]?.objectValue?["PortBindings"] == .object([
+        "9000/tcp": .array([.object(["HostIp": .string("127.0.0.1"), "HostPort": .string("9000")])]),
+        "80/tcp": .array([.object(["HostPort": .string("8000")])]),
+        "81/tcp": .array([.object(["HostPort": .string("8001")])]),
+        "3000/tcp": .array([.object(["HostPort": .string("3000")])]),
+    ]))
+}

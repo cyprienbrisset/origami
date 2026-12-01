@@ -12,7 +12,11 @@ public struct FoldMap: Codable, Hashable, Sendable {
         public var host: Int?
         public var container: Int
         public var proto: String
-        /// URL locale (`http://localhost:8080`, `postgres://localhost:5432`).
+        /// Adresse d'écoute dans la VM (nil : toutes les interfaces).
+        public var bindAddress: String?
+        /// Relayé sur le Mac (TCP publié sur toutes les interfaces de la VM) ; sinon interne à la VM.
+        public var relayed: Bool
+        /// URL locale (`http://localhost:8080`, `postgres://localhost:5432`), seulement si relayé.
         public var url: String?
     }
 
@@ -50,6 +54,8 @@ public struct FoldMap: Codable, Hashable, Sendable {
         public var image: String?
         public var build: Source?
         public var ports: [Port] = []
+        /// Entrées de `spec.ports` illisibles, signalées plutôt qu'ignorées.
+        public var invalidPorts: [String] = []
         /// Première URL locale publiée.
         public var url: String?
         public var resources: Resources?
@@ -141,11 +147,15 @@ public struct FoldMap: Codable, Hashable, Sendable {
                                     dockerfile: recipe.dockerfile, sha: revisions[facet.name])
             }
             let scheme = kind == .datastore ? image.flatMap(datastoreScheme) : nil
-            for text in (spec["ports"]?.arrayValue ?? []).compactMap(\.stringValue) {
-                guard let port = parsePort(text) else { continue }
-                var entry = port
-                if let host = port.host, port.proto == "tcp" { entry.url = "\(scheme ?? "http")://localhost:\(host)" }
-                node.ports.append(entry)
+            for value in spec["ports"]?.arrayValue ?? [] {
+                guard let ports = PublishedPort.parse(value) else {
+                    node.invalidPorts.append(value.stringValue ?? value.description)
+                    continue
+                }
+                for port in ports {
+                    node.ports.append(Port(host: port.host, container: port.container, proto: port.proto, bindAddress: port.bindAddress,
+                                           relayed: port.isRelayed, url: port.isRelayed ? "\(scheme ?? "http")://localhost:\(port.host)" : nil))
+                }
             }
             node.url = node.ports.compactMap(\.url).first
             if let limits = try? ResourceLimits(spec: facet.spec) {
@@ -153,7 +163,7 @@ public struct FoldMap: Codable, Hashable, Sendable {
                 node.resources = Resources(memory: raw["memory"]?.stringValue, cpu: raw["cpu"]?.stringValue,
                                            memoryBytes: limits.memoryBytes, nanoCPUs: limits.nanoCPUs)
             }
-            if node.ports.contains(where: { $0.host != nil }) { hasPublished = true }
+            if node.ports.contains(where: \.relayed) { hasPublished = true }
             nodes[node.id] = node
         }
         if hasPublished { nodes["mac"] = Node(id: "mac", kind: .mac, name: "Mac") }
@@ -166,8 +176,8 @@ public struct FoldMap: Codable, Hashable, Sendable {
         for facet in containers {
             let id = "container/\(facet.name)"
             let spec = facet.spec.objectValue ?? [:]
-            // HTTP depuis le Mac, un par port publié.
-            for port in nodes[id]?.ports ?? [] {
+            // HTTP depuis le Mac, un par port relayé.
+            for port in nodes[id]?.ports ?? [] where port.relayed {
                 guard let host = port.host else { continue }
                 edges.append(Edge(id: "http:mac->\(facet.name):\(host)", from: "mac", to: id, kind: .http, port: host,
                                   scheme: port.url.flatMap { $0.components(separatedBy: "://").first }))
@@ -275,20 +285,6 @@ public struct FoldMap: Codable, Hashable, Sendable {
         return "http"
     }
 
-    /// `8080:80/tcp`, `127.0.0.1:8080:80`, `80` → port.
-    static func parsePort(_ text: String) -> Port? {
-        var proto = "tcp"
-        var body = text
-        if let slash = text.lastIndex(of: "/") {
-            proto = String(text[text.index(after: slash)...])
-            body = String(text[..<slash])
-        }
-        let parts = body.split(separator: ":").map(String.init)
-        guard let container = parts.last.flatMap(Int.init) else { return nil }
-        let host = parts.count >= 2 ? Int(parts[parts.count - 2]) : nil
-        return Port(host: host, container: container, proto: proto)
-    }
-
     // MARK: Disposition
 
     /// Colonnes : le Mac (0), puis les services rangés par profondeur d'appel (un service appelé
@@ -373,6 +369,9 @@ extension FoldMap {
                     detail.append(source)
                 }
                 if let url = node.url { detail.append(url) }
+                let vmOnly = node.ports.filter { !$0.relayed }.map { "\($0.bindAddress.map { $0 + ":" } ?? "")\($0.host ?? 0)/\($0.proto)" }
+                if !vmOnly.isEmpty { detail.append("interne à la VM : " + vmOnly.joined(separator: ", ")) }
+                if !node.invalidPorts.isEmpty { detail.append("ports illisibles : " + node.invalidPorts.joined(separator: ", ")) }
                 if let resources = node.resources {
                     detail.append([resources.memory.map { "mém. \($0)" }, resources.cpu.map { "cpu \($0)" }].compactMap { $0 }.joined(separator: ", "))
                 }
@@ -397,9 +396,10 @@ extension FoldMap {
 
     /// Diagramme Mermaid (`flowchart LR`).
     public func mermaid() -> String {
-        func identifier(_ id: String) -> String {
-            "n_" + id.map { $0.isLetter || $0.isNumber ? String($0) : "_" }.joined()
-        }
+        // Identifiants séquentiels, indexés sur l'identifiant exact : deux noms voisins
+        // (`api-v1`, `api_v1`) ne peuvent pas se confondre.
+        let numbers = Dictionary(uniqueKeysWithValues: nodes.enumerated().map { ($1.id, $0) })
+        func identifier(_ id: String) -> String { "n\(numbers[id] ?? -1)" }
         func quoted(_ text: String) -> String { "\"" + text.replacingOccurrences(of: "\"", with: "#quot;") + "\"" }
         var lines = ["flowchart LR"]
         for node in nodes {
@@ -407,6 +407,7 @@ extension FoldMap {
             if let image = node.image { label += "<br/>" + image }
             if let build = node.build { label += "<br/>build " + (build.repository ?? "") + (build.ref.map { "@" + $0 } ?? "") }
             if let url = node.url { label += "<br/>" + url }
+            if node.ports.contains(where: { !$0.relayed }) { label += "<br/>ports internes à la VM" }
             let shape: (String, String) = switch node.kind {
             case .mac: ("([", "])")
             case .datastore: ("[(", ")]")
@@ -441,6 +442,7 @@ extension FoldMap {
             var label = node.name
             if let image = node.image { label += "\\n" + image }
             if let url = node.url { label += "\\n" + url }
+            if node.ports.contains(where: { !$0.relayed }) { label += "\\nports internes à la VM" }
             lines.append("  \(quoted(node.id)) [label=\(quoted(label).replacingOccurrences(of: "\\\\n", with: "\\n")), shape=\(shape), pos=\"\(Int(node.x)),\(Int(-node.y))!\"];")
         }
         for edge in edges {

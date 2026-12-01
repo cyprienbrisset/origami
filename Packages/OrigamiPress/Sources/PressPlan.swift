@@ -183,11 +183,13 @@ public struct PressPlan: Sendable {
             if publishes, let ports = spec["ports"]?.arrayValue {
                 var exposed: [String: JSONValue] = [:]
                 var bindings: [String: JSONValue] = [:]
-                for port in ports.compactMap(\.stringValue) {
-                    guard let (host, target) = parsePort(port) else { continue }
-                    exposed[target] = .object([:])
-                    // HostPort vide : le moteur choisit un port libre.
-                    bindings[target] = .array([.object(["HostPort": .string(policy == .ephemeral ? "" : host)])])
+                for port in ports.compactMap(PublishedPort.parse).flatMap({ $0 }) {
+                    exposed[port.containerKey] = .object([:])
+                    // HostPort vide : le moteur choisit un port libre. Une adresse d'écoute est respectée
+                    // (et le port n'est alors pas relayé sur le Mac).
+                    var binding: [String: JSONValue] = ["HostPort": .string(policy == .ephemeral ? "" : String(port.host))]
+                    if let address = port.bindAddress, !address.isEmpty { binding["HostIp"] = .string(address) }
+                    bindings[port.containerKey] = .array((bindings[port.containerKey]?.arrayValue ?? []) + [.object(binding)])
                 }
                 body["ExposedPorts"] = .object(exposed)
                 hostConfig["PortBindings"] = .object(bindings)
@@ -279,14 +281,6 @@ public struct PressPlan: Sendable {
             rest = rest[nameEnd...]
         }
         return result + rest
-    }
-
-    /// « 8088:80/tcp » → (« 8088 », « 80/tcp »).
-    static func parsePort(_ text: String) -> (String, String)? {
-        let parts = text.split(separator: ":")
-        guard parts.count >= 2 else { return nil }
-        let target = String(parts.last!)
-        return (String(parts[parts.count - 2]), target.contains("/") ? target : "\(target)/tcp")
     }
 
     /// Nom utilisable par Docker : minuscules, chiffres, « - ».
