@@ -136,6 +136,17 @@ public struct ContainerStats: Sendable, Hashable {
     }
 }
 
+/// Compteurs cumulés d'un conteneur : leur variation mesure son activité (PRD §23.3 M1).
+public struct ContainerCounters: Sendable, Hashable {
+    public let cpuNanoseconds: Int64
+    public let networkBytes: Int64
+
+    public init(cpuNanoseconds: Int64, networkBytes: Int64) {
+        self.cpuNanoseconds = cpuNanoseconds
+        self.networkBytes = networkBytes
+    }
+}
+
 /// Identité du moteur joint.
 public struct EngineInfo: Sendable, Hashable {
     public let product: String

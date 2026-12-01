@@ -46,9 +46,26 @@ public protocol ContainerEngine: Sendable {
 
     /// Construit une image depuis un dossier de contexte ; renvoie le journal de construction.
     func build(_ request: BuildRequest) async throws -> [String]
+
+    // Pliage profond (PRD §23.3) : gel d'un conteneur par le freezer des cgroups, compteurs cumulés.
+    func pause(container id: String) async throws
+    func unpause(container id: String) async throws
+    func counters(container id: String) async throws -> ContainerCounters
 }
 
 extension ContainerEngine {
+    public func pause(container id: String) async throws {
+        throw EngineError.api(501, "ce moteur ne sait pas geler un conteneur")
+    }
+
+    public func unpause(container id: String) async throws {
+        throw EngineError.api(501, "ce moteur ne sait pas dégeler un conteneur")
+    }
+
+    public func counters(container id: String) async throws -> ContainerCounters {
+        throw EngineError.api(501, "ce moteur ne fournit pas de compteurs")
+    }
+
     public func build(_ request: BuildRequest) async throws -> [String] {
         throw EngineError.api(501, "ce moteur ne sait pas construire d'image")
     }
@@ -115,6 +132,18 @@ public struct DockerEngine: ContainerEngine {
 
     public func stats(container id: String) async throws -> ContainerStats {
         try await get(StatsDTO.self, "/containers/\(id)/stats?stream=false").model
+    }
+
+    /// `docker pause` : gèle tous les processus du conteneur (freezer de cgroup v2), sans l'arrêter.
+    public func pause(container id: String) async throws { try await post("/containers/\(id)/pause") }
+    public func unpause(container id: String) async throws { try await post("/containers/\(id)/unpause") }
+
+    /// Compteurs cumulés, sans l'attente d'une seconde de `stats` (one-shot).
+    public func counters(container id: String) async throws -> ContainerCounters {
+        let dto = try await get(StatsDTO.self, "/containers/\(id)/stats?stream=false&one-shot=true")
+        let interfaces = dto.networks?.values.map { $0 } ?? []
+        return ContainerCounters(cpuNanoseconds: dto.cpu_stats.cpu_usage.total_usage,
+                                 networkBytes: interfaces.reduce(0) { $0 + $1.rx_bytes + $1.tx_bytes })
     }
 
     public func inspect(container id: String) async throws -> JSONValue {
