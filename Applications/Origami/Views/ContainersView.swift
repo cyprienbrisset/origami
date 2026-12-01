@@ -133,9 +133,11 @@ private struct ContainerRow: View {
         .frame(height: 50)
         .background {
             if isSelected {
-                PaperSheet(fold: 10, back: StateMark.paper(for: container.state).face) { Color.clear }
+                // Sélection Sumi-e : lavis et filet d'or.
+                RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Kami.kin.opacity(0.10))
+                    .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Kami.kin.opacity(0.4)))
             } else if hovering {
-                Kami.sheet.opacity(0.5)
+                RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Kami.sheet.opacity(0.6))
             }
         }
         .contentShape(Rectangle())
@@ -214,9 +216,10 @@ struct PortChip: View {
                 Image(systemName: "arrow.up.forward")
                     .font(.system(size: 8, weight: .bold))
             }
+            .foregroundStyle(Kami.kin)
             .padding(.horizontal, 7)
             .padding(.vertical, 3)
-            .overlay(Rectangle().strokeBorder(Kami.crease))
+            .overlay(RoundedRectangle(cornerRadius: 4, style: .continuous).strokeBorder(Kami.kin.opacity(0.45)))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -264,15 +267,14 @@ struct ContainerDetail: View {
 
     var body: some View {
         let paper = StateMark.paper(for: container.state)
-        PaperSheet(fold: 26, back: paper.face) {
-            VStack(alignment: .leading, spacing: 0) {
+        VStack(alignment: .leading, spacing: 0) {
                 VStack(alignment: .leading, spacing: 8) {
                     HStack(spacing: 8) {
                         StateMark(state: container.state)
                         Text(container.localizedStatus).font(Kami.font(11.5, .bold)).foregroundStyle(paper.face)
                     }
-                    Text(container.name)
-                        .font(Kami.font(20, .bold))
+                    Text(container.composeService ?? container.name)
+                        .font(Kami.mincho(22, bold: true))
                         .textSelection(.enabled)
                     HStack(spacing: 12) {
                         Text(container.image).font(Kami.mono(11.5))
@@ -288,18 +290,22 @@ struct ContainerDetail: View {
                 .padding(.horizontal, 24)
                 .padding(.top, 24)
                 .padding(.trailing, 20)
-                KamiTabs(selection: $tab, paper: paper)
+                KamiTabs(selection: $tab, paper: Kami.kinPaper)
                     .padding(.horizontal, 24)
                     .padding(.top, 16)
                 CreaseRule(axis: .horizontal)
                 switch tab {
-                case .logs: LogsView(lines: desk.logs)
+                case .logs:
+                    // Journal sur l'encre la plus profonde, comme un terminal.
+                    LogsView(lines: desk.logs)
+                        .background(Kami.sidebar, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                        .padding(16)
                 case .resources: ResourcesView(stats: desk.stats, running: container.isRunning)
                 case .inspect: InspectionView(inspection: desk.inspection)
                 }
-            }
-            .clipShape(DogEarShape(fold: 26))
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(Kami.sheet)
     }
 }
 
