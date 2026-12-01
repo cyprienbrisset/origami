@@ -44,8 +44,20 @@ features:
     details: Plusieurs branches en marche ne font tourner qu'une fois ce qu'elles ont en commun. La mémoire dense fait passer six conteneurs Python de 130 à 70 Mo.
     link: /concepts/plies
     linkText: Plis et mutualisation
+  - title: Pliage profond
+    details: Les branches inactives s'endorment (0 % de CPU, mémoire compressée dans zram) et se réveillent à la première connexion. La branche active passe devant ; origami cost donne le coût marginal de chacune.
+    link: /concepts/deep-folding
+    linkText: Pliage profond
+  - title: Données par branche
+    details: Volumes copie-à-l'écriture btrfs, branchés en moins d'une seconde. Instantanés liés aux commits, restore --with-data, diff de schéma Postgres dans les demandes de fusion.
+    link: /concepts/branch-data
+    linkText: Données par branche
+  - title: Import depuis GitHub
+    details: Monorepo ou multi-dépôts, Compose (overrides, profils) et Dockerfile. Ports en conflit réaffectés, une branche Git par service, schéma de connexion à la Railway.
+    link: /concepts/import
+    linkText: Import et architecture
   - title: Agents IA
-    details: Serveur MCP à 22 outils, bacs à sable éphémères avec URL, garde-fous et actions signées agent:&lt;nom&gt; dans l'historique.
+    details: Serveur MCP à 27 outils, bacs à sable éphémères avec URL, garde-fous et actions signées agent:&lt;nom&gt; dans l'historique.
     link: /ai/mcp
     linkText: Serveur MCP
 ---
@@ -72,7 +84,7 @@ La suite pas à pas est dans la [prise en main rapide](/guide/quick-start).
 <div class="home-shots">
   <figure>
     <img src="/assets/graph-dark.png" alt="Schéma de connexion d'un projet importé de GitHub dans l'app Origami">
-    <figcaption>Le schéma de connexion d'un projet importé de GitHub : services, bases, volumes et secrets.</figcaption>
+    <figcaption>Le schéma de connexion d'un projet importé de GitHub : services, bases, volumes, et le panneau d'un service.</figcaption>
   </figure>
   <figure>
     <img src="/assets/requests-dark.png" alt="Demande de fusion avec ses vérifications dans l'app Origami">

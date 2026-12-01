@@ -1,10 +1,10 @@
 ---
-description: Référence des commandes origami up, down, plies et secret set.
+description: Référence des commandes origami up, down, plies, cost, sleep, wake et secret set.
 ---
 
-# up, down, plies, secret
+# up, down, plies, cost, sleep, wake, secret
 
-Ces commandes font tourner les branches d'un projet sur le moteur et gèrent leurs secrets. `up`, `down` et `plies` exigent que le moteur soit démarré. Les options communes `--portfolio` et `-p, --project` sont décrites dans [CLI origami](/reference/cli).
+Ces commandes font tourner les branches d'un projet sur le moteur, endorment ou réveillent celles qu'on n'utilise pas ([pliage profond](/concepts/deep-folding)) et gèrent leurs secrets. `up`, `down` et `plies` exigent que le moteur soit démarré. Les options communes `--portfolio` et `-p, --project` sont décrites dans [CLI origami](/reference/cli).
 
 ## origami up
 

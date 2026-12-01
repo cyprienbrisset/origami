@@ -12,17 +12,19 @@ Origami est en **alpha**. Cette page distingue ce qui fonctionne aujourd'hui de 
 |---|---|
 | Versionnement | Projets, branches, commits immuables, tags, diff champ par champ, fusion à trois voies avec résolution des conflits, `revert` et `restore`, branches protégées, audit chaîné SHA-256 |
 | Moteur autonome | VM Alpine (Virtualization.framework), Docker 28, API Docker sur `~/.origami/run/docker.sock`, ports relayés sur `localhost`, dossier personnel en virtiofs, arrêt propre |
-| Mutualisation | Plis partagés entre branches en marche, volumes copiés à la divergence, mémoire dense (KSM, ASLR désactivée, `PYTHONHASHSEED=0`), relevé mémoire |
+| Mutualisation | Plis partagés entre branches en marche, mémoire dense (KSM, ASLR désactivée, `PYTHONHASHSEED=0`), relevé mémoire |
+| Pliage profond | Hibernation des branches inactives et réveil à la première connexion, poids CPU (branche active d'abord), mémoire juste suffisante (`memory.high` guidé par la PSI), KSM guidé, swap zram, ballon mémoire, coût marginal par branche (`origami cost`, `branch_cost`) |
+| Données par branche | Volumes copie-à-l'écriture (sous-volumes btrfs), `origami snapshot` lié aux commits, `restore --with-data`, `checkout -b … --with-data`, volumes épinglés, essais et bacs à sable sur les données d'une branche, diff de schéma Postgres dans les demandes de fusion |
+| Import GitHub | Monorepo et multi-dépôts, Compose (overrides, profils) et Dockerfile, bases déduites, ports en conflit réaffectés, montages du Mac sur accord explicite, une référence Git par service, schéma de connexion |
 | Logique GitHub | Demandes de fusion avec vérifications, essai d'exécution, commentaires sur une ressource, approbations et changements demandés |
 | Lien Git | `origami.json` versionné avec le code, `git status`, `pull`, `write`, `sync`, hooks |
-| Accès IA | Serveur MCP à 22 outils, bacs à sable e2e avec URL, garde-fous, actions signées `agent:<nom>`, `llms.txt` |
-| Interface | App SwiftUI (direction Sumi-e), onboarding, historique, schéma de connexion des services, demandes de fusion, conteneurs, images, volumes, réseaux, barre des menus (moteur, mémoire, branches en marche) |
+| Partage | Paquets `.origami` (export, import, fork) entre machines |
+| Accès IA | Serveur MCP à 27 outils, bacs à sable e2e avec URL, garde-fous, actions signées `agent:<nom>`, `llms.txt` |
+| Interface | App SwiftUI (direction Sumi-e), onboarding, historique, branches endormies et coût par branche, schéma de connexion des services (plan en bandes pour les grands projets, secrets saisis service par service), demandes de fusion, conteneurs, images, volumes, réseaux, barre des menus (moteur, mémoire, branches en marche ou endormies) |
 | Secrets | Trousseau macOS, références `secret:<nom>` dans la configuration |
 
 ## Prévu
 
-- **Forks et partage entre machines** : export d'une branche (historique et configuration, sans secrets ni données) dans un fichier, et import comme nouveau projet ou nouvelle branche en conservant les identités des ressources.
-- **Clones copie à l'écriture des volumes** : aujourd'hui, une branche qui diverge reçoit une copie complète des données ; seules les écritures devraient consommer du disque.
 - **Exécution Kubernetes** : un cluster k3s dans la VM pour exécuter les ressources Kubernetes, déjà versionnées.
 - **Build `release` et distribution signée** : app notarisée, mises à jour.
 - **Lecture de `compose.yaml`** comme source de configuration versionnée.

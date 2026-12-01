@@ -66,6 +66,7 @@ Le planificateur (`PlyPlanner`) reçoit les configurations de toutes les branche
 2. **Dépendances partagées.** Un service n'est partagé par un groupe de branches que si chacune de ses dépendances est partagée par ce même groupe. Si `db` diverge, l'`api` qui en dépend est dupliquée elle aussi, même si sa configuration n'a pas changé.
 3. **Services avec état.** Un service avec état (qui monte un volume ou un dossier du Mac en écriture, ou un volume lui-même) n'est partagé que si **tous** les services qui en dépendent, directement ou non, sont partagés par le même groupe. Sinon une branche de travail écrirait dans les données d'une autre.
 4. **Choix explicite.** `"sharing": "isolated"` interdit tout partage ; `"sharing": "shared"` force le partage d'un service avec état (données communes assumées, par exemple une base de référence en lecture).
+5. **Données épinglées.** Un volume dont les données viennent d'un instantané (`restore --with-data`, `checkout -b … --with-data`) est épinglé à sa branche (étiquette `dev.origami.pinned`) : il n'est jamais partagé, même à configuration identique, puisque ses données ont divergé. Voir [Données par branche](/concepts/branch-data#volumes-epingles).
 
 Le calcul raffine une partition des branches jusqu'à ce qu'elle soit stable : les groupes ne peuvent que se scinder, et il se termine toujours, y compris avec des dépendances cycliques.
 
@@ -145,8 +146,11 @@ L'opération est idempotente : relancer `origami up` sans changement ne recrée 
 | Fichiers des couches | lus une seule fois par le noyau, quel que soit le nombre de conteneurs | natif |
 | Pages mémoire identiques | KSM et [mémoire dense](/concepts/dense-memory) | livré, activé par défaut |
 | Volumes | instantanés copie à l'écriture (sous-volumes btrfs) | livré |
+| Branches inactives | hibernation, mémoire juste suffisante, zram, poids CPU ([pliage profond](/concepts/deep-folding)) | livré |
 
 ## Pour aller plus loin
 
 - [Mémoire dense](/concepts/dense-memory)
+- [Pliage profond](/concepts/deep-folding)
+- [Données par branche](/concepts/branch-data)
 - [Ports et réseau](/engine/networking)

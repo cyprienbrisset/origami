@@ -167,15 +167,17 @@ Voir [Branches protégées](/collaboration/protected-branches).
 
 ## origami checkout
 
-Change de branche active. La branche active est celle que visent par défaut `commit`, `show`, `log`, `up`… et la seule dont les services publient leurs ports canoniques sur le Mac.
+Change de branche active, ou crée une branche depuis un tag ou un commit (`-b`). La branche active est celle que visent par défaut `commit`, `show`, `log`, `up`… et la seule dont les services publient leurs ports canoniques sur le Mac.
 
 ```text
-USAGE: origami checkout [--portfolio <portfolio>] [--project <project>] <name>
+USAGE: origami checkout [--portfolio <portfolio>] [--project <project>] <name> [-b <create>] [--with-data]
 ```
 
-| Argument | Rôle |
+| Argument ou option | Rôle |
 |---|---|
-| `<name>` | Branche à activer |
+| `<name>` | Branche à activer ; avec `-b` : tag, commit ou branche de départ |
+| `-b <branche>` | Créer cette branche depuis `<name>`, puis l'activer |
+| `--with-data` | Avec `-b` : démarrer la nouvelle branche sur les données figées de `<name>` ([`origami snapshot`](/reference/history#origami-snapshot)) |
 
 ```bash
 origami checkout main
@@ -185,7 +187,13 @@ origami checkout main
 Branche active : main
 ```
 
-`checkout` ne démarre ni n'arrête rien : lancez `origami up` pour appliquer le changement aux conteneurs en marche.
+`checkout` ne démarre ni n'arrête rien : lancez `origami up` pour appliquer le changement aux conteneurs en marche. Seul `checkout -b … --with-data` démarre la nouvelle branche, sur les données de la référence :
+
+```bash
+origami checkout -b essai recette-1 --with-data
+```
+
+Chaque volume de la nouvelle branche est un instantané copie-à-l'écriture de celui figé avec `recette-1`. Ces volumes sont **épinglés** à la branche : ils ne sont jamais mutualisés avec une autre branche, même à configuration identique (voir [Données par branche](/concepts/branch-data#volumes-epingles)). L'instantané est cherché avant de créer quoi que ce soit : si la référence n'a pas de données figées, aucune branche n'est créée. Pour remettre des données dans une branche existante : `origami restore <réf> --with-data`.
 
 ## Confirmation des branches protégées
 

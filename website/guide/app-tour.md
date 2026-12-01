@@ -1,5 +1,5 @@
 ---
-description: L'app Origami écran par écran - onboarding, conteneurs, historique des branches, demandes de fusion, raccourcis clavier.
+description: L'app Origami écran par écran - onboarding, conteneurs, historique des branches, branches endormies et coût, schéma de connexion, demandes de fusion, barre des menus, raccourcis clavier.
 ---
 
 # Visite de l'app
@@ -49,7 +49,18 @@ Les vues Images, Volumes et Réseaux listent les ressources correspondantes ; on
 
 ## Historique d'une branche
 
-Sélectionner une branche affiche son graphe de commits, dessiné en notation de pliage, et en tête l'état de la branche : « Démarrer la branche » ou « Arrêter la branche ». À droite, l'inspecteur montre le commit choisi avec deux onglets, **Changements** (diff par ressource et par champ) et **Configuration** (la configuration complète à ce commit). Pour un commit de fusion, les changements sont affichés par rapport à la branche qui a reçu la fusion.
+Sélectionner une branche affiche son graphe de commits, dessiné en notation de pliage. Le sélecteur de la barre d'outils passe d'une vue du projet à l'autre : **Historique**, **Schéma** et **Demandes**.
+
+En tête, un bandeau montre l'état de la branche : « Démarrer la branche » quand elle est arrêtée ; **Endormir** et « Arrêter la branche » quand elle tourne ; **Réveiller** et « Arrêter la branche » quand elle dort.
+
+| État | Bandeau |
+|---|---|
+| En marche | carré plié à la couleur de la branche, puis une ligne de coût : **propre** (mémoire libérée si la branche s'arrête), **commun** (part des services communs), **compressé** (mémoire confiée à zram), **fusionné** (pages identiques fusionnées par KSM), **CPU** (% d'un cœur) ; chaque valeur s'explique au survol |
+| Endormie | carré estompé, « Endormie — se réveille à la première connexion sur un de ses ports » |
+
+Endormir gèle les conteneurs propres de la branche et rend leur mémoire ; les services communs à une branche éveillée continuent. Le moteur endort aussi de lui-même une branche inactive depuis 15 minutes. Voir [Pliage profond](/concepts/deep-folding).
+
+À droite du graphe, l'inspecteur montre le commit choisi avec deux onglets, **Changements** (diff par ressource et par champ) et **Configuration** (la configuration complète à ce commit). Pour un commit de fusion, les changements sont affichés par rapport à la branche qui a reçu la fusion.
 
 Le clic droit sur un commit propose :
 
@@ -62,6 +73,19 @@ Le clic droit sur un commit propose :
 La barre d'outils offre « Nouvelle version » (éditer la configuration et commiter), un menu Branches (nouvelle branche, nouvelle demande de fusion, fusionner directement, comparer) et l'inspecteur.
 
 Si une branche démarrée référence un secret absent du trousseau, une feuille « Secrets de « projet » » demande les valeurs. Elles sont enregistrées dans le trousseau du Mac, jamais dans l'historique.
+
+## Schéma de connexion
+
+La vue **Schéma** dessine la configuration de la branche sélectionnée à la manière de Railway : le Mac et ses ports publiés, les services (avec leur dépôt d'origine), les bases et les volumes, reliés par leurs connexions.
+
+![Schéma de connexion d'un projet importé de GitHub](/assets/graph-dark.png)
+
+- Au-delà de 12 services, le schéma passe en plan en **bandes par famille de dépôt** ; une base utilisée par au moins 3 services devient une **pastille** sur leurs cartes plutôt qu'un faisceau de fils.
+- Les fils de fond sont estompés ; ceux du service sélectionné ressortent, avec leur étiquette.
+- Un clic sur un service ouvre son panneau : **Source Git** (branche, tag ou commit, puis « Déployer » : un commit où ce seul service est construit depuis cette référence), image, **Ressources** (mémoire et CPU, puis « Appliquer »), **Secrets**, ports et connexions.
+- Les **secrets** n'apparaissent jamais dans le schéma. On les saisit uniquement dans la section Secrets du panneau d'un service : état (renseigné ou non, jamais la valeur), saisie masquée rangée dans le trousseau de macOS, services qui les partagent.
+
+Le détail est dans [Import et architecture](/concepts/import#schema-app).
 
 ## Demandes de fusion
 
@@ -78,6 +102,10 @@ La liste filtre les demandes « Ouvertes » ou « Toutes ». Le détail d'une de
 - Fusionner, Fermer sans fusionner ou Rouvrir.
 
 Voir [Demandes de fusion](/collaboration/requests).
+
+## Barre des menus
+
+L'icône d'Origami dans la barre des menus ouvre un panneau : l'état du moteur (nombre de conteneurs en marche), la mémoire de la VM et la mémoire économisée, puis, pour chaque projet, les branches en marche et la branche active. Chaque ligne montre la couleur de la branche, la mention « active », ses ports ouverts et un bouton pour la démarrer ou l'arrêter. Une branche endormie est estompée et marquée « endormie » ; une branche éveillée en marche affiche sa mémoire propre. « Ouvrir Origami » ramène la fenêtre principale.
 
 ## Branches protégées
 

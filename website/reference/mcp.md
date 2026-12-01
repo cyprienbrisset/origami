@@ -4,7 +4,7 @@ description: Référence de la commande origami mcp, le serveur Model Context Pr
 
 # mcp
 
-`origami mcp` lance le serveur [Model Context Protocol](/ai/mcp) d'Origami : un agent IA y trouve 22 outils pour gérer projets, branches, commits, demandes de fusion et bacs à sable.
+`origami mcp` lance le serveur [Model Context Protocol](/ai/mcp) d'Origami : un agent IA y trouve 27 outils pour gérer projets, branches, commits, demandes de fusion et bacs à sable.
 
 ```text
 USAGE: origami mcp [--portfolio <portfolio>]

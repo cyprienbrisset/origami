@@ -11,7 +11,7 @@ Ces commandes transforment un ou plusieurs dépôts de code en projet Origami, m
 Crée un projet à partir de dépôts GitHub, Git ou de dossiers locaux.
 
 ```text
-USAGE: origami import [--portfolio <portfolio>] [--project <project>] <sources> ... [--branch <branch>] [--dir <dir>] [--ref <dépôt>=<réf> ...] [--up] [--json]
+USAGE: origami import [--portfolio <portfolio>] [--project <project>] <sources> ... [--branch <branch>] [--dir <dir>] [--ref <dépôt>=<réf> ...] [--profile <profile> ...] [--up] [--allow-host-mounts] [--json]
 ```
 
 | Argument ou option | Rôle | Défaut |
@@ -21,13 +21,16 @@ USAGE: origami import [--portfolio <portfolio>] [--project <project>] <sources> 
 | `--branch <branche>` | Branche Git à cloner (tous les dépôts distants) | branche par défaut du dépôt |
 | `--dir <dossier>` | Dossier où cloner | `~/Origami/<projet>` |
 | `--ref <dépôt>=<réf>` | Branche, tag ou SHA depuis lequel construire les services d'un dépôt (répétable) | branche clonée ; dossier de travail pour un dossier local |
+| `--profile <profil>` | Profil Compose à activer : ses services sont importés (répétable) ; sans lui, les services à profil sont exclus | aucun |
 | `--up` | Construit les images et démarre `main` si tous les secrets sont présents | — |
+| `--allow-host-mounts` | Accepter que des services montent des dossiers du dépôt (listés par l'analyse) ; sans cet accord, l'import est refusé s'il y en a | non |
 | `--json` | Sortie JSON : `{project, commit, repositories, outcome, report}` | — |
 
 ```bash
 origami import acme/shop-front acme/shop-api --project shop
 origami import git@github.com:acme/platform.git --branch develop --up
 origami import ~/code/monorepo --ref monorepo=main
+origami import acme/platform --profile debug --allow-host-mounts
 ```
 
 Ce qui se passe :
@@ -36,7 +39,9 @@ Ce qui se passe :
 2. L'architecture est déduite (voir [Import et architecture](/concepts/import)).
 3. Le projet est créé et la configuration commitée sur `main`, avec un message qui liste les dépôts et leurs SHA : `Import : shop-front (https://github.com/acme/shop-front @ 3f9a1c2), shop-api (…)`.
 4. Les dépôts sont liés au projet (nom, chemin, adresse, branche suivie, SHA importé).
-5. Le rapport est affiché : services, ports, dépendances, secrets à renseigner, éléments déduits, clés non reprises.
+5. Le rapport est affiché : services (avec leur profil éventuel), ports, dépendances, secrets à renseigner, dossiers du Mac montés, éléments déduits, clés non reprises et avertissements (ports en conflit réaffectés, bases candidates…).
+
+S'il y a des dossiers du Mac montés et que `--allow-host-mounts` manque, rien n'est créé : la commande s'arrête avec `Confirmation requise : dossiers du Mac montés par l'import (…) ; acceptez-les explicitement`. Lancez d'abord `origami analyze` pour voir la liste.
 
 Avec `--up`, s'il manque des secrets, rien ne démarre et la commande liste les `origami secret set <nom> -p <projet>` à faire, puis `origami up`.
 

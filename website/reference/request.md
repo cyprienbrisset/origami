@@ -112,7 +112,9 @@ Quand la configuration a une base Postgres et que les deux branches tournent, la
 Schéma des bases (cible → source)
   db
   + CREATE TABLE public.sessions ( id integer, token text );
-``` Voir [Vérifications et essais d'exécution](/collaboration/checks).
+```
+
+Voir [Vérifications et essais d'exécution](/collaboration/checks).
 
 ## origami request test
 

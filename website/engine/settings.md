@@ -1,5 +1,5 @@
 ---
-description: Configuration de la VM d'Origami dans ~/.origami/engine.json — CPU, mémoire, disque, partage, mémoire dense.
+description: Configuration de la VM d'Origami dans ~/.origami/engine.json — CPU, mémoire, disques, partage, mémoire dense, zram et pliage profond.
 ---
 
 # Réglages
@@ -55,6 +55,8 @@ L'onboarding de l'app propose aussi de régler CPU, mémoire et mémoire dense (
 | `volumesDiskGiB` | `64` | taille maximale du disque des volumes, en Gio (4 à 2048) |
 | `volumesDiskPath` | `~/.origami/data/volumes.img` | disque des volumes d'Origami (btrfs : un sous-volume par volume, instantanés) |
 | `denseMemory` | `true` | [mémoire dense](/concepts/dense-memory) |
+| `zramPercent` | `50` | swap compressé en mémoire (zram) de la VM, en % de `memoryMiB` (0 à 200 ; 0 : aucun) |
+| `deepFolding` | voir [ci-dessous](#pliage-profond) | hibernation, poids CPU, mémoire juste suffisante, KSM guidé, ballon mémoire |
 | `shares` | `[{"tag": "home", "path": "$HOME"}]` | dossiers partagés en virtiofs ([Partage de fichiers](/engine/file-sharing)) |
 | `kernelPath` | `~/.origami/guest/vmlinuz` | noyau de l'invité |
 | `initialRamdiskPath` | `~/.origami/guest/initramfs` | image de démarrage de l'invité |
@@ -62,7 +64,7 @@ L'onboarding de l'app propose aussi de régler CPU, mémoire et mémoire dense (
 | `macAddress` | tirée au premier lancement | adresse MAC fixe, pour garder la même adresse IP |
 | `consoleLogPath` | `~/.origami/logs/console.log` | console série de la VM |
 
-Avec la mémoire dense, ` origami.dense=1` est ajouté à la ligne de commande transmise au noyau.
+La ligne de commande transmise au noyau reçoit en plus ` psi=1 origami.zram=<zramPercent>` (la mesure de pression mémoire, PSI, sert au pliage profond), et ` origami.dense=1` avec la mémoire dense.
 
 ### Exemple : 6 CPU, 8 Gio, 128 Gio de disque
 
@@ -87,11 +89,41 @@ Le moteur refuse de démarrer avec une configuration invalide. Les messages comm
 | mémoire de 512 Mio au moins, sous le maximum du Mac | `mémoire 256 Mio hors limites (512 Mio à … Mio)` |
 | mémoire multiple de 4 Mio | `la mémoire doit être un multiple de 4 Mio` |
 | disque entre 4 et 2048 Gio | `disque de données 3000 Gio hors limites (4 à 2048)` |
+| zram entre 0 et 200 % | `zramPercent 300 hors limites (0 à 200 % de la mémoire)` |
+| réglages du pliage profond dans leurs bornes | `deepFolding.hibernateAfterMinutes : 0 à 10080`, `deepFolding.activeCPUWeight : 1 à 10000`… |
 | adresse MAC valide | `adresse MAC invalide …` |
 | partages valides | voir [Partage de fichiers](/engine/file-sharing#modifier-le-partage) |
 | noyau, image de démarrage et dossiers partagés présents | `Introuvable : <chemin>` |
 
 Si le noyau est introuvable, construisez le système invité : `./scripts/build-guest.sh`.
+
+## Pliage profond
+
+La clé `deepFolding` règle ce que fait le moteur des branches en marche que l'on n'utilise pas ([Pliage profond](/concepts/deep-folding)). Chaque clé absente prend sa valeur par défaut : un `engine.json` plus ancien reste valide.
+
+| Clé | Défaut | Bornes | Rôle |
+|---|---|---|---|
+| `hibernateAfterMinutes` | `15` | 0 à 10080 | minutes d'inactivité avant d'endormir une branche ; 0 désactive l'hibernation |
+| `activeCPUWeight` | `1000` | 1 à 10000 | `cpu.weight` des conteneurs de la branche active |
+| `backgroundCPUWeight` | `100` | 1 à 10000 | `cpu.weight` des conteneurs des autres branches |
+| `justEnoughMemory` | `true` | — | abaisser `memory.high` des branches de fond tant que la pression mémoire reste faible |
+| `pressureThreshold` | `0.5` | 0,01 à 50 | seuil de pression (PSI « some » avg10, en % du temps) au-delà duquel le plafond remonte |
+| `guidedKSM` | `true` | — | régler le balayage KSM selon son rendement |
+| `memoryBalloon` | `false` | — | ballon mémoire : rendre à macOS la mémoire libre de la VM |
+| `balloonReserveMiB` | `768` | 128 à 65536 | mémoire disponible gardée dans la VM avec le ballon |
+
+### Exemple : branches endormies après 5 minutes, mémoire rendue à macOS
+
+```json
+{
+  "zramPercent": 75,
+  "deepFolding": {
+    "hibernateAfterMinutes": 5,
+    "memoryBalloon": true,
+    "balloonReserveMiB": 1024
+  }
+}
+```
 
 ## Disque de données
 

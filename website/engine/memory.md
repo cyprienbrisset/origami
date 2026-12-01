@@ -83,6 +83,8 @@ jq '(.ksmSharing * .pageSize / 1048576 | floor | tostring) + " Mio économisés"
 |---|---|
 | Plus de mémoire pour la VM | `memoryMiB` dans `~/.origami/engine.json` (multiple de 4, 512 au minimum) |
 | Désactiver la fusion déterministe | `"denseMemory": false` |
+| Rendre à macOS la mémoire libre de la VM | `"deepFolding": {"memoryBalloon": true}` |
+| Endormir plus tôt les branches inactives | `"deepFolding": {"hibernateAfterMinutes": 5}` |
 | Moins d'instances | faire tourner moins de branches à la fois, ou laisser les plis mutualiser |
 
 Voir [Réglages](/engine/settings) et le pliage profond ci-dessous.
@@ -93,7 +95,7 @@ Le balayage KSM est volontairement modéré (200 pages toutes les 100 ms) : la f
 
 ## Pliage profond
 
-Origami fait en sorte qu'une branche de plus ne coûte presque rien. Toutes les 15 secondes, le moteur :
+Origami fait en sorte qu'une branche de plus ne coûte presque rien (page dédiée : [Pliage profond](/concepts/deep-folding)). Toutes les 15 secondes, le moteur :
 
 | Mécanisme | Effet |
 |---|---|
@@ -112,4 +114,4 @@ origami sleep feature/cache    # endormir à la main
 origami wake feature/cache     # réveiller
 ```
 
-Les essais d'exécution et les bacs à sable (tests e2e) ne sont jamais endormis, pas plus qu'un conteneur étiqueté `dev.origami.hibernate=never`. Une branche sans port publié se réveille par `origami wake` ou `origami up`. Les réglages (`deepFolding` dans `~/.origami/engine.json`) sont décrits dans la [référence du moteur](/reference/engine).
+Les essais d'exécution et les bacs à sable (tests e2e) ne sont jamais endormis, pas plus qu'un conteneur étiqueté `dev.origami.hibernate=never`. Une branche sans port publié se réveille par `origami wake` ou `origami up`. Les réglages (`zramPercent` et `deepFolding` dans `~/.origami/engine.json`) sont décrits dans [Réglages](/engine/settings#pliage-profond).

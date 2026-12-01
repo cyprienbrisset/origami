@@ -142,6 +142,7 @@ Un `Folio` est un projet relié en un fichier JSON (`.origami`). Son manifeste p
 2. On raffine une partition jusqu'à ce qu'elle soit stable. Deux branches partagent un service si son empreinte est identique **et** si ses dépendances sont elles-mêmes partagées par le même groupe.
 3. Un service avec état (volume) n'est partagé que si tous ses consommateurs, y compris transitifs, le sont. Sinon chaque branche reçoit son propre pli, et le volume est cloné depuis la branche d'origine.
 4. `sharing: shared` et `sharing: isolated` imposent la décision.
+5. Un volume **épinglé** à une branche (ses données viennent d'un instantané : `restore --with-data`, `checkout -b … --with-data`) n'est jamais partagé, même à configuration identique. `Press.pinned(sheetID:)` retrouve ces volumes par leur étiquette `dev.origami.pinned` et les passe à `PressPlan.make(pinned:)`, qui les transmet à `PlyPlanner.plan(_:pinned:)`.
 
 `PressPlan.make` traduit les plis en ressources Docker : un réseau par branche, un conteneur par pli rattaché aux réseaux des branches membres avec le nom du service comme alias, et un volume par pli de volume. Une empreinte de création est posée en étiquette ; `Press.apply` ne recrée que ce qui a changé, ce qui rend l'opération idempotente.
 

@@ -1,11 +1,11 @@
 ---
-description: Référence des 22 outils du serveur MCP d'Origami, avec leurs arguments, leurs résultats et des exemples d'appels.
+description: Référence des 27 outils du serveur MCP d'Origami, avec leurs arguments, leurs résultats et des exemples d'appels.
 outline: [2, 3]
 ---
 
 # Outils MCP
 
-Le serveur `origami mcp` expose 22 outils. Chacun s'appelle par `tools/call` et renvoie un texte JSON dans `content[0].text`. Cette page donne, pour chaque outil, ses arguments, la forme de son résultat et un exemple.
+Le serveur `origami mcp` expose 27 outils. Chacun s'appelle par `tools/call` et renvoie un texte JSON dans `content[0].text`. Cette page donne, pour chaque outil, ses arguments, la forme de son résultat et un exemple.
 
 ```json
 {"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"<outil>","arguments":{ … }}}
@@ -27,8 +27,11 @@ Dans les exemples ci-dessous, seul le contenu de `arguments` et le texte du rés
 | [`diff`](#diff) | `project`, `from`, `to` | `[{resource, change, fields}]` | non |
 | [`history`](#history) | `project`, `ref?`, `limit?` | `[{commit, message, author, kind, date}]` | non |
 | [`project_graph`](#project-graph) | `project`, `ref?` | `{nodes, edges, columns, width, height}` | non (le SHA construit est ajouté si le moteur tourne) |
+| [`list_tags`](#list-tags) | `project` | `[{name, commit, date}]` | non |
+| [`audit_log`](#audit-log) | `project`, `limit?` | `[{sequence, action, actor, date, details}]` | non |
 | [`start_branches`](#start-branches) | `project`, `branches` | `{running, created, removed, containers, sharedServices}` | oui |
 | [`stop_branches`](#stop-branches) | `project`, `branches?` | `{running}` | oui |
+| [`branch_cost`](#branch-cost) | `project` | `{sampledAt, branches, ksm, zram, balloon, lastWakeMilliseconds}` | non (`null` sans relevé récent) |
 | [`sandbox_create`](#sandbox-create) | `project`, `ref?` | `{id, project, ref, services}` | oui |
 | [`sandbox_list`](#sandbox-list) | — | liste de bacs à sable | oui |
 | [`sandbox_destroy`](#sandbox-destroy) | `id` | `{destroyed}` | oui |
@@ -37,6 +40,7 @@ Dans les exemples ci-dessous, seul le contenu de `arguments` et le texte du rés
 | [`request_open`](#request-open) | `project`, `source`, `target`, `title?`, `body?` | `{number, title}` | non |
 | [`request_list`](#request-list) | `project`, `all?` | `[{number, title, status, source, target}]` | non |
 | [`request_show`](#request-show) | `project`, `number` | détail, `checks`, `changes`, `conflicts`, `notes`, `reviews` | non |
+| [`request_schema`](#request-schema) | `project`, `number` | `{services, check, detail}` | oui pour comparer (sinon « non comparé ») |
 | [`request_test`](#request-test) | `project`, `number` | `{passed, detail}` | oui |
 | [`request_comment`](#request-comment) | `project`, `number`, `body` | `{commented}` | non |
 | [`request_merge`](#request-merge) | `project`, `number`, `resolutions?` | `{merged, commit}` | non |
@@ -230,6 +234,33 @@ Schéma de connexion d'une configuration, en lecture seule (voir [Import et arch
 
 Nœuds : `mac`, `service`, `datastore`, `volume`, `secret`. Arêtes : `http`, `network`, `dependsOn`, `volume` (`path`, `shared`), `secret` (`variable`). Un port publié sur une adresse précise a `relayed: false` et pas d'URL.
 
+### list_tags {#list-tags}
+
+Tags d'un projet (versions marquées comme stables), en lecture seule.
+
+| Argument | Type | Obligatoire | Rôle |
+|---|---|---|---|
+| `project` | chaîne | oui | Projet |
+
+```json
+[{"commit":"a217967e","date":"2026-12-01T15:36:46Z","name":"recette-1"}]
+```
+
+### audit_log {#audit-log}
+
+Dernières entrées du journal d'audit d'un projet, en lecture seule, de la plus ancienne à la plus récente (voir [Audit](/collaboration/audit)).
+
+| Argument | Type | Obligatoire | Défaut | Rôle |
+|---|---|---|---|---|
+| `project` | chaîne | oui | — | Projet |
+| `limit` | entier | non | 50 | Nombre d'entrées, 200 au plus |
+
+```json
+[{"action":"request.merge","actor":"agent:claude","date":"2026-12-01T15:40:02Z","details":{"request":"#2"},"sequence":42}]
+```
+
+Le chemin d'un dépôt Git lié (`repository`) est retiré des détails : c'est un chemin du Mac.
+
 ## Exécution
 
 ### start_branches {#start-branches}
@@ -261,6 +292,30 @@ Démarre des branches en plus de celles déjà en marche. Les services identique
 ```json
 {"running":["main"]}
 ```
+
+### branch_cost {#branch-cost}
+
+Coût des branches en marche d'un projet, d'après le dernier relevé du [pliage profond](/concepts/deep-folding) (`~/.origami/run/branches.json`), en lecture seule. Renvoie `null` si le moteur n'a pas publié de relevé.
+
+| Argument | Type | Obligatoire | Rôle |
+|---|---|---|---|
+| `project` | chaîne | oui | Projet |
+
+```json
+{"sampledAt":"2026-12-01T15:40:12Z",
+ "branches":[
+   {"branch":"feature/cache","state":"endormie","ownBytes":6291456,"marginalBytes":6291456,"sharedBytes":12582912,
+    "attributedBytes":18874368,"swappedBytes":60817408,"ksmMergedBytes":0,"cpuPercent":0,"ownContainers":1,"sharedContainers":1},
+   {"branch":"main","state":"active","ownBytes":67108864,"marginalBytes":67108864,"sharedBytes":12582912,
+    "attributedBytes":79691776,"swappedBytes":0,"ksmMergedBytes":22020096,"cpuPercent":3.2,"ownContainers":2,"sharedContainers":1}],
+ "ksm":{"pagesToScan":100,"sleepMillisecs":200,"sharingPages":5376},
+ "zram":{"enabled":true,"algorithm":"zstd","originalBytes":60817408,"compressedBytes":16777216,"memoryUsedBytes":17825792},
+ "balloon":null,"lastWakeMilliseconds":null}
+```
+
+`state` vaut `active` ou `endormie`. `ownBytes` (ou `marginalBytes`) est la mémoire que la branche libérerait en s'arrêtant ; `sharedBytes` sa part des services communs ; `swappedBytes` la mémoire confiée à zram ; `ksmMergedBytes` les pages fusionnées. `balloon` (`targetBytes`, `configuredBytes`, `returnedBytes`) n'est présent qu'avec le ballon mémoire. Les valeurs ci-dessus sont illustratives.
+
+Un agent n'endort ni ne réveille de branche par MCP : `origami sleep` et `origami wake` restent dans la CLI.
 
 ### containers {#containers}
 
@@ -386,6 +441,22 @@ Supprime un bac à sable : conteneurs, réseau et volumes.
 ```
 
 `changes` et `conflicts` ne sont présents que pour une demande ouverte. Chaque conflit a la forme `{id, kind, base, source, target}` ; `id` sert de clé dans `resolutions`. Les vérifications sont décrites dans [Vérifications et essais d'exécution](/collaboration/checks).
+
+### request_schema {#request-schema}
+
+Diff de schéma des bases Postgres d'une demande ouverte, en lecture seule : `pg_dump --schema-only`, normalisé, dans les deux branches en marche (voir [Données par branche](/concepts/branch-data#diff-de-schema-dans-les-demandes-de-fusion)). Les données ne sont jamais lues.
+
+| Argument | Type | Obligatoire | Rôle |
+|---|---|---|---|
+| `project` | chaîne | oui | Projet |
+| `number` | entier | oui | Numéro de la demande |
+
+```json
+{"check":"info","detail":"db : +1 / −0 instruction(s)",
+ "services":[{"service":"db","compared":true,"added":["CREATE TABLE public.sessions ( id integer, token text );"],"removed":[]}]}
+```
+
+`check` vaut `passed` (schémas identiques), `info` (ils diffèrent) ou `pending` (rien n'a pu être comparé). Un service non comparé a la forme `{service, compared: false, reason}` (branche arrêtée, moteur arrêté…). Sans base Postgres, ou pour une demande fermée : `{"services":[],"detail":"Aucune base Postgres, ou demande fermée."}`. La vérification est informative et ne bloque jamais la fusion.
 
 ### request_test {#request-test}
 

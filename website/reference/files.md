@@ -19,14 +19,17 @@ Le schéma est migré pas à pas à l'ouverture. Pour sauvegarder le catalogue, 
 
 | Chemin | Contenu | Droits |
 |---|---|---|
-| `~/.origami/engine.json` | Configuration de la VM : CPU, mémoire, disque, partages, mémoire dense. Voir [Réglages](/engine/settings). | |
+| `~/.origami/engine.json` | Configuration de la VM : CPU, mémoire, disques, partages, mémoire dense, zram, pliage profond. Voir [Réglages](/engine/settings). | |
 | `~/.origami/guest/vmlinuz` | Noyau Linux de l'invité (Alpine `virt`) | |
 | `~/.origami/guest/initramfs` | Image de démarrage : initramfs Alpine plus la surcouche Origami (système, Docker, `origami-ksm-exec`, `origami-runc`) | |
 | `~/.origami/data/` | Dossier des données de la VM | `700` |
 | `~/.origami/data/disk.img` | Disque de données (ext4 dans la VM) : images, conteneurs, volumes. Fichier creux de 64 Gio par défaut : n'occupe que l'espace réellement écrit. | `600` |
+| `~/.origami/data/volumes.img` | Disque des volumes d'Origami (btrfs dans la VM) : un sous-volume par volume, instantanés des branches et de `origami snapshot`. Fichier creux. Voir [Données par branche](/concepts/branch-data). | `600` |
 | `~/.origami/run/docker.sock` | API Docker relayée depuis la VM | `600` |
 | `~/.origami/run/engine.pid` | PID du moteur en marche | |
 | `~/.origami/run/memory.json` | Dernier relevé mémoire de la VM, mis à jour toutes les 5 s, ignoré au-delà de 30 s. Voir [Mémoire et relevé](/engine/memory). | `600` |
+| `~/.origami/run/branches.json` | Coût de chaque branche en marche (mémoire propre, part commune, zram, KSM, CPU, état), publié par le pliage profond toutes les 15 s ; lu par `origami cost`, l'app et l'outil MCP `branch_cost`. Voir [Pliage profond](/concepts/deep-folding#cout-de-chaque-branche). | `600` |
+| `~/.origami/run/guestd.sock` | Relais vers l'agent invité `origami-guestd` (mémoire, CPU, KSM des conteneurs) | |
 | `~/.origami/logs/` | Journaux du moteur | `700` |
 | `~/.origami/logs/console.log` | Console série de la VM (`origami-engine console`) | |
 
