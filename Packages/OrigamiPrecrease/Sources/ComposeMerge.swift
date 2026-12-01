@@ -3,8 +3,9 @@ import OrigamiCore
 
 /// Fusion d'un fichier d'override dans un fichier Compose, selon les règles de Compose :
 /// les valeurs simples sont remplacées ; l'environnement, les étiquettes et `build` sont fusionnés
-/// par clé ; les volumes par point de montage ; les ports, `expose` et `depends_on` s'ajoutent ;
-/// `command` et `entrypoint` sont remplacés en entier.
+/// par clé ; `healthcheck` et `deploy` récursivement ; les volumes par point de montage ; les ports,
+/// `expose`, `env_file` et `depends_on` s'ajoutent ; `command` et `entrypoint` sont remplacés en entier.
+/// La même fusion sert à `extends` (voir `ComposeExtends`).
 enum ComposeMerge {
     static func document(_ base: [String: JSONValue], _ overlay: [String: JSONValue]) -> [String: JSONValue] {
         var result = base
@@ -54,7 +55,10 @@ enum ComposeMerge {
                 result[key] = .array(order.compactMap { byTarget[$0] })
             case "ports", "expose", "dns", "env_file":
                 var seen = Set<String>()
-                result[key] = .array(((base[key]?.arrayValue ?? []) + (value.arrayValue ?? [value])).filter { seen.insert($0.description).inserted })
+                let inherited = base[key].map { $0.arrayValue ?? [$0] } ?? []
+                result[key] = .array((inherited + (value.arrayValue ?? [value])).filter { seen.insert($0.description).inserted })
+            case "healthcheck", "deploy":
+                result[key] = mapping(base[key], value)
             case "depends_on":
                 result[key] = dependencies(base[key], value)
             default:
@@ -86,6 +90,13 @@ enum ComposeMerge {
         guard let text = entry.stringValue else { return nil }
         let parts = text.split(separator: ":").map(String.init)
         return parts.count >= 2 ? parts[1] : parts.first
+    }
+
+    /// Fusion récursive de deux mappings ; une valeur qui n'est pas un mapping remplace l'autre.
+    static func mapping(_ base: JSONValue?, _ overlay: JSONValue) -> JSONValue {
+        guard var merged = base?.objectValue, let added = overlay.objectValue else { return overlay }
+        for (name, entry) in added { merged[name] = mapping(merged[name], entry) }
+        return .object(merged)
     }
 
     static func dependencies(_ base: JSONValue?, _ overlay: JSONValue) -> JSONValue {

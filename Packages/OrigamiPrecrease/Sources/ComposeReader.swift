@@ -18,7 +18,6 @@ struct ComposeReader {
         "container_name": "Origami nomme lui-même les conteneurs (projet, branche, service)",
         "hostname": "le nom du service sert de nom d'hôte",
         "expose": "sans effet : les services d'une branche se joignent sur tous leurs ports",
-        "extends": "non pris en charge : recopier la définition étendue",
         "labels": "étiquettes réservées à Origami",
         "network_mode": "non pris en charge : chaque branche a son réseau",
         "privileged": "refusé : mode privilégié",
@@ -74,6 +73,12 @@ struct ComposeReader {
         let label = "\(stock.name)/\(file)"
         func ignore(_ key: String, _ reason: String) {
             report.ignored.append(.init(file: label, key: key, reason: reason))
+        }
+
+        // `extends` : chaque service reçoit la définition héritée de son service de base.
+        if let services = document["services"]?.objectValue {
+            var extends = ComposeExtends(stock: stock, file: file, services: services)
+            document["services"] = .object(extends.resolve(ignore: ignore))
         }
 
         // Variables d'interpolation : `.env` du dossier du fichier, à défaut `.env.example`.
