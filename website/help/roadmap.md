@@ -12,15 +12,16 @@ Origami est en **alpha**. Cette page distingue ce qui fonctionne aujourd'hui de 
 |---|---|
 | Versionnement | Projets, branches, commits immuables, tags, diff champ par champ, fusion à trois voies avec résolution des conflits, `revert` et `restore`, branches protégées, audit chaîné SHA-256 |
 | Moteur autonome | VM Alpine (Virtualization.framework), Docker 28, API Docker sur `~/.origami/run/docker.sock`, ports relayés sur `localhost`, dossier personnel en virtiofs, arrêt propre |
+| Démarrage | Services démarrés dans l'ordre des dépendances, une dépendance dotée d'un healthcheck attendue « healthy » ; montage d'un dossier du Mac hors des dossiers partagés avec la VM refusé avec un message clair |
 | Mutualisation | Plis partagés entre branches en marche, mémoire dense (KSM, ASLR désactivée, `PYTHONHASHSEED=0`), relevé mémoire |
 | Pliage profond | Hibernation des branches inactives et réveil à la première connexion, poids CPU (branche active d'abord), mémoire juste suffisante (`memory.high` guidé par la PSI), KSM guidé, swap zram, ballon mémoire, coût marginal par branche (`origami cost`, `branch_cost`) |
 | Données par branche | Volumes copie-à-l'écriture (sous-volumes btrfs), `origami snapshot` lié aux commits, `restore --with-data`, `checkout -b … --with-data`, volumes épinglés, essais et bacs à sable sur les données d'une branche, diff de schéma Postgres dans les demandes de fusion |
-| Import GitHub | Monorepo et multi-dépôts, Compose (overrides, profils) et Dockerfile, bases déduites, ports en conflit réaffectés, montages du Mac sur accord explicite, une référence Git par service, schéma de connexion |
+| Import GitHub | Monorepo et multi-dépôts, Compose (overrides, `extends`, profils) et Dockerfile, bases déduites, ports en conflit réaffectés, montages du Mac sur accord explicite, une référence Git par service, schéma de connexion |
 | Logique GitHub | Demandes de fusion avec vérifications, essai d'exécution, commentaires sur une ressource, approbations et changements demandés |
 | Lien Git | `origami.json` versionné avec le code, `git status`, `pull`, `write`, `sync`, hooks |
 | Partage | Paquets `.origami` (export, import, fork) entre machines |
 | Accès IA | Serveur MCP à 27 outils, bacs à sable e2e avec URL, garde-fous, actions signées `agent:<nom>`, `llms.txt` |
-| Interface | App SwiftUI (direction Sumi-e), onboarding, historique, branches endormies et coût par branche, schéma de connexion des services (plan en bandes pour les grands projets, secrets saisis service par service), demandes de fusion, conteneurs, images, volumes, réseaux, barre des menus (moteur, mémoire, branches en marche ou endormies) |
+| Interface | App SwiftUI (direction Sumi-e), onboarding, historique, branches endormies et coût par branche, schéma de connexion des services (plan en bandes pour les grands projets, secrets saisis service par service), demandes de fusion, instantanés de données (figer, restaurer, brancher sur ces données), diff de schéma des bases dans les demandes, bacs à sable, Réglages (⌘,) : machine, pliage profond, dossiers partagés, contexte `docker`, conteneurs, images, volumes, réseaux, barre des menus (moteur, mémoire, branches en marche ou endormies) |
 | Secrets | Trousseau macOS, références `secret:<nom>` dans la configuration |
 
 ## Prévu

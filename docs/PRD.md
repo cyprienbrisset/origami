@@ -605,7 +605,7 @@ Les utilisateurs manipulent des notions familières de Git (branche, commit, mer
 | Moteur de branching | `Origamist` | Celui qui plie |
 | Couche d'exécution partagée ou propre à une branche | `Ply`, `PlyPlanner` | Le pli de papier : une épaisseur (*ply* : une couche) |
 | Environnement matérialisé (à venir) | `FoldedModel` | Le modèle plié, prêt à être exposé |
-| Snapshot de données (à venir) | `Imprint` | L'empreinte laissée par le modèle |
+| Snapshot de données | `Imprint` | L'empreinte laissée par le modèle |
 
 ## 5. Stockage hybride
 
@@ -1306,7 +1306,7 @@ origami/
 
 ## 14. Roadmap de développement
 
-La décision « Both » est maintenue, mais livrée en jalons pour réduire le risque.
+La décision « Both » est maintenue, mais livrée en jalons pour réduire le risque. Les éléments marqués **livré** sont disponibles ; l'état détaillé est tenu à jour dans la feuille de route du site (`website/help/roadmap.md`).
 
 ### Phase 0 — Fondations
 
@@ -1373,17 +1373,17 @@ La décision « Both » est maintenue, mais livrée en jalons pour réduire le r
 - Control plane partagé et mode Team.
 - RBAC appliqué, approbations.
 - Politiques avancées, TTL et nettoyage automatique.
-- Export et import.
+- Export et import — **livré**.
 - Vérification de signature des images.
 
 > **Jalon M3 — Team / Enterprise** à l'issue de la Phase 5.
 
 ### Phase 5 bis — Pliage profond (étude : §23)
 
-- Volumes copie-à-l'écriture : bases de données branchées en moins d'une seconde (à la Guepard), mémoire rendue à macOS.
-- Hibernation des branches inactives (scale-to-zero local), poids CPU par branche.
-- Mémoire juste suffisante par pli, KSM guidé par les plis, coût marginal de chaque branche affiché.
-- Instantanés de données liés aux commits, diff de schéma dans les demandes de fusion.
+- Volumes copie-à-l'écriture : bases de données branchées en moins d'une seconde (à la Guepard), mémoire rendue à macOS — **livré**.
+- Hibernation des branches inactives (scale-to-zero local), poids CPU par branche — **livré**.
+- Mémoire juste suffisante par pli, KSM guidé par les plis, coût marginal de chaque branche affiché — **livré**.
+- Instantanés de données liés aux commits, diff de schéma dans les demandes de fusion — **livré** (CLI et app).
 - À prototyper : fork à chaud d'un environnement en marche, base de données paresseuse, cache de pages partagé (EROFS).
 
 ### Phase 6 — Assistance Apple Intelligence (envisagée)
@@ -1642,9 +1642,9 @@ Exemple : `main` et `feature/auth` ne diffèrent que par l'image de l'API. Le r�
 
 | Niveau | Mécanisme | Statut |
 |--------|-----------|--------|
-| Processus | Plis communs (`PlyPlanner`) | Planificateur livré, matérialisation à venir |
+| Processus | Plis communs (`PlyPlanner`) | Livré : planificateur et matérialisation par la presse |
 | Images | Couches OCI adressées par contenu, partagées par toutes les branches (overlayfs) | Natif dans le moteur |
-| Volumes | Clones copie à l'écriture des données pour les plis supérieurs | À venir (stockage Btrfs, §5) |
+| Volumes | Clones copie à l'écriture des données pour les plis supérieurs | Livré : sous-volumes btrfs branchés par instantané (§5) |
 | Mémoire (fichiers des couches) | Les fichiers d'une couche commune (runtime, bibliothèques) sont lus une seule fois par le noyau, quel que soit le nombre de conteneurs | Natif, mesuré |
 | Mémoire (pages identiques) | KSM activé dans l'invité, `dockerd` lancé par `origami-ksm-exec` (`PR_SET_MEMORY_MERGE` hérité par tous les conteneurs) | Livré, gain modeste |
 | Mémoire (démarrage du runtime) | **Mémoire dense** : placement mémoire et aléa des runtimes déterministes, pour que KSM fusionne la mémoire de démarrage commune (§21.5) | Livré, activé par défaut |

@@ -49,7 +49,7 @@ origami restore e44c8b3d -b feature/cache
 Si la configuration est déjà identique, la commande échoue avec `Déjà à jour`.
 
 ::: info Données
-`restore` ramène la **configuration** (images, variables, ports, volumes déclarés…), pas le contenu des volumes. La restauration des données par instantanés est prévue, pas encore livrée.
+`restore` ramène la **configuration** (images, variables, ports, volumes déclarés…), pas le contenu des volumes. Pour remettre aussi les données figées à ce commit par `origami snapshot`, ajoutez `--with-data` (voir [Données par branche](/concepts/branch-data)).
 :::
 
 ## Tags

@@ -114,7 +114,7 @@ Sans second argument, la comparaison se fait avec la branche active. `Aucune dif
 
 ## Ce qu'une branche n'est pas
 
-Une branche Origami versionne une **configuration**, pas des données. Démarrer deux branches ne copie pas automatiquement les bases de données : c'est le rôle des [plis](/concepts/plies), qui décident ce qui est partagé et ce qui est dupliqué. Les captures de données (snapshots) sont prévues mais pas encore livrées.
+Une branche Origami versionne une **configuration**, pas des données. Démarrer deux branches ne copie pas automatiquement les bases de données : c'est le rôle des [plis](/concepts/plies), qui décident ce qui est partagé et ce qui est dupliqué. Pour figer les données d'une branche à un commit et y revenir, voir [Données par branche](/concepts/branch-data) (`origami snapshot`, `--with-data`).
 
 ## Pour aller plus loin
 
