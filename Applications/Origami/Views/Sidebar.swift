@@ -61,7 +61,7 @@ struct Sidebar: View {
                 }
             }
             Section("Moteur") {
-                ForEach([Place.containers, .images, .volumes, .networks], id: \.self) { place in
+                ForEach([Place.containers, .images, .volumes, .networks, .sandboxes], id: \.self) { place in
                     Label {
                         HStack {
                             Text(place.title)
@@ -128,6 +128,7 @@ struct Sidebar: View {
         case .images: return "\(desk.images.count)"
         case .volumes: return "\(desk.volumes.count)"
         case .networks: return "\(desk.networks.count)"
+        case .sandboxes: return "\(desk.sandboxes.count)"
         default: return ""
         }
     }

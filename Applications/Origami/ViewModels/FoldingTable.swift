@@ -524,6 +524,21 @@ final class FoldingTable {
         return origamist.checks(for: request, in: sheet)
     }
 
+    /// Vrai si la cible de la demande (ouverte) déclare une base Postgres : la ligne « Schéma des bases » s'affiche.
+    func hasSchemaCheck(_ request: InterlockRequest) -> Bool {
+        _ = revision
+        guard let origamist, let sheet = selectedSheet else { return false }
+        return SchemaCheck.services(origamist, sheet, request) != nil
+    }
+
+    /// Diff de schéma des bases d'une demande, calculé à la demande : même code que la CLI
+    /// (services de la cible admise, secrets retirés, lecture bornée). Nil sans base Postgres.
+    func schemaDiagram(of request: InterlockRequest, engine: (any ContainerEngine)?) async -> SchemaDiagram? {
+        guard let origamist, let sheet = selectedSheet, let faces = SchemaCheck.faces(origamist, sheet, request) else { return nil }
+        return await SchemaCheck.diagram(project: sheet.name, sheetID: sheet.id, target: faces.target, source: faces.source,
+                                         secrets: KeychainSecretStore(), engine: engine)
+    }
+
     func plan(of request: InterlockRequest, mends: [String: Mend]) -> Result<InterlockPlan, Error> {
         guard let origamist, let sheet = selectedSheet else { return .failure(OrigamiError.notFound("projet")) }
         return Result { try origamist.plan(of: request, in: sheet, mends: mends) }

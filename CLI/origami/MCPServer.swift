@@ -402,7 +402,7 @@ final class MCPServer {
             let ref = try arguments.optionalString("ref") ?? origamist.activeFlap(of: sheet).name
             let info = try await Sandboxes(engine: try engine(), desk: SocketWorkshopDesk.standard())
                 .create(project: sheet.name, ref: ref, pattern: try origamist.pattern(at: ref, in: sheet), secrets: KeychainSecretStore(),
-                        sources: try ReamDesk.forProject(origamist, sheet))
+                        sources: try ReamDesk.forProject(origamist, sheet), agent: origamist.actor)
             return try json(info)
 
         case "sandbox_list":

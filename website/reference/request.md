@@ -104,7 +104,7 @@ Discussion
 
 Les vérifications (`✓` réussie, `✗` échouée, `…` en attente, `ℹ` information) sont recalculées à chaque lecture.
 
-Quand la configuration a une base Postgres et que les deux branches tournent, la vérification informative **Schéma des bases** compare leurs schémas (`pg_dump --schema-only` dans chaque base, normalisé) et liste les instructions ajoutées et retirées. Elle ne bloque jamais la fusion ; les données ne sont ni lues ni fusionnées. Si une des branches est arrêtée, le service est « non comparé ».
+Quand la configuration a une base Postgres et que les deux branches tournent, la vérification informative **Schéma des bases** compare leurs schémas (`pg_dump --schema-only` dans chaque base, normalisé) et liste les instructions ajoutées et retirées. Elle ne bloque jamais la fusion ; les données ne sont ni lues ni fusionnées. Si une des branches est arrêtée, le service est « non comparé ». Seules les bases déclarées par la cible sont comparées, et seulement si la demande ne les modifie pas (image, nom, spécification et dépendances identiques) ; le texte affiché est nettoyé des valeurs secrètes du projet. L'app montre la même vérification dans la page de la demande, avec le bouton « Comparer les schémas » et le détail dépliable de chaque service (même code que la CLI).
 
 ```text
 ℹ Schéma des bases — db : +1 / −0 instruction(s)

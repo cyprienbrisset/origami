@@ -78,7 +78,7 @@ struct ContentView: View {
                             .help("Nouvelle demande de fusion (⇧⌘M)")
                         }
                     }
-            case .containers, .images, .volumes, .networks:
+            case .containers, .images, .volumes, .networks, .sandboxes:
                 EnginePlace(place: table.place)
                     .navigationTitle(table.place.title)
             }
@@ -322,6 +322,7 @@ extension Place {
         case .project: "Projet"
         case .graph: "Schéma"
         case .requests: "Demandes de fusion"
+        case .sandboxes: "Bacs à sable"
         }
     }
 
@@ -334,6 +335,7 @@ extension Place {
         case .project: "arrow.triangle.branch"
         case .graph: "point.3.filled.connected.trianglepath.dotted"
         case .requests: "arrow.triangle.pull"
+        case .sandboxes: "testtube.2"
         }
     }
 }
@@ -370,6 +372,7 @@ private struct EnginePlace: View {
             case .images: ImagesView()
             case .volumes: VolumesView()
             case .networks: NetworksView()
+            case .sandboxes: SandboxesView()
             case .project, .graph, .requests: EmptyView()
             }
         }

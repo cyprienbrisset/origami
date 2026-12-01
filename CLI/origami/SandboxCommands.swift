@@ -45,7 +45,8 @@ struct SandboxCommand: AsyncParsableCommand {
     )
 
     static func describe(_ info: SandboxInfo) {
-        print(Style.bold("Bac à sable \(info.id)") + Style.dim("  \(Style.cleanLine(info.project)) @ \(Style.cleanLine(info.ref))"))
+        print(Style.bold("Bac à sable \(info.id)") + Style.dim("  \(Style.cleanLine(info.project)) @ \(Style.cleanLine(info.ref))"
+                                                        + (info.agent.map { ", par \(Style.cleanLine($0))" } ?? "")))
         for service in info.services {
             let urls = service.urls.sorted { $0.key < $1.key }.map { "\($0.key) → \($0.value)" }.joined(separator: ", ")
             print("  \(service.name)  \(Style.dim(service.state))  \(urls)")
@@ -69,7 +70,7 @@ struct SandboxCommand: AsyncParsableCommand {
             let info = try await origamiSandboxes()
                 .create(project: sheet.name, ref: ref, pattern: pattern, secrets: KeychainSecretStore(),
                         sources: try ReamDesk.forProject(origamist, sheet), seeds: seeds,
-                        admitted: try withData.map { try origamist.pattern(at: $0, in: sheet) })
+                        admitted: try withData.map { try origamist.pattern(at: $0, in: sheet) }, agent: origamist.actor)
             if json { try printJSON(info) } else { describe(info) }
         }
     }
