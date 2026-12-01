@@ -1,0 +1,130 @@
+import ArgumentParser
+import Foundation
+import OrigamiVirtualization
+
+@main
+struct EngineCommand: AsyncParsableCommand {
+    static let configuration = CommandConfiguration(
+        commandName: "origami-engine",
+        abstract: "Moteur Origami : VM Linux et API compatible Docker sur ~/.origami/run/docker.sock.",
+        subcommands: [Run.self, Config.self, Console.self],
+        defaultSubcommand: Run.self
+    )
+}
+
+enum Paths {
+    static let root = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".origami")
+    static let configuration = root.appendingPathComponent("engine.json")
+    static let socket = root.appendingPathComponent("run/docker.sock").path
+    static let pid = root.appendingPathComponent("run/engine.pid").path
+}
+
+/// Charge la configuration, ou crée la configuration par défaut au premier lancement.
+func loadConfiguration() throws -> WorkshopConfiguration {
+    if let data = try? Data(contentsOf: Paths.configuration) {
+        return try JSONDecoder().decode(WorkshopConfiguration.self, from: data)
+    }
+    let configuration = WorkshopConfiguration.standard()
+    try FileManager.default.createDirectory(at: Paths.root, withIntermediateDirectories: true)
+    let encoder = JSONEncoder()
+    encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
+    try encoder.encode(configuration).write(to: Paths.configuration)
+    return configuration
+}
+
+struct Run: AsyncParsableCommand {
+    static let configuration = CommandConfiguration(abstract: "Démarrer le moteur au premier plan (Ctrl-C pour l'arrêter).")
+
+    @Flag(help: "Recopier la console de la VM sur la sortie standard.")
+    var console = false
+
+    func run() async throws {
+        let configuration = try loadConfiguration()
+        let workshop = Workshop(configuration: configuration)
+        workshop.observe { state, message in
+            FileHandle.standardError.write(Data("atelier : \(state.rawValue)\(message.map { " (\($0))" } ?? "")\n".utf8))
+        }
+
+        print("Démarrage de l'atelier : \(configuration.cpus) CPU, \(configuration.memoryMiB) Mio, disque \(configuration.dataDiskGiB) Gio")
+        try await workshop.start()
+
+        let relay = SocketRelay(socketPath: Paths.socket) {
+            let connection = try await workshop.connect(toGuestPort: WorkshopConfiguration.dockerPort)
+            return (connection.fileDescriptor, connection)
+        }
+        try relay.start()
+        try "\(getpid())\n".write(toFile: Paths.pid, atomically: true, encoding: .utf8)
+        print("API Docker relayée sur \(Paths.socket)")
+        print("Pour le CLI docker : docker context create origami --docker host=unix://\(Paths.socket)")
+
+        if console { followConsole(configuration.consoleLogPath) }
+
+        // Arrêt propre sur Ctrl-C ou SIGTERM.
+        let stopped = AsyncStream<Void> { continuation in
+            for signalNumber in [SIGINT, SIGTERM] {
+                signal(signalNumber, SIG_IGN)
+                let source = DispatchSource.makeSignalSource(signal: signalNumber, queue: .main)
+                source.setEventHandler { continuation.yield() }
+                source.resume()
+                Signals.sources.append(source)
+            }
+            workshop.observe { state, _ in
+                if state == .stopped || state == .failed { continuation.yield() }
+            }
+        }
+        for await _ in stopped { break }
+
+        print("\nArrêt de l'atelier…")
+        relay.stop()
+        await workshop.stop()
+        unlink(Paths.pid)
+    }
+
+    private func followConsole(_ path: String) {
+        Thread.detachNewThread {
+            guard let handle = FileHandle(forReadingAtPath: path) else { return }
+            while true {
+                let data = handle.availableData
+                if data.isEmpty {
+                    Thread.sleep(forTimeInterval: 0.2)
+                } else {
+                    FileHandle.standardOutput.write(data)
+                }
+            }
+        }
+    }
+}
+
+/// Conserve les sources de signaux en vie pendant l'exécution.
+enum Signals {
+    nonisolated(unsafe) static var sources: [DispatchSourceSignal] = []
+}
+
+struct Config: ParsableCommand {
+    static let configuration = CommandConfiguration(abstract: "Afficher la configuration de l'atelier (~/.origami/engine.json).")
+
+    func run() throws {
+        let configuration = try loadConfiguration()
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
+        print(String(decoding: try encoder.encode(configuration), as: UTF8.self))
+        do {
+            try configuration.validate()
+            print("Configuration valide.")
+        } catch {
+            print("Configuration incomplète : \(error.localizedDescription)")
+        }
+    }
+}
+
+struct Console: ParsableCommand {
+    static let configuration = CommandConfiguration(abstract: "Afficher la fin de la console de la VM.")
+
+    @Option(name: .shortAndLong) var lines = 40
+
+    func run() throws {
+        let path = try loadConfiguration().consoleLogPath
+        let text = (try? String(contentsOfFile: path, encoding: .utf8)) ?? ""
+        print(text.split(separator: "\n", omittingEmptySubsequences: false).suffix(lines).joined(separator: "\n"))
+    }
+}

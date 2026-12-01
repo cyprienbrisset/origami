@@ -71,6 +71,19 @@ private func specimens() throws -> [PatternTracer.Specimen] {
     #expect(!PatternTracer.isSensitive("PASSENGER_COUNT"))
 }
 
+@Test func secretsAreDetectedByValueShape() {
+    #expect(PatternTracer.isSensitive("DATABASE_URL", value: "postgres://shop:s3cr3t@db:5432/shop"))
+    #expect(PatternTracer.isSensitive("REDIS_URL", value: "redis://:hunter2@cache:6379"))
+    #expect(PatternTracer.isSensitive("SIGNING", value: "x"))
+    #expect(PatternTracer.isSensitive("DBPASSWORD", value: "x"))
+    #expect(PatternTracer.isSensitive("STRIPE", value: "sk_live_51HqJ2bKx9vT3mPq8RzLw4YcN7dE0fG"))
+    #expect(PatternTracer.isSensitive("TLS", value: "-----BEGIN PRIVATE KEY-----\nMIIE"))
+    #expect(!PatternTracer.isSensitive("DATABASE_URL", value: "postgres://db:5432/shop"))
+    #expect(!PatternTracer.isSensitive("LOG_LEVEL", value: "info"))
+    #expect(!PatternTracer.isSensitive("PATH", value: "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"))
+    #expect(!PatternTracer.isSensitive("IMAGE", value: "postgres:17-alpine"))
+}
+
 @Test func resourceNamesAreSanitised() {
     #expect(PatternTracer.resourceName("Demo_Shop") == "demo-shop")
     #expect(PatternTracer.resourceName("/web") == "web")

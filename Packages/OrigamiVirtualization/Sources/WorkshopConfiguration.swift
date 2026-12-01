@@ -1,0 +1,167 @@
+import Foundation
+import OrigamiCore
+@preconcurrency import Virtualization
+
+/// Configuration de l'atelier : la VM Linux qui héberge les conteneurs d'Origami.
+public struct WorkshopConfiguration: Sendable, Codable, Equatable {
+    /// Dossier de l'hôte partagé dans la VM (virtiofs).
+    public struct Share: Sendable, Codable, Equatable {
+        public var tag: String
+        public var path: String
+        public var readOnly: Bool
+
+        public init(tag: String, path: String, readOnly: Bool = false) {
+            self.tag = tag
+            self.path = path
+            self.readOnly = readOnly
+        }
+    }
+
+    public var cpus: Int
+    public var memoryMiB: UInt64
+    public var kernelPath: String
+    public var initialRamdiskPath: String?
+    public var commandLine: String
+    /// Disque de données (image brute) : images, conteneurs et volumes.
+    public var dataDiskPath: String
+    public var dataDiskGiB: UInt64
+    public var shares: [Share]
+    /// Adresse MAC fixe, pour que la VM garde la même adresse IP d'un démarrage à l'autre.
+    public var macAddress: String
+    public var consoleLogPath: String
+
+    /// Port vsock sur lequel l'invité expose l'API Docker.
+    public static let dockerPort: UInt32 = 2375
+
+    public init(
+        cpus: Int,
+        memoryMiB: UInt64,
+        kernelPath: String,
+        initialRamdiskPath: String?,
+        commandLine: String,
+        dataDiskPath: String,
+        dataDiskGiB: UInt64,
+        shares: [Share],
+        macAddress: String,
+        consoleLogPath: String
+    ) {
+        self.cpus = cpus
+        self.memoryMiB = memoryMiB
+        self.kernelPath = kernelPath
+        self.initialRamdiskPath = initialRamdiskPath
+        self.commandLine = commandLine
+        self.dataDiskPath = dataDiskPath
+        self.dataDiskGiB = dataDiskGiB
+        self.shares = shares
+        self.macAddress = macAddress
+        self.consoleLogPath = consoleLogPath
+    }
+
+    /// Configuration par défaut sous `~/.origami` : moitié des cœurs (2 à 8), 4 Gio de mémoire, disque de 64 Gio.
+    public static func standard(home: URL = FileManager.default.homeDirectoryForCurrentUser) -> WorkshopConfiguration {
+        let root = home.appendingPathComponent(".origami")
+        let cores = ProcessInfo.processInfo.activeProcessorCount
+        return WorkshopConfiguration(
+            cpus: min(max(cores / 2, 2), 8),
+            memoryMiB: 4096,
+            kernelPath: root.appendingPathComponent("guest/vmlinuz").path,
+            initialRamdiskPath: root.appendingPathComponent("guest/initramfs").path,
+            commandLine: "console=hvc0 quiet",
+            dataDiskPath: root.appendingPathComponent("data/disk.img").path,
+            dataDiskGiB: 64,
+            shares: [Share(tag: "home", path: home.path)],
+            macAddress: VZMACAddress.randomLocallyAdministered().string,
+            consoleLogPath: root.appendingPathComponent("logs/console.log").path
+        )
+    }
+
+    // MARK: Validation
+
+    public func validate() throws {
+        let minCPU = VZVirtualMachineConfiguration.minimumAllowedCPUCount
+        let maxCPU = VZVirtualMachineConfiguration.maximumAllowedCPUCount
+        guard (minCPU...maxCPU).contains(cpus) else {
+            throw OrigamiError.invalidManifest("nombre de processeurs \(cpus) hors limites (\(minCPU) à \(maxCPU))")
+        }
+        let memory = memoryMiB * 1024 * 1024
+        let minMemory = VZVirtualMachineConfiguration.minimumAllowedMemorySize
+        let maxMemory = VZVirtualMachineConfiguration.maximumAllowedMemorySize
+        guard memory >= max(minMemory, 512 * 1024 * 1024), memory <= maxMemory else {
+            throw OrigamiError.invalidManifest("mémoire \(memoryMiB) Mio hors limites (512 Mio à \(maxMemory / 1_048_576) Mio)")
+        }
+        guard memoryMiB % 4 == 0 else { throw OrigamiError.invalidManifest("la mémoire doit être un multiple de 4 Mio") }
+        guard (4...2048).contains(dataDiskGiB) else {
+            throw OrigamiError.invalidManifest("disque de données \(dataDiskGiB) Gio hors limites (4 à 2048)")
+        }
+        guard VZMACAddress(string: macAddress) != nil else { throw OrigamiError.invalidManifest("adresse MAC invalide \(macAddress)") }
+        var tags = Set<String>()
+        for share in shares {
+            guard tags.insert(share.tag).inserted else { throw OrigamiError.invalidManifest("partage « \(share.tag) » en double") }
+            guard share.tag.range(of: "^[a-z0-9][a-z0-9-]{0,35}$", options: .regularExpression) != nil else {
+                throw OrigamiError.invalidManifest("étiquette de partage invalide « \(share.tag) »")
+            }
+        }
+        for path in [kernelPath] + [initialRamdiskPath].compactMap({ $0 }) + shares.map(\.path) {
+            guard FileManager.default.fileExists(atPath: path) else { throw OrigamiError.notFound(path) }
+        }
+    }
+
+    // MARK: Fichiers
+
+    /// Crée le disque de données (fichier creux : n'occupe que l'espace réellement écrit).
+    public func prepareDataDisk() throws {
+        let url = URL(fileURLWithPath: dataDiskPath)
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(
+            at: URL(fileURLWithPath: consoleLogPath).deletingLastPathComponent(), withIntermediateDirectories: true
+        )
+        let size = dataDiskGiB * 1024 * 1024 * 1024
+        if !FileManager.default.fileExists(atPath: dataDiskPath) {
+            FileManager.default.createFile(atPath: dataDiskPath, contents: nil)
+        }
+        let attributes = try FileManager.default.attributesOfItem(atPath: dataDiskPath)
+        if ((attributes[.size] as? NSNumber)?.uint64Value ?? 0) < size {
+            let handle = try FileHandle(forWritingTo: url)
+            try handle.truncate(atOffset: size)
+            try handle.close()
+        }
+    }
+
+    // MARK: Virtualization.framework
+
+    func makeVirtualMachineConfiguration(console: FileHandle) throws -> VZVirtualMachineConfiguration {
+        let configuration = VZVirtualMachineConfiguration()
+        configuration.cpuCount = cpus
+        configuration.memorySize = memoryMiB * 1024 * 1024
+
+        let bootLoader = VZLinuxBootLoader(kernelURL: URL(fileURLWithPath: kernelPath))
+        bootLoader.initialRamdiskURL = initialRamdiskPath.map(URL.init(fileURLWithPath:))
+        bootLoader.commandLine = commandLine
+        configuration.bootLoader = bootLoader
+
+        let disk = try VZDiskImageStorageDeviceAttachment(url: URL(fileURLWithPath: dataDiskPath), readOnly: false)
+        configuration.storageDevices = [VZVirtioBlockDeviceConfiguration(attachment: disk)]
+
+        let network = VZVirtioNetworkDeviceConfiguration()
+        network.attachment = VZNATNetworkDeviceAttachment()
+        network.macAddress = VZMACAddress(string: macAddress)!
+        configuration.networkDevices = [network]
+
+        let serial = VZVirtioConsoleDeviceSerialPortConfiguration()
+        serial.attachment = VZFileHandleSerialPortAttachment(fileHandleForReading: nil, fileHandleForWriting: console)
+        configuration.serialPorts = [serial]
+
+        configuration.directorySharingDevices = shares.map { share in
+            let device = VZVirtioFileSystemDeviceConfiguration(tag: share.tag)
+            device.share = VZSingleDirectoryShare(directory: VZSharedDirectory(url: URL(fileURLWithPath: share.path), readOnly: share.readOnly))
+            return device
+        }
+
+        configuration.socketDevices = [VZVirtioSocketDeviceConfiguration()]
+        configuration.entropyDevices = [VZVirtioEntropyDeviceConfiguration()]
+        configuration.memoryBalloonDevices = [VZVirtioTraditionalMemoryBalloonDeviceConfiguration()]
+
+        try configuration.validate()
+        return configuration
+    }
+}

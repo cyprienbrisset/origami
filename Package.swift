@@ -8,6 +8,7 @@ let package = Package(
     products: [
         .executable(name: "origami", targets: ["origami"]),
         .executable(name: "OrigamiApp", targets: ["OrigamiApp"]),
+        .executable(name: "origami-engine", targets: ["origami-engine"]),
         .library(name: "OrigamiBranching", targets: ["OrigamiBranching"]),
         .library(name: "OrigamiPersistence", targets: ["OrigamiPersistence"]),
     ],
@@ -17,6 +18,20 @@ let package = Package(
     targets: [
         .target(name: "OrigamiCore", path: "Packages/OrigamiCore/Sources"),
         .target(name: "OrigamiEngine", dependencies: ["OrigamiCore", "OrigamiDomain"], path: "Packages/OrigamiEngine/Sources"),
+        .target(
+            name: "OrigamiVirtualization",
+            dependencies: ["OrigamiCore"],
+            path: "Packages/OrigamiVirtualization/Sources",
+            linkerSettings: [.linkedFramework("Virtualization")]
+        ),
+        .executableTarget(
+            name: "origami-engine",
+            dependencies: [
+                "OrigamiVirtualization",
+                .product(name: "ArgumentParser", package: "swift-argument-parser"),
+            ],
+            path: "CLI/origami-engine"
+        ),
         .target(name: "OrigamiDomain", dependencies: ["OrigamiCore"], path: "Packages/OrigamiDomain/Sources"),
         .target(name: "OrigamiDiff", dependencies: ["OrigamiDomain"], path: "Packages/OrigamiDiff/Sources"),
         .target(name: "OrigamiMerge", dependencies: ["OrigamiDomain", "OrigamiDiff"], path: "Packages/OrigamiMerge/Sources"),
@@ -61,6 +76,11 @@ let package = Package(
 
         .testTarget(name: "OrigamiCoreTests", dependencies: ["OrigamiCore"], path: "Packages/OrigamiCore/Tests"),
         .testTarget(name: "OrigamiEngineTests", dependencies: ["OrigamiEngine"], path: "Packages/OrigamiEngine/Tests"),
+        .testTarget(
+            name: "OrigamiVirtualizationTests",
+            dependencies: ["OrigamiVirtualization"],
+            path: "Packages/OrigamiVirtualization/Tests"
+        ),
         .testTarget(name: "OrigamiDomainTests", dependencies: ["OrigamiDomain"], path: "Packages/OrigamiDomain/Tests"),
         .testTarget(name: "OrigamiDiffTests", dependencies: ["OrigamiDiff"], path: "Packages/OrigamiDiff/Tests"),
         .testTarget(name: "OrigamiMergeTests", dependencies: ["OrigamiMerge"], path: "Packages/OrigamiMerge/Tests"),

@@ -415,9 +415,8 @@ private struct InspectionView: View {
                     Group {
                         Section(title: "Variables d'environnement") {
                             ForEach(env, id: \.self) { entry in
-                                let parts = entry.split(separator: "=", maxSplits: 1).map(String.init)
-                                let masked = PatternTracer.isSensitive(parts[0])
-                                Pair(key: parts[0], value: masked ? "••••••" : (parts.count > 1 ? parts[1] : ""))
+                                let (key, value) = Self.split(entry)
+                                Pair(key: key, value: PatternTracer.isSensitive(key, value: value) ? "••••••" : value)
                             }
                         }
                         Section(title: "Montages") {
@@ -440,6 +439,12 @@ private struct InspectionView: View {
                 ProgressView().controlSize(.small).padding(24)
             }
         }
+    }
+
+    /// « CLÉ=valeur » ; une entrée sans « = » est une clé sans valeur.
+    static func split(_ entry: String) -> (String, String) {
+        guard let equals = entry.firstIndex(of: "=") else { return (entry, "") }
+        return (String(entry[..<equals]), String(entry[entry.index(after: equals)...]))
     }
 
     private struct Section<Content: View>: View {
