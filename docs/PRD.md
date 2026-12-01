@@ -1378,6 +1378,14 @@ La décision « Both » est maintenue, mais livrée en jalons pour réduire le r
 
 > **Jalon M3 — Team / Enterprise** à l'issue de la Phase 5.
 
+### Phase 5 bis — Pliage profond (étude : §23)
+
+- Volumes copie-à-l'écriture : bases de données branchées en moins d'une seconde (à la Guepard), mémoire rendue à macOS.
+- Hibernation des branches inactives (scale-to-zero local), poids CPU par branche.
+- Mémoire juste suffisante par pli, KSM guidé par les plis, coût marginal de chaque branche affiché.
+- Instantanés de données liés aux commits, diff de schéma dans les demandes de fusion.
+- À prototyper : fork à chaud d'un environnement en marche, base de données paresseuse, cache de pages partagé (EROFS).
+
 ### Phase 6 — Assistance Apple Intelligence (envisagée)
 
 - Modèle sur l'appareil (Foundation Models), Mac Apple Silicon et macOS 26 uniquement, entièrement optionnel.
@@ -1742,3 +1750,87 @@ Origami peut confier certaines tâches au modèle de langage d'Apple Intelligenc
 - Évaluation : un jeu de cas (diffs, conflits, journaux) avec résultats attendus, rejoué à chaque version du modèle.
 
 > **Jalon M4 — Assistance Apple Intelligence**, après le jalon M2 : tâches 1 à 6 d'abord, puis 7 à 10.
+
+## 23. Pliage profond : optimisation radicale de la mémoire, des ressources et des données par branche (étude)
+
+But : qu'une branche supplémentaire ne coûte presque rien, ni en RAM, ni en CPU, ni en disque, y compris ses bases de données, à la manière de Guepard pour les données. Principe directeur, le **pli différentiel** : à chaque niveau (configuration, image, données, mémoire, CPU), une branche n'est que la *différence* avec sa parente, et ce qui n'est pas utilisé ne coûte rien.
+
+### 23.1 État de l'art et point de départ
+
+| Niveau | Aujourd'hui dans Origami | Ailleurs |
+|---|---|---|
+| Configuration | Commits et diff (fait) | Git |
+| Services | Plis : un service identique ne tourne qu'une fois (§21) | Aucun outil de bureau ne le fait |
+| Mémoire | Mémoire dense : KSM + ASLR désactivée + `PYTHONHASHSEED=0` (6 conteneurs Python : 130 → 70 Mo) | KSM est utilisé pour les VM, rarement pour des conteneurs de dev |
+| Données | Copie **complète** du volume quand une branche diverge | Guepard, Xata, Neon : branche instantanée par copie à l'écriture au niveau bloc ou stockage |
+| Cache de pages | Dupliqué pour chaque copie de fichier | EROFS : partage du cache de pages entre images voisines, en cours d'intégration au noyau (série de patchs v15-v16, 2026) |
+
+Limites connues à contourner :
+- **Cache de pages.** Sous Linux, deux fichiers clonés par reflink ne partagent pas leur cache de pages : deux bases clonées occupent deux fois la RAM de cache.
+- **Mémoire partagée de Postgres.** KSM ne fusionne que la mémoire anonyme privée. Les `shared_buffers` de Postgres sont en mémoire partagée et lui échappent.
+- **Restauration paresseuse.** La restauration paresseuse de CRIU (userfaultfd) casse le partage copie-à-l'écriture des pages restaurées.
+
+### 23.2 Données par branche (à la Guepard)
+
+**D1 — Volumes copie-à-l'écriture instantanés (base, priorité 1).** Un second disque de données de la VM, formaté en btrfs, porte les volumes Docker d'Origami.
+- Brancher une base, c'est faire un instantané de sous-volume : création en temps constant (moins d'une seconde quelle que soit la taille), et le disque ne paie que les blocs modifiés.
+- Pour la cohérence de Postgres et MySQL, on fait un `CHECKPOINT` puis l'instantané. À défaut, l'instantané est cohérent comme après un arrêt brutal, et la base rejoue son journal au démarrage.
+- D1 remplace la copie complète actuelle (`Press.copy(volume:)`).
+- Gain : disque et temps de branchement divisés par la taille de la base. Ce n'est pas nouveau en soi (Guepard, Xata), mais c'est nouveau dans un outil de bureau avec une logique Git.
+
+**D2 — Instantanés de données attachés aux commits.** Un commit ou un tag peut emporter un instantané copie-à-l'écriture de ses volumes, à faible coût.
+- `restore`, `revert` et le checkout d'un ancien commit ramènent aussi les données.
+- Une demande de fusion peut être essayée sur une copie des données réelles de la cible.
+
+**D3 — Diff de schéma dans les demandes de fusion.** La demande de fusion compare les schémas des bases des deux branches (`pg_dump --schema-only` normalisé) et les signale à côté du diff de configuration. Les données ne sont jamais fusionnées (hors périmètre), le schéma est montré.
+
+**D4 — Branche de données paresseuse (à explorer, risquée).**
+- Tant qu'une branche n'a pas écrit dans sa base, elle utilise celle de sa parente, à travers un petit proxy du protocole Postgres placé dans le pli.
+- À la première écriture (INSERT, UPDATE, DDL, ou `BEGIN` sans `READ ONLY`), Origami fait l'instantané D1 de la base, démarre la base propre à la branche et y bascule les connexions suivantes.
+- Gain : zéro base dupliquée tant qu'on ne fait que lire.
+- Risques : bascule au milieu d'une session, transactions en cours. Il faudra le prouver sur des cas réels avant de l'offrir.
+
+### 23.3 Mémoire
+
+**M1 — Hibernation des branches inactives, « scale-to-zero » local (priorité 1, nouveau pour un outil de bureau).**
+- Le relais de ports et le DNS d'Origami voient chaque connexion. Une branche sans trafic depuis N minutes est d'abord gelée par le freezer des cgroups (0 % de CPU).
+- Sa mémoire anonyme est ensuite poussée vers zram, compressée environ 3 à 4 fois, par réclamation proactive (`memory.reclaim` de cgroup v2).
+- À la première connexion entrante sur un de ses ports, le relais dégèle la branche avant de transmettre (quelques millisecondes), comme l'activation par socket.
+- Gain : une branche au repos coûte environ 25 % de sa RAM et 0 % de CPU, sans qu'on l'arrête.
+
+**M2 — Mémoire juste suffisante, ajustée en continu (priorité 2).** Pour chaque pli, Origami abaisse progressivement `memory.high` tant que la pression mémoire (PSI) reste nulle, et remonte dès qu'elle apparaît.
+- On trouve ainsi la vraie mémoire de travail de chaque service, et les pages froides partent dans zram.
+- Inspiré de Senpai et TMO chez Meta en centre de données, jamais appliqué aux environnements de développement locaux.
+- C'est aussi la mesure du coût réel affichée dans l'app (M6).
+
+**M3 — KSM guidé par les plis (priorité 2).** KSM parcourt toute la mémoire à l'aveugle et coûte du CPU. Origami sait quels conteneurs partagent une base d'image. Il active la fusion seulement pour les groupes d'au moins deux instances, fait une rafale de parcours juste après le démarrage d'une branche, puis ralentit quand le rendement (pages fusionnées par page parcourue) baisse. Gain : la même mémoire économisée pour une fraction du CPU de KSM.
+
+**M4 — Fork à chaud d'un service (priorité 3, nouveau).**
+- Un service « chauffé » de la branche parente (après JIT, caches applicatifs remplis) est figé une fois avec CRIU.
+- Une nouvelle branche restaure ce point, en mode paresseux : seules les pages réellement touchées sont matérialisées, et KSM fusionne ensuite les identiques.
+- Avec D1, c'est le **fork d'un environnement en marche** : nouvelle branche prête en moins d'une seconde, déjà chaude, données comprises.
+- Limites : la restauration paresseuse casse le partage copie-à-l'écriture (on compte sur KSM), CRIU doit être dans l'invité, et les sockets ouvertes sont à gérer (on fige hors connexion).
+
+**M5 — Cache de pages partagé entre images voisines (veille).** Dès que le partage de cache de pages d'EROFS est dans le noyau de l'invité, les couches d'images sont stockées en EROFS dans un domaine par projet. Les mêmes `.so` et le même runtime, venus de deux versions d'image, n'occupent qu'une fois la RAM de cache. Gain attendu fort sur Node, Python et la JVM.
+
+**M6 — Coût marginal d'une branche, affiché.** Le pli différentiel mesuré : chaque branche montre ce qu'elle coûte *en plus* de sa parente (« +38 Mo de RAM, +12 Mo de disque, 0 % de CPU au repos »), à partir de M2, de KSM et de D1. On rend l'optimisation visible, et on peut décider quoi arrêter.
+
+**M7 — Mémoire rendue à macOS.** Ballon mémoire de Virtualization.framework et signalement des pages libres : ce que M1 et M2 libèrent dans la VM revient vraiment au Mac. C'est indispensable pour que les gains se voient côté macOS.
+
+### 23.4 CPU, disque et construction
+
+- **R1 — Poids CPU par branche.** La branche active a un `cpu.weight` élevé et les branches de fond un poids faible ; une branche gelée (M1) est à zéro.
+- **R2 — Construction incrémentale par diff Git.** Seuls les services dont le contexte a changé sont reconstruits (c'est déjà le cas grâce à l'étiquette par empreinte). S'y ajoutent un cache de build partagé entre branches et une construction spéculative au checkout Git quand le Mac est au repos.
+- **R3 — Couches et volumes dédupliqués sur disque** par reflink sur le disque btrfs de D1.
+
+### 23.5 Ordre de réalisation proposé
+
+| Étape | Contenu | Gain principal | Risque |
+|---|---|---|---|
+| 1 | D1 volumes copie-à-l'écriture + M7 ballon mémoire | Bases branchées en moins d'une seconde, disque ; RAM rendue au Mac | Faible (btrfs, instantanés) |
+| 2 | M1 hibernation des branches inactives + R1 | RAM ÷ 3-4 et CPU nul pour les branches au repos | Moyen (dégel transparent au relais) |
+| 3 | M6 coût marginal + M2 mémoire juste suffisante + M3 KSM guidé | Mesure et ajustement continu | Moyen |
+| 4 | D2 instantanés liés aux commits + D3 diff de schéma | Données versionnées avec la configuration | Faible |
+| 5 | M4 fork à chaud, D4 base paresseuse, M5 EROFS | Branche chaude en moins d'une seconde, zéro duplication en lecture | Élevé, à prototyper |
+
+Chaque étape est mesurée avec la méthode du §21.5 (mémoire de la VM, pages fusionnées, coût marginal par branche) avant d'être activée par défaut.
