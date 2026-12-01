@@ -9,8 +9,8 @@ Conteneurs sur Mac, branches, diff, demandes de fusion et bacs à sable pour les
 [![Swift 6](https://img.shields.io/badge/Swift-6-DE7A2E?style=flat-square&logo=swift&logoColor=white)](Package.swift)
 [![Intel & Apple Silicon](https://img.shields.io/badge/Intel%20%26%20Apple%20Silicon-oui-2C8FC9?style=flat-square)](#installation)
 [![Docker API](https://img.shields.io/badge/Docker%20API-1.51-2A4D9E?style=flat-square&logo=docker&logoColor=white)](https://cyprienbrisset.github.io/origami/engine/docker)
-[![MCP](https://img.shields.io/badge/MCP-22%20outils-7A4E9E?style=flat-square)](https://cyprienbrisset.github.io/origami/ai/tools)
-[![Tests](https://img.shields.io/badge/tests-114%20réussis-3F8F4E?style=flat-square)](scripts/test.sh)
+[![MCP](https://img.shields.io/badge/MCP-24%20outils-7A4E9E?style=flat-square)](https://cyprienbrisset.github.io/origami/ai/tools)
+[![Tests](https://img.shields.io/badge/tests-135%20réussis-3F8F4E?style=flat-square)](scripts/test.sh)
 [![Statut](https://img.shields.io/badge/statut-alpha-D39A12?style=flat-square)](https://cyprienbrisset.github.io/origami/help/roadmap)
 
 [Documentation](https://cyprienbrisset.github.io/origami/) · [Prise en main](https://cyprienbrisset.github.io/origami/guide/quick-start) · [Référence](https://cyprienbrisset.github.io/origami/reference/cli) · [Tests e2e](https://cyprienbrisset.github.io/origami/ai/e2e) · [Pour les IA](https://cyprienbrisset.github.io/origami/ai/overview) · [Architecture](https://cyprienbrisset.github.io/origami/help/architecture) · [PRD](docs/PRD.md)
@@ -39,7 +39,7 @@ Docker Desktop et OrbStack font tourner des conteneurs. Origami fait la même ch
 | **Lien Git** | `origami.json` dans le dépôt de code : chaque `git commit` ou `git checkout` est suivi par Origami grâce aux hooks |
 | **Logique GitHub** | Demandes de fusion avec vérifications (conflits, validité, essai d'exécution, revues), commentaires sur une ressource, approbation, changements demandés, branches protégées |
 | **Mutualisation** | Plis partagés entre branches, volumes clonés à la divergence, mémoire dense (KSM et ASLR désactivée : 6 conteneurs Python passent de 130 à 70 Mo) |
-| **Accès IA** | Serveur MCP (`origami mcp`, 22 outils), bacs à sable éphémères avec URL, sorties JSON, actions signées `agent:<nom>` |
+| **Accès IA** | Serveur MCP (`origami mcp`, 24 outils), bacs à sable éphémères avec URL, sorties JSON, actions signées `agent:<nom>` |
 | **Interface** | App SwiftUI avec la direction artistique **Kami** (papier japonais), graphe en notation de pliage, onboarding, animation de lancement |
 | **Secrets** | Trousseau macOS ; la configuration ne contient que des noms (`secret:db-password`) |
 
@@ -116,7 +116,7 @@ Neuf modules Swift, chacun avec ses tests. Le détail est dans [Architecture](ht
 ## Développement
 
 ```bash
-./scripts/test.sh                                   # 114 tests (Swift Testing)
+./scripts/test.sh                                   # 135 tests (Swift Testing)
 ./scripts/demo.sh /tmp/demo.sqlite                  # catalogue de démonstration
 open -n --env ORIGAMI_PORTFOLIO=/tmp/demo.sqlite build/Origami.app
 ```
@@ -137,7 +137,7 @@ open -n --env ORIGAMI_PORTFOLIO=/tmp/demo.sqlite build/Origami.app
 - [x] Demandes de fusion, essais d'exécution
 - [x] Serveur MCP et bacs à sable e2e
 - [x] Lien avec un dépôt Git (`origami.json` versionné avec le code, hooks)
-- [ ] Forks et partage entre machines
+- [x] Forks et partage entre machines (paquets `.origami`)
 - [ ] Clones copie à l'écriture des volumes
 - [ ] Exécution Kubernetes
 - [ ] Build `release` et distribution signée

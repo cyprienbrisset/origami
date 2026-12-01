@@ -27,9 +27,11 @@ struct RequestCommand: AsyncParsableCommand {
         static let configuration = CommandConfiguration(abstract: "Lister les demandes (ouvertes par défaut).")
         @OptionGroup var workspace: Workspace
         @Flag(help: "Inclure les demandes fusionnées et fermées.") var all = false
+        @Flag(help: "Sortie JSON.") var json = false
 
         func run() throws {
             let (origamist, sheet) = try workspace.open()
+            if json { return try JSONView.print(JSONView.requests(origamist, sheet, all: all)) }
             let requests = try origamist.requests(in: sheet, status: all ? nil : .open)
             if requests.isEmpty { print("Aucune demande\(all ? "" : " ouverte").") }
             for request in requests {
@@ -58,9 +60,11 @@ struct RequestCommand: AsyncParsableCommand {
         static let configuration = CommandConfiguration(abstract: "Afficher une demande : changements, vérifications, discussion.")
         @OptionGroup var workspace: Workspace
         @Argument var number: Int
+        @Flag(help: "Sortie JSON.") var json = false
 
         func run() throws {
             let (origamist, sheet) = try workspace.open()
+            if json { return try JSONView.print(JSONView.requestDetail(origamist, sheet, number: number)) }
             let request = try origamist.request(number, in: sheet)
             let (source, target) = try origamist.flaps(of: request)
             print(Style.bold("#\(request.number) \(Style.cleanLine(request.title))") + "  " + label(request.status))

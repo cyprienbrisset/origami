@@ -34,14 +34,14 @@ L'application SwiftUI, la CLI `origami` et le serveur MCP sont trois façades su
 | `OrigamiDomain` | Modèle : `Sheet`, `Flap`, `Crease`, `CreasePattern`, `Facet`, `Sketch`, `Mount`, `InterlockRequest`, `Note`, `Review`, `Inspection` | Core |
 | `OrigamiDiff` | `Diagrammer` : diff par identité stable, champ par champ (`FoldDiagram`) | Domain |
 | `OrigamiMerge` | `Interlock` : fusion à trois voies, `Tear` (conflit) et `Mend` (résolution) | Diff |
-| `OrigamiBranching` | `Origamist` (façade), `CreaseGraph` (DAG), `Portfolio` (stockage abstrait), `PlyPlanner`, `FoldLayout`, audit chaîné | Merge |
-| `OrigamiPersistence` | `SQLitePortfolio`, migrations incrémentales (schéma v3) | Branching |
+| `OrigamiBranching` | `Origamist` (façade), `CreaseGraph` (DAG), `Portfolio` (stockage abstrait), `Folio` (paquet d'export), `PlyPlanner`, `FoldLayout`, audit chaîné | Merge |
+| `OrigamiPersistence` | `SQLitePortfolio`, migrations incrémentales (schéma v6) | Branching |
 | `OrigamiEngine` | Client de l'API Docker sur socket Unix (`ContainerEngine`, `DockerEngine`), `PatternTracer` (import de conteneurs existants) | Core, Domain |
 | `OrigamiPress` | Matérialisation : `PressPlan`, `Press`, `Trial`, `Sandboxes`, coffre de secrets (Keychain) | Branching, Engine |
 | `OrigamiGit` | `GitRepository` (lecture par `git`, sans shell), `GitBridge` : branches Git ↔ branches Origami | Branching |
 | `OrigamiVirtualization` | `Workshop` (VM), `WorkshopConfiguration`, `SocketRelay`, `PortForwarder` | Core |
 
-Chaque module a sa cible de tests (Swift Testing). `./scripts/test.sh` lance l'ensemble.
+Chaque module a sa cible de tests (Swift Testing), ainsi que la CLI (`OrigamiCLITests` : sorties JSON et outils MCP). `./scripts/test.sh` lance l'ensemble.
 
 ### Vocabulaire du code
 
@@ -59,6 +59,7 @@ Le code emprunte son vocabulaire à l'origami ; la CLI et l'interface parlent le
 | `Interlock` / `Tear` / `Mend` | fusion / conflit / résolution |
 | `InterlockRequest` / `Note` / `Review` / `Inspection` | demande de fusion / commentaire / revue / essai |
 | `Portfolio` | catalogue |
+| `Folio` / `SheetOrigin` | paquet d'export (`.origami`) / origine d'un fork |
 | `Ply` / `PlyPlanner` | pli (service partagé ou propre) / planificateur |
 | `Press` | presse (applique un plan au moteur) |
 | `Workshop` | atelier (la VM) |
@@ -96,9 +97,21 @@ Une branche protégée refuse les commits directs ; ses fusions demandent une co
 
 `GitBridge` lit `origami.json` dans chaque branche Git (`git cat-file`), sans toucher au dossier de travail. Il le compare à la tête de la branche Origami du même nom en passant par `Sketch.crease(previous:)`, qui conserve les identités, puis crée un commit si la configuration diffère. Le message du commit reprend le SHA, le sujet et l'auteur Git. Les hooks installés par `origami git hook install` appellent `origami git sync` après chaque checkout, merge ou commit, ce qui fait suivre le dépôt à la branche active d'Origami.
 
+### Partage et forks
+
+Un `Folio` est un projet relié en un fichier JSON (`.origami`). Son manifeste porte un format (`origami.folio`) et une version (1) : un paquet d'une version plus récente est refusé avec un message clair. Il contient les patrons (configurations) accompagnés de leur empreinte SHA-256, les commits dans l'ordre topologique, les branches, les tags et les demandes de fusion avec leur discussion. Les dates y sont des `timeIntervalSinceReferenceDate`, restituées sans perte. Le lien Git, les branches en marche et l'audit n'y figurent pas : ils ne valent que sur la machine d'origine. Les patrons ne contiennent que des noms de secrets, et `CreasePattern.validate()` refuse toute valeur secrète.
+
+`Folio.decode` vérifie tout avant la moindre écriture : taille (64 Mio), format et version, empreinte de chaque patron recalculée sur son JSON canonique, validité des patrons, noms (`Naming`), parents présents et placés avant leurs enfants (ce qui exclut les cycles), têtes de branches, tags et commits de fusion présents dans le paquet, tailles des textes. L'import se fait ensuite dans une seule transaction.
+
+**Identités.** Un projet importé garde, quand c'est possible, les identifiants du paquet : deux machines qui s'échangent un projet parlent des mêmes commits, comme deux clones Git. Si le projet du paquet existe déjà ici sous un autre nom (fork, import avec `--as`), le projet reçoit une identité dérivée du paquet et du nom, et chaque identifiant (commit, branche, demande, commentaire) est dérivé de la même façon (UUID version 8 tiré d'un SHA-256). Réimporter le même paquet sous le même nom retombe donc sur les mêmes identifiants : rien n'est dupliqué. Un commit déjà présent doit être identique (même patron, mêmes parents), sinon le paquet est refusé ; un identifiant de commit qui appartient à un autre projet aussi.
+
+**Rapprochement.** Les branches sont rapprochées par nom. Une branche absente est créée ; une branche en retard avance jusqu'à la tête du paquet si celle-ci descend de la tête locale ; une branche en avance ou divergente reste telle quelle et figure dans le bilan (`FolioReport`) et dans l'audit. Une branche protégée n'avance qu'avec confirmation. Les tags existants ne sont jamais déplacés. Les demandes sont rapprochées par identité : la version la plus récente (`updatedAt`) l'emporte, et un numéro déjà pris ici par une autre demande est remplacé par le suivant libre. Les commentaires, revues et essais manquants sont ajoutés. Rien n'est jamais supprimé par un import.
+
+**Fork et lignée.** `Origamist.fork` exporte le projet en mémoire et l'importe sous un nouveau nom, sans ses demandes de fusion, avec une `SheetOrigin` (identité et nom du projet d'origine). Chaque commit porte une identité de lignée (`Crease.lineageID`) : l'identifiant qu'il avait dans le projet où il a été créé. Les commits d'un fork ont d'autres identifiants que ceux de l'origine, mais la même lignée. C'est la base d'une future demande de fusion « depuis le fork » : importer le paquet d'un fork donne un projet dont l'historique commun avec l'origine se retrouve par la lignée, et l'ancêtre commun d'une fusion entre les deux projets pourra se calculer sur ces identités. Ce n'est pas encore exposé : il manque une demande de fusion entre deux projets, et la recopie des commits du fork dans l'origine. Importer un paquet plus récent du projet d'origine sous le nom du fork (`--as`) avance déjà les branches du fork qui sont en retard.
+
 ### Persistance
 
-`SQLitePortfolio` stocke projets, branches, commits, tags, demandes, notes, revues, essais et audit dans un seul fichier SQLite. Le schéma (v4) est migré pas à pas à l'ouverture. Les dates sont stockées en `timeIntervalSinceReferenceDate` pour être restituées sans perte.
+`SQLitePortfolio` stocke projets, branches, commits, tags, demandes, notes, revues, essais et audit dans un seul fichier SQLite. Le schéma (v6) est migré pas à pas à l'ouverture. La v6 ajoute l'origine des forks (`sheets.origin_sheet_id`, `origin_name`) et la lignée des commits (`creases.lineage_id`, initialisée à l'identifiant pour les commits existants). La v5 est réservée à la description des dépôts de code d'un projet. Les dates sont stockées en `timeIntervalSinceReferenceDate` pour être restituées sans perte.
 
 ## Exécution
 

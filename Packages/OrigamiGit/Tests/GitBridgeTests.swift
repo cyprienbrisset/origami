@@ -51,7 +51,8 @@ private func setUp() throws -> (Sandbox, Origamist, Sheet, GitBridge) {
     let first = try bridge.pull()
     #expect(first.map(\.0.gitBranch) == ["main", "feature/auth"], "main d'abord : les nouvelles branches en partent")
     guard case .committed = first[0].1, case .created = first[1].1 else { Issue.record("résultats inattendus : \(first)"); return }
-    #expect(try origamist.history(of: "main", in: sheet).first?.message.hasPrefix("git ") == true)
+    let messages = try origamist.history(of: "main", in: sheet).map(\.message)
+    #expect(messages.first?.hasPrefix("git ") == true, "\(messages)")
     #expect(try origamist.pattern(at: "feature/auth", in: sheet).facets.first?.spec.objectValue?["image"] == .string("api:2"))
 
     // Rien ne change : aucun nouveau commit.

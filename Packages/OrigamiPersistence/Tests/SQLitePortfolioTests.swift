@@ -106,3 +106,61 @@ private let sketch = Sketch(facets: [
     #expect(try reopened.gitLink(of: sheet) == nil)
     #expect(try reopened.portfolio.auditEvents(sheetID: sheet.id).map(\.action).suffix(2) == ["git.link", "git.unlink"])
 }
+
+@Test func foliosTravelBetweenCatalogues() throws {
+    let here = Origamist(portfolio: try SQLitePortfolio(path: temporaryPath()), actor: "alice")
+    let sheet = try here.createSheet(named: "api", kind: .full)
+    try here.crease(sketch, on: "main", in: sheet, message: "init")
+    try here.createFlap(named: "feature/x", in: sheet)
+    var changed = sketch
+    changed.facets[0].spec = .object(["image": .string("api:2")])
+    try here.crease(changed, on: "feature/x", in: sheet, message: "v2")
+    try here.tag("v1", at: "main", in: sheet)
+    try here.openRequest("feature/x", into: "main", in: sheet, title: "v2")
+    try here.comment(on: 1, in: sheet, "À tester")
+    let data = try here.exportFolio(sheet).encoded()
+
+    let path = temporaryPath()
+    do {
+        let there = Origamist(portfolio: try SQLitePortfolio(path: path), actor: "bob")
+        try there.importFolio(try Folio.decode(data))
+        #expect(try !there.importFolio(try Folio.decode(data)).changed)
+        try there.fork(there.sheet(named: "api"), as: "api-fork")
+    }
+    let there = Origamist(portfolio: try SQLitePortfolio(path: path), actor: "bob")
+    let copy = try there.sheet(named: "api")
+    let head = try here.resolve("feature/x", in: sheet)
+    #expect(try there.resolve("feature/x", in: copy) == head)
+    #expect(try there.resolve("v1", in: copy).id == here.resolve("main", in: sheet).id)
+    #expect(try there.portfolio.notes(requestID: there.request(1, in: copy).id).map(\.body) == ["À tester"])
+    let fork = try there.sheet(named: "api-fork")
+    #expect(fork.origin == SheetOrigin(sheetID: copy.id, name: "api"))
+    let forked = try there.resolve("feature/x", in: fork)
+    #expect(forked.id != head.id && forked.lineageID == head.id)
+    #expect(try there.verifyAuditChain())
+}
+
+@Test func olderCataloguesGainLineageAndOrigin() throws {
+    let path = temporaryPath()
+    let head: Crease
+    do {
+        let origamist = Origamist(portfolio: try SQLitePortfolio(path: path), actor: "tests")
+        let sheet = try origamist.createSheet(named: "api", kind: .full)
+        head = try origamist.crease(sketch, on: "main", in: sheet, message: "init")
+    }
+    var handle: OpaquePointer?
+    sqlite3_open(path, &handle)
+    #expect(sqlite3_exec(handle, """
+        DROP INDEX creases_lineage; ALTER TABLE creases DROP COLUMN lineage_id;
+        ALTER TABLE sheets DROP COLUMN origin_sheet_id; ALTER TABLE sheets DROP COLUMN origin_name;
+        PRAGMA user_version = 4;
+        """, nil, nil, nil) == SQLITE_OK)
+    sqlite3_close(handle)
+
+    let origamist = Origamist(portfolio: try SQLitePortfolio(path: path), actor: "tests")
+    let sheet = try origamist.sheet(named: "api")
+    #expect(sheet.origin == nil)
+    #expect(try origamist.resolve("main", in: sheet).lineageID == head.id)
+    try origamist.fork(sheet, as: "api-fork")
+    #expect(try SQLitePortfolio(path: path).sheet(named: "api-fork")?.origin?.name == "api")
+}

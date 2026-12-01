@@ -95,10 +95,16 @@ struct DownCommand: AsyncParsableCommand {
 struct PliesCommand: AsyncParsableCommand {
     static let configuration = CommandConfiguration(commandName: "plies", abstract: "Afficher les services communs et propres des branches en marche.")
     @OptionGroup var workspace: Workspace
+    @Flag(help: "Sortie JSON.") var json = false
 
     func run() async throws {
         let room = try Pressroom(workspace)
         let running = try await room.press.runningFlaps(sheetID: room.sheet.id)
+        if json {
+            let plan = running.isEmpty ? PlyPlanner.plan([:]) : try room.plan(for: running).plies
+            let memory = WorkshopMemory.current().map { ($0.usedBytes, $0.totalBytes, $0.mergedBytes) }
+            return try JSONView.print(JSONView.plies(plan, names: try room.names(running), memory: memory))
+        }
         guard !running.isEmpty else {
             print("Aucune branche en marche. Démarrer avec : origami up [branches]")
             return

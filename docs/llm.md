@@ -18,6 +18,8 @@ Origami fait tourner des environnements de conteneurs sur un Mac, dans sa propre
 | Demande de fusion | Proposition de fusionner une branche dans une autre, avec vérifications | pull request |
 | Essai d'exécution | Démarrage à part de l'environnement fusionné, pour vérifier qu'il est stable | check CI |
 | Bac à sable | Copie isolée et jetable d'une référence, avec ports libres | environnement de preview |
+| Paquet `.origami` | Un projet entier (historique, branches, demandes) dans un fichier, sans valeur de secret | bundle / clone |
+| Fork | Nouveau projet qui reprend l'historique d'un autre et garde une référence vers lui | fork |
 | Référence | Nom de branche, tag ou identifiant de commit (préfixe de 8 caractères accepté) | ref |
 
 Deux branches en marche qui déclarent un service identique le **partagent** : un seul conteneur tourne. Seule la partie qui diffère est dupliquée. Les services avec état, comme une base de données, sont dupliqués, avec copie de leurs données, dès qu'un service qui en dépend diverge.
@@ -46,7 +48,16 @@ Variables d'environnement utiles : `ORIGAMI_PORTFOLIO` (catalogue SQLite à util
 
 ### Par la CLI
 
-Toutes les opérations existent aussi en ligne de commande. Pour un agent, préférez les sorties `--json` quand elles existent (`origami sandbox up|list --json`).
+Toutes les opérations existent aussi en ligne de commande. Pour un agent, préférez les sorties `--json` : elles existent pour `status`, `log`, `diff`, `branch list`, `project list`, `request list`, `request show`, `git status`, `plies`, `sandbox up` et `sandbox list`. Leur format est stable : des clés peuvent s'ajouter, aucune ne disparaît. Dates ISO 8601 (UTC), commits désignés par `commit` (8 caractères) et `id` (complet), valeur absente `null`.
+
+```bash
+origami status --json -p shop
+# { "branch": "main", "head": { "commit": "2a283c19", "message": "init", … }, "project": "shop", "resources": 3, … }
+origami diff main feature/cache --json -p shop
+# [ { "resource": "container/api", "change": "modified", "fields": [ { "path": "spec.image", "before": "api:1.4", "after": "api:1.5" } ] } ]
+```
+
+Le détail de chaque forme est dans [reference.md](reference.md#sorties-json).
 
 ## Outils MCP
 
@@ -55,7 +66,7 @@ Chaque outil renvoie un texte JSON dans `content[0].text`. En cas d'erreur, `isE
 | Outil | Arguments | Résultat |
 |---|---|---|
 | `engine_status` | — | `{product, version, cpus, memoryBytes, socket}` |
-| `list_projects` | — | `[{name, kind}]` |
+| `list_projects` | — | `[{name, kind, origin}]` (`origin` : projet dont celui-ci est un fork, ou `null`) |
 | `create_project` | `name`, `kind?` (`full` par défaut, ou `kubernetes`) | `{name, activeBranch}` |
 | `list_branches` | `project` | `[{name, active, protected, running, head}]` |
 | `create_branch` | `project`, `name`, `from?` | `{name, from}` |
@@ -63,6 +74,8 @@ Chaque outil renvoie un texte JSON dans `content[0].text`. En cas d'erreur, `isE
 | `commit_config` | `project`, `branch`, `config`, `message` | `{commit, changes}` |
 | `diff` | `project`, `from`, `to` | `[{resource, change, fields}]` |
 | `history` | `project`, `ref?`, `limit?` | `[{commit, message, author, kind, date}]` |
+| `list_tags` | `project` | `[{name, commit, date}]` |
+| `audit_log` | `project`, `limit?` (50 par défaut, 200 au plus) | `[{sequence, action, actor, date, details}]`, du plus ancien au plus récent |
 | `start_branches` | `project`, `branches[]` | `{running, created, removed, containers, sharedServices}` |
 | `stop_branches` | `project`, `branches[]?` (vide : toutes) | `{running}` |
 | `sandbox_create` | `project`, `ref?` | `{id, project, ref, services: [{name, container, state, urls}]}` |
@@ -78,6 +91,8 @@ Chaque outil renvoie un texte JSON dans `content[0].text`. En cas d'erreur, `isE
 | `request_merge` | `project`, `number`, `resolutions?` | `{merged, commit}` |
 
 `urls` est un objet indexé par port du conteneur : `{"80/tcp": "http://localhost:32768"}`.
+
+`audit_log` ne renvoie pas le chemin des dépôts Git liés. Certaines opérations ne sont **pas** proposées par MCP et restent réservées à un humain, par la CLI : l'export et l'import de projets (`origami project export|import`), le fork (`origami project fork`) et l'état du lien Git (`origami git status`). Un import écrit un historique arbitraire dans le catalogue, et un export écrit un fichier sur le Mac. Si une tâche en a besoin, demandez-le à l'utilisateur.
 
 ## Format de configuration
 

@@ -136,6 +136,12 @@ final class MCPServer {
     }
 
     static let project = string("Nom du projet")
+    static let auditLimit = 200
+
+    /// Volontairement absents : l'export et l'import de projets (un paquet importé écrit un
+    /// historique arbitraire dans le catalogue ; un export écrit un fichier sur le Mac) et l'état
+    /// du lien Git (il lit un dépôt local). Ces opérations restent réservées à un humain, par la CLI.
+    static let withheld: Set<String> = ["project_export", "project_import", "project_fork", "git_status"]
 
     static let tools: [Tool] = [
         Tool(name: "engine_status", description: "État du moteur Origami (version, ressources).", properties: [:], required: []),
@@ -157,6 +163,10 @@ final class MCPServer {
              properties: ["project": project, "from": string("Référence de départ"), "to": string("Référence d'arrivée")], required: ["project", "from", "to"]),
         Tool(name: "history", description: "Historique des commits d'une référence (défaut : branche active).",
              properties: ["project": project, "ref": string("Référence"), "limit": integer("Nombre maximal (défaut 20)")], required: ["project"]),
+        Tool(name: "list_tags", description: "Lister les tags d'un projet (versions marquées comme stables).",
+             properties: ["project": project], required: ["project"]),
+        Tool(name: "audit_log", description: "Dernières entrées du journal d'audit d'un projet (lecture seule), de la plus ancienne à la plus récente.",
+             properties: ["project": project, "limit": integer("Nombre d'entrées (défaut 50, au plus \(auditLimit))")], required: ["project"]),
         Tool(name: "start_branches", description: "Démarrer des branches (services identiques partagés entre branches).",
              properties: ["project": project, "branches": strings("Branches à démarrer")], required: ["project", "branches"]),
         Tool(name: "stop_branches", description: "Arrêter des branches (toutes si la liste est vide).",
@@ -273,7 +283,25 @@ final class MCPServer {
                             "memoryBytes": .number(Double(info.memory)), "socket": .string(info.socketPath)])
 
         case "list_projects":
-            return .array(try origamist.portfolio.sheets().map { .object(["name": .string($0.name), "kind": .string($0.kind.rawValue)]) })
+            return .array(try origamist.portfolio.sheets().map {
+                .object(["name": .string($0.name), "kind": .string($0.kind.rawValue), "origin": $0.origin.map { .string($0.name) } ?? .null])
+            })
+
+        case "list_tags":
+            let sheet = try sheet(arguments)
+            return .array(try origamist.portfolio.tags(sheetID: sheet.id).map {
+                .object(["name": .string($0.name), "commit": .string(JSONView.short($0.creaseID)), "date": JSONView.date($0.createdAt)])
+            })
+
+        case "audit_log":
+            let sheet = try sheet(arguments)
+            let limit = min(max((try? arguments.integer("limit")) ?? 50, 1), Self.auditLimit)
+            return .array(try origamist.portfolio.auditEvents(sheetID: sheet.id).suffix(limit).map { event in
+                .object(["sequence": .number(Double(event.sequence)), "action": .string(event.action), "actor": .string(event.actor),
+                         "date": JSONView.date(event.createdAt),
+                         // Le chemin d'un dépôt lié est un chemin du Mac : il n'a rien à faire chez l'agent.
+                         "details": .object(event.details.filter { $0.key != "repository" }.mapValues(JSONValue.string))])
+            })
 
         case "create_project":
             let kind = EnvironmentKind(rawValue: arguments.optionalString("kind") ?? "full") ?? .full
