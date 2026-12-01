@@ -151,6 +151,10 @@ struct OrigamiCommands: Commands {
     let table: FoldingTable
 
     var body: some Commands {
+        CommandGroup(before: .newItem) {
+            Button("Aller à…") { table.showPalette.toggle() }
+                .keyboardShortcut("k")
+        }
         CommandGroup(replacing: .newItem) {
             Button("Nouveau projet…") { table.presentation = .newProject }
                 .keyboardShortcut("n")
@@ -188,7 +192,7 @@ struct OrigamiCommands: Commands {
             Button("Basculer sur cette branche") {
                 if let flap = table.selectedFlap { table.checkout(flap) }
             }
-            .keyboardShortcut("k")
+            .keyboardShortcut("k", modifiers: [.command, .shift])
             .disabled(table.selectedFlap == nil)
             Divider()
             Button("Actualiser") { table.reload() }

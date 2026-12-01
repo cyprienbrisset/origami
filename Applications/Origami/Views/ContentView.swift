@@ -108,6 +108,16 @@ struct ContentView: View {
                 .transition(.opacity)
             }
         }
+        .overlay(alignment: .top) {
+            if table.showPalette {
+                ZStack(alignment: .top) {
+                    Color.black.opacity(0.25).ignoresSafeArea().onTapGesture { table.showPalette = false }
+                    CommandPalette { table.showPalette = false }
+                        .padding(.top, 80)
+                }
+                .transition(.opacity)
+            }
+        }
         .sheet(item: $table.presentation) { presentation in
             Group {
                 switch presentation {

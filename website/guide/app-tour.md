@@ -153,16 +153,24 @@ L'icône d'Origami dans la barre des menus ouvre un panneau : l'état du moteur 
 
 Toute opération sensible sur une branche protégée (fusion, revert, restore, renommage, suppression, retrait de la protection) demande Touch ID, ou le mot de passe de la session sur un Mac sans capteur. Il en va de même pour fusionner une demande malgré des changements demandés par un relecteur. Une nouvelle version ne peut pas être enregistrée directement sur une branche protégée : l'app propose de créer une branche puis de la fusionner.
 
+## Palette de commandes
+
+`⌘K` ouvre la palette : on tape quelques lettres pour sauter à une branche de n'importe quel projet, ouvrir une vue (Historique, Schéma, Demandes, Activité, écrans du moteur) ou lancer une action sur la branche sélectionnée (la démarrer, l'arrêter, figer ses données, l'endormir ou la réveiller), importer un dépôt, créer une branche ou ouvrir les Réglages. Flèches pour choisir, Entrée pour lancer, Échap pour fermer.
+
+![Palette de commandes](/assets/palette-dark.png)
+
 ## Raccourcis clavier
 
 | Raccourci | Action |
 |---|---|
+| `⌘K` | Aller à… : palette de commandes (branches de tous les projets, vues, démarrer ou arrêter la branche, figer ses données, l'endormir, importer, Réglages) |
 | `⌘N` | Nouveau projet… |
 | `⇧⌘B` | Nouvelle branche… |
 | `⌘S` | Enregistrer une version… |
 | `⇧⌘M` | Nouvelle demande de fusion… |
 | `⇧⌘D` | Comparer… |
-| `⌘K` | Basculer sur cette branche |
+| `⇧⌘K` | Basculer sur cette branche |
+| `⌘,` | Réglages… |
 | `⌘R` | Actualiser |
 
 ## Variables utiles
