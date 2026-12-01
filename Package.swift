@@ -14,6 +14,7 @@ let package = Package(
     ],
     dependencies: [
         .package(url: "https://github.com/apple/swift-argument-parser.git", exact: "1.5.0"),
+        .package(url: "https://github.com/jpsim/Yams.git", exact: "5.1.3"),
     ],
     targets: [
         .target(name: "OrigamiCore", path: "Packages/OrigamiCore/Sources"),
@@ -34,6 +35,11 @@ let package = Package(
             name: "OrigamiGit",
             dependencies: ["OrigamiCore", "OrigamiDomain", "OrigamiBranching"],
             path: "Packages/OrigamiGit/Sources"
+        ),
+        .target(
+            name: "OrigamiPrecrease",
+            dependencies: ["OrigamiCore", "OrigamiDomain", .product(name: "Yams", package: "Yams")],
+            path: "Packages/OrigamiPrecrease/Sources"
         ),
         .executableTarget(
             name: "origami-engine",
@@ -70,6 +76,7 @@ let package = Package(
                 "OrigamiEngine",
                 "OrigamiPress",
                 "OrigamiGit",
+                "OrigamiPrecrease",
                 .product(name: "ArgumentParser", package: "swift-argument-parser"),
             ],
             path: "CLI/origami"
@@ -93,6 +100,7 @@ let package = Package(
 
         .testTarget(name: "OrigamiCoreTests", dependencies: ["OrigamiCore"], path: "Packages/OrigamiCore/Tests"),
         .testTarget(name: "OrigamiCLITests", dependencies: ["origami"], path: "CLI/Tests"),
+        .testTarget(name: "OrigamiPrecreaseTests", dependencies: ["OrigamiPrecrease"], path: "Packages/OrigamiPrecrease/Tests"),
         .testTarget(name: "OrigamiGitTests", dependencies: ["OrigamiGit"], path: "Packages/OrigamiGit/Tests"),
         .testTarget(name: "OrigamiEngineTests", dependencies: ["OrigamiEngine"], path: "Packages/OrigamiEngine/Tests"),
         .testTarget(

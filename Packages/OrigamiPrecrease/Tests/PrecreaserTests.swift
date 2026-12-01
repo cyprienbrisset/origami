@@ -1,0 +1,544 @@
+import Foundation
+import OrigamiCore
+import OrigamiDomain
+import Testing
+@testable import OrigamiPrecrease
+
+/// Dépôt jetable rempli de fichiers.
+final class Fixture {
+    let root: String
+    init(_ files: [String: String]) throws {
+        root = FileManager.default.temporaryDirectory.appendingPathComponent("origami-precrease-\(UUID().uuidString)").path
+        for (path, content) in files { try write(path, content) }
+        try FileManager.default.createDirectory(atPath: root, withIntermediateDirectories: true)
+    }
+    deinit { try? FileManager.default.removeItem(atPath: root) }
+
+    func write(_ path: String, _ content: String) throws {
+        let full = (root as NSString).appendingPathComponent(path)
+        try FileManager.default.createDirectory(atPath: (full as NSString).deletingLastPathComponent, withIntermediateDirectories: true)
+        try content.write(toFile: full, atomically: true, encoding: .utf8)
+    }
+
+    func stock(_ name: String) -> PaperStock { PaperStock(name: name, root: root) }
+    var resolvedRoot: String { stock("x").root }
+}
+
+extension Precrease {
+    func facet(_ kind: FacetKind, _ name: String) -> FacetSketch? {
+        sketch.facets.first { $0.kind == kind && $0.name == name }
+    }
+    func spec(_ name: String) -> [String: JSONValue] {
+        facet(.container, name)?.spec?.objectValue ?? [:]
+    }
+    func env(_ name: String) -> [String: String] {
+        (spec(name)["env"]?.objectValue ?? [:]).compactMapValues(\.stringValue)
+    }
+    /// Tout le texte produit (configuration et rapport), pour vérifier qu'aucun secret n'y figure.
+    var everything: String {
+        String(decoding: try! CanonicalJSON.encode(sketch), as: UTF8.self) + String(decoding: try! CanonicalJSON.encode(report), as: UTF8.self)
+    }
+}
+
+// MARK: - Monorepo Node + Postgres + Redis
+
+let monorepoCompose = """
+name: shop
+x-node: &node
+  restart: unless-stopped
+  env_file: .env
+services:
+  web:
+    <<: *node
+    build:
+      context: ./apps/web
+      args:
+        NODE_VERSION: "22"
+    ports:
+      - "3000:3000"
+    environment:
+      - API_URL=http://api:8080
+      - NEXT_PUBLIC_SITE=${SITE_NAME:-Boutique}
+    depends_on:
+      - api
+  api:
+    <<: *node
+    build:
+      context: .
+      dockerfile: apps/api/Dockerfile
+      target: runtime
+    ports:
+      - 8080:8080
+    environment:
+      DATABASE_URL: postgres://shop:${POSTGRES_PASSWORD}@db:5432/shop
+      REDIS_URL: redis://cache:6379
+      JWT_SECRET: ${JWT_SECRET}
+      LOG_LEVEL: info
+    depends_on:
+      db:
+        condition: service_healthy
+      cache:
+        condition: service_started
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:8080/health"]
+      interval: 10s
+      retries: 5
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: shop
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: shop
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./db/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      test: pg_isready -U shop
+      interval: 5s
+  cache:
+    image: redis:7-alpine
+    command: redis-server --appendonly yes
+    volumes:
+      - redisdata:/data
+  debug:
+    image: busybox
+    profiles: [debug]
+volumes:
+  pgdata:
+  redisdata:
+"""
+
+func monorepo() throws -> Fixture {
+    try Fixture([
+        "compose.yaml": monorepoCompose,
+        ".env": "POSTGRES_PASSWORD=tres-secret-42\nJWT_SECRET=jwt-valeur-99\nSITE_NAME=Origami Shop\n",
+        "apps/web/Dockerfile": "FROM node:22-alpine\nEXPOSE 3000\n",
+        "apps/api/Dockerfile": "FROM node:22-alpine AS runtime\nEXPOSE 8080\n",
+        "db/init.sql": "create table t (id int);",
+        "node_modules/x/compose.yaml": "services: {evil: {image: evil}}",
+    ])
+}
+
+@Test func monorepoServicesImagesAndBuilds() throws {
+    let fixture = try monorepo()
+    let result = try Precreaser.analyze([fixture.stock("shop")])
+    #expect(result.sketch.facets.filter { $0.kind == .container }.map(\.name) == ["api", "cache", "db", "web"])
+    #expect(result.spec("db")["image"] == "postgres:17-alpine")
+    #expect(result.spec("web")["image"] == nil)
+    #expect(result.spec("web")["build"] == .object([
+        "repository": "shop", "context": "apps/web", "dockerfile": "Dockerfile", "args": .object(["NODE_VERSION": "22"]),
+    ]))
+    #expect(result.spec("api")["build"] == .object([
+        "repository": "shop", "context": ".", "dockerfile": "apps/api/Dockerfile", "target": "runtime",
+    ]))
+    #expect(result.spec("web")["ports"] == .array(["3000:3000/tcp"]))
+    #expect(result.spec("web")["restart"] == "unless-stopped") // venu de l'ancre x-node
+    #expect(result.spec("cache")["command"] == .array(["redis-server", "--appendonly", "yes"]))
+    // node_modules n'est jamais parcouru.
+    #expect(result.facet(.container, "evil") == nil)
+}
+
+@Test func monorepoDependenciesVolumesAndHealthchecks() throws {
+    let fixture = try monorepo()
+    let result = try Precreaser.analyze([fixture.stock("shop")])
+    #expect(result.facet(.container, "api")?.dependsOn == ["container/cache", "container/db"])
+    #expect(result.facet(.container, "web")?.dependsOn == ["container/api"])
+    #expect(result.facet(.container, "db")?.dependsOn == ["volume/pgdata"])
+    #expect(result.facet(.volume, "pgdata") != nil && result.facet(.volume, "redisdata") != nil)
+    let mounts = result.spec("db")["mounts"]?.objectValue ?? [:]
+    #expect(mounts["/var/lib/postgresql/data"] == "volume:pgdata")
+    #expect(mounts["/docker-entrypoint-initdb.d/init.sql"] == .object([
+        "bind": .string(fixture.resolvedRoot + "/db/init.sql"), "readOnly": true,
+    ]))
+    #expect(result.spec("db")["healthcheck"] == .object(["test": .array(["CMD-SHELL", "pg_isready -U shop"]), "interval": "5s"]))
+    #expect(result.spec("api")["healthcheck"]?.objectValue?["retries"] == .number(5))
+}
+
+@Test func monorepoSecretsNeverCopied() throws {
+    let fixture = try monorepo()
+    let result = try Precreaser.analyze([fixture.stock("shop")])
+    #expect(result.env("db")["POSTGRES_PASSWORD"] == "secret:postgres-password")
+    #expect(result.env("api")["DATABASE_URL"] == "postgres://shop:secret:postgres-password@db:5432/shop")
+    #expect(result.env("api")["JWT_SECRET"] == "secret:jwt-secret")
+    #expect(result.env("api")["LOG_LEVEL"] == "info")
+    #expect(result.env("web")["NEXT_PUBLIC_SITE"] == "Origami Shop")
+    #expect(result.report.secrets.map(\.name) == ["jwt-secret", "postgres-password"])
+    #expect(!result.everything.contains("tres-secret-42"))
+    #expect(!result.everything.contains("jwt-valeur-99"))
+}
+
+@Test func monorepoReportListsIgnoredKeys() throws {
+    let fixture = try monorepo()
+    let result = try Precreaser.analyze([fixture.stock("shop")])
+    let keys = result.report.ignored.map(\.key)
+    #expect(keys.contains("services.debug.profiles"))
+    #expect(keys.contains("services.api.depends_on.condition"))
+    #expect(result.facet(.container, "debug") == nil)
+    #expect(result.report.repositories.first?.composeFiles == ["compose.yaml"])
+}
+
+// MARK: - Compose : formes variées
+
+@Test func environmentListAndDictionaryForms() throws {
+    let fixture = try Fixture([
+        "docker-compose.yml": """
+        services:
+          app:
+            image: app:1
+            environment:
+              - MODE=prod
+              - EMPTY=
+              - FROM_HOST
+              - API_KEY=abc123456
+          other:
+            image: other:1
+            environment:
+              FLAG: "true"
+              PORT: 8080
+              STRIPE_SECRET_KEY: sk_live_zzz
+        """,
+    ])
+    let result = try Precreaser.analyze([fixture.stock("repo")])
+    #expect(result.env("app") == ["MODE": "prod", "EMPTY": "", "API_KEY": "secret:api-key"])
+    #expect(result.env("other") == ["FLAG": "true", "PORT": "8080", "STRIPE_SECRET_KEY": "secret:stripe-secret-key"])
+    #expect(result.report.warnings.contains { $0.contains("FROM_HOST") })
+    #expect(!result.everything.contains("sk_live_zzz") && !result.everything.contains("abc123456"))
+}
+
+@Test func literalPasswordReusedInURLBecomesTheSameSecret() throws {
+    let fixture = try Fixture([
+        "compose.yml": """
+        services:
+          db:
+            image: postgres:16
+            environment:
+              POSTGRES_PASSWORD: postgres
+          api:
+            image: api:1
+            environment:
+              DATABASE_URL: postgresql://postgres:postgres@db:5432/postgres
+              OTHER_URL: https://user:hunter2@example.com/x
+        """,
+    ])
+    let result = try Precreaser.analyze([fixture.stock("repo")])
+    #expect(result.env("api")["DATABASE_URL"] == "postgresql://postgres:secret:postgres-password@db:5432/postgres")
+    #expect(result.env("api")["OTHER_URL"] == "https://user:secret:other-url-password@example.com/x")
+    #expect(!result.everything.contains("hunter2"))
+}
+
+@Test func envFileKeysAndSecretsWithExampleFallback() throws {
+    let fixture = try Fixture([
+        "compose.yaml": """
+        services:
+          api:
+            build: .
+            env_file:
+              - ./config/api.env
+              - .env.local
+        """,
+        "Dockerfile": "FROM alpine\n",
+        "config/api.env.example": "APP_NAME=boutique\nSESSION_SECRET=changeme-session\n# commentaire\nexport REGION='eu-west'\n",
+    ])
+    let result = try Precreaser.analyze([fixture.stock("repo")])
+    #expect(result.env("api") == ["APP_NAME": "boutique", "SESSION_SECRET": "secret:session-secret", "REGION": "eu-west"])
+    #expect(result.report.warnings.contains { $0.contains(".env.local") })
+    #expect(result.report.inferred.contains { $0.contains("config/api.env.example") })
+    #expect(!result.everything.contains("changeme-session"))
+}
+
+@Test func portsInAllForms() throws {
+    let fixture = try Fixture([
+        "compose.yaml": """
+        services:
+          app:
+            image: app
+            ports:
+              - 22:22
+              - "127.0.0.1:8443:443"
+              - "5000-5002:6000-6002/udp"
+              - "9000"
+              - target: 80
+                published: "8081"
+                protocol: tcp
+              - "http:80"
+        """,
+    ])
+    let result = try Precreaser.analyze([fixture.stock("repo")])
+    #expect(result.spec("app")["ports"] == .array([
+        "22:22/tcp", "8443:443/tcp", "5000:6000/udp", "5001:6001/udp", "5002:6002/udp", "9000:9000/tcp", "8081:80/tcp",
+    ]))
+    #expect(result.report.ignored.contains { $0.key == "services.app.ports" })
+}
+
+@Test func volumesOutsideTheRepositoryAreRefused() throws {
+    let fixture = try Fixture([
+        "compose.yaml": """
+        services:
+          app:
+            image: app
+            volumes:
+              - /var/run/docker.sock:/var/run/docker.sock
+              - ../../etc:/host-etc
+              - ~/secrets:/secrets
+              - ./src:/app/src
+              - type: volume
+                source: cache
+                target: /cache
+              - /anonymous
+        """,
+    ])
+    let result = try Precreaser.analyze([fixture.stock("repo")])
+    let mounts = result.spec("app")["mounts"]?.objectValue ?? [:]
+    #expect(Set(mounts.keys) == ["/app/src", "/cache"])
+    #expect(mounts["/cache"] == "volume:cache")
+    #expect(result.report.ignored.filter { $0.key == "services.app.volumes" }.count == 4)
+}
+
+@Test func buildContextOutsideTheRepositoryIsRefused() throws {
+    let fixture = try Fixture([
+        "sub/compose.yaml": """
+        services:
+          a:
+            build: ../..
+          b:
+            build:
+              context: .
+              dockerfile: ../Dockerfile
+          c:
+            build: https://github.com/x/y.git
+          ok:
+            build:
+              context: ..
+              dockerfile: sub/Dockerfile.dev
+              args: [ "TOKEN=abc", "PLAIN=1" ]
+        """,
+    ])
+    let result = try Precreaser.analyze([fixture.stock("repo")])
+    #expect(result.sketch.facets.map(\.name) == ["ok"])
+    let build = result.spec("ok")["build"]?.objectValue ?? [:]
+    #expect(build["context"] == "." && build["dockerfile"] == "sub/Dockerfile.dev")
+    #expect(build["args"] == .object(["TOKEN": "secret:token", "PLAIN": "1"]))
+    #expect(result.report.ignored.map(\.key).contains("services.a.build.context"))
+    #expect(result.report.ignored.map(\.key).contains("services.b.build.dockerfile"))
+}
+
+@Test func symlinkLeavingTheRepositoryIsNotFollowed() throws {
+    let outside = try Fixture(["secret.env": "API_TOKEN=fuite\nNAME=dehors\n"])
+    let fixture = try Fixture([
+        "compose.yaml": """
+        services:
+          app:
+            image: app
+            env_file: linked.env
+        """,
+    ])
+    try FileManager.default.createSymbolicLink(atPath: fixture.root + "/linked.env", withDestinationPath: outside.root + "/secret.env")
+    let result = try Precreaser.analyze([fixture.stock("repo")])
+    #expect(result.env("app").isEmpty)
+    #expect(!result.everything.contains("dehors"))
+}
+
+@Test func networksAndUnsupportedTopLevelKeys() throws {
+    let fixture = try Fixture([
+        "compose.yaml": """
+        version: "3.9"
+        services:
+          front:
+            image: nginx
+            networks: [public]
+            container_name: front-1
+            deploy:
+              replicas: 2
+          back:
+            image: api
+            networks:
+              private:
+                aliases: [b]
+        networks:
+          public:
+          private:
+        secrets:
+          token:
+            file: ./token
+        """,
+    ])
+    let result = try Precreaser.analyze([fixture.stock("repo")])
+    #expect(result.facet(.network, "public") != nil && result.facet(.network, "private") != nil)
+    #expect(result.facet(.container, "front")?.dependsOn == ["network/public"])
+    let keys = Set(result.report.ignored.map(\.key))
+    #expect(keys.isSuperset(of: ["secrets", "services.front.container_name", "services.front.deploy", "services.back.networks.aliases"]))
+}
+
+@Test func entrypointRestartAndInterpolationEdgeCases() throws {
+    let fixture = try Fixture([
+        "compose.yaml": """
+        services:
+          worker:
+            image: "worker:${TAG:-latest}"
+            entrypoint: ["/bin/run", "--queue=$${QUEUE}"]
+            command: 'sh -c "echo hello world"'
+            restart: on-failure:3
+            environment:
+              GREETING: ${UNSET}
+              PRICE: $$5
+        """,
+    ])
+    let result = try Precreaser.analyze([fixture.stock("repo")])
+    #expect(result.spec("worker")["image"] == "worker:latest")
+    #expect(result.spec("worker")["entrypoint"] == .array(["/bin/run", "--queue=${QUEUE}"]))
+    #expect(result.spec("worker")["command"] == .array(["sh", "-c", "echo hello world"]))
+    #expect(result.spec("worker")["restart"] == "on-failure")
+    #expect(result.env("worker") == ["GREETING": "", "PRICE": "$5"])
+    #expect(result.report.warnings.contains { $0.contains("UNSET") })
+}
+
+@Test func overrideAndCompetingFilesAreReported() throws {
+    let fixture = try Fixture([
+        "compose.yaml": "services: {a: {image: a}}",
+        "docker-compose.yml": "services: {b: {image: b}}",
+        "compose.override.yaml": "services: {a: {image: a2}}",
+    ])
+    let result = try Precreaser.analyze([fixture.stock("repo")])
+    #expect(result.sketch.facets.map(\.name) == ["a"])
+    #expect(result.report.ignored.map(\.file).sorted() == ["repo/compose.override.yaml", "repo/docker-compose.yml"])
+}
+
+@Test func nestedComposeFilesInAMonorepoArePrefixedOnCollision() throws {
+    let fixture = try Fixture([
+        "services/billing/compose.yaml": """
+        services:
+          api:
+            build: .
+            environment:
+              DB: postgres://u@db:5432/x
+          db:
+            image: postgres:17
+        """,
+        "services/billing/Dockerfile": "FROM alpine",
+        "services/catalog/docker-compose.yaml": """
+        services:
+          api:
+            build: .
+            depends_on: [db]
+            environment:
+              DB_HOST: db
+          db:
+            image: postgres:17
+        """,
+        "services/catalog/Dockerfile": "FROM alpine",
+    ])
+    let result = try Precreaser.analyze([fixture.stock("mono")])
+    #expect(result.sketch.facets.map(\.name).sorted() == ["billing-api", "billing-db", "catalog-api", "catalog-db"])
+    #expect(result.env("billing-api")["DB"] == "postgres://u@billing-db:5432/x")
+    #expect(result.env("catalog-api")["DB_HOST"] == "catalog-db")
+    #expect(result.facet(.container, "catalog-api")?.dependsOn == ["container/catalog-db"])
+    #expect(result.spec("catalog-api")["build"]?.objectValue?["context"] == "services/catalog")
+}
+
+// MARK: - Dockerfile seul
+
+@Test func dockerfileOnlyRepositoryInfersDatabases() throws {
+    let fixture = try Fixture([
+        "apps/api/Dockerfile": "FROM node:22\nARG PORT=4000\nEXPOSE ${PORT}\nEXPOSE 9229/tcp\n",
+        "apps/worker/Dockerfile": "FROM python:3.13\n",
+        "apps/api/.env.example": "DATABASE_URL=postgresql://user:password@localhost:5432/mydb\nREDIS_URL=\nSTRIPE_KEY=sk_test_123\nLOG_LEVEL=debug\n",
+        ".env.example": "REDIS_URL=redis://localhost:6379\nPORT=7000\n",
+    ])
+    let result = try Precreaser.analyze([fixture.stock("platform")])
+    #expect(result.sketch.facets.filter { $0.kind == .container }.map(\.name) == ["api", "postgres", "redis", "worker"])
+    #expect(result.spec("api")["ports"] == .array(["4000:4000/tcp", "9229:9229/tcp"]))
+    #expect(result.spec("worker")["ports"] == .array(["7000:7000/tcp"]))
+    #expect(result.spec("api")["build"] == .object(["repository": "platform", "context": "apps/api", "dockerfile": "Dockerfile"]))
+    #expect(result.env("api")["DATABASE_URL"] == "postgres://postgres:secret:postgres-password@postgres:5432/app")
+    #expect(result.env("api")["REDIS_URL"] == "redis://redis:6379")
+    #expect(result.env("api")["STRIPE_KEY"] == "secret:stripe-key")
+    #expect(result.env("worker")["REDIS_URL"] == "redis://redis:6379")
+    #expect(result.facet(.container, "api")?.dependsOn == ["container/postgres", "container/redis"])
+    #expect(result.spec("postgres")["image"] == "postgres:17-alpine")
+    #expect(result.facet(.volume, "postgres-data") != nil)
+    #expect(result.report.services.first { $0.name == "postgres" }?.inferred == true)
+    #expect(result.report.inferred.contains { $0.hasPrefix("postgres (postgres:17-alpine) ajouté pour api.DATABASE_URL") })
+    #expect(!result.everything.contains("sk_test_123"))
+}
+
+@Test func rootDockerfileTakesTheRepositoryName() throws {
+    let fixture = try Fixture(["Dockerfile": "FROM nginx\nEXPOSE 80\n"])
+    let result = try Precreaser.analyze([fixture.stock("site")])
+    #expect(result.sketch.facets.map(\.name) == ["site"])
+    #expect(result.spec("site")["ports"] == .array(["80:80/tcp"]))
+}
+
+@Test func emptyRepositoryIsAnError() throws {
+    let fixture = try Fixture(["README.md": "rien"])
+    #expect(throws: PrecreaseError.self) { try Precreaser.analyze([fixture.stock("vide")]) }
+}
+
+// MARK: - Multi-repo
+
+@Test func multiRepositoryFrontAndBack() throws {
+    let front = try Fixture([
+        "Dockerfile": "FROM node:22\nEXPOSE 5173\n",
+        ".env.example": "VITE_API_URL=http://api:8080\n",
+    ])
+    let back = try Fixture([
+        "docker-compose.yml": """
+        services:
+          api:
+            build: .
+            ports: ["8080:8080"]
+            environment:
+              DATABASE_URL: postgres://app:${DB_PASSWORD}@db:5432/app
+            depends_on: [db]
+          db:
+            image: postgres:17
+            environment:
+              POSTGRES_USER: app
+              POSTGRES_PASSWORD: ${DB_PASSWORD}
+            volumes: [data:/var/lib/postgresql/data]
+        volumes:
+          data: {}
+        """,
+        "Dockerfile": "FROM golang:1.23\n",
+    ])
+    let result = try Precreaser.analyze([front.stock("front"), back.stock("back")])
+    #expect(result.sketch.facets.filter { $0.kind == .container }.map(\.name) == ["api", "db", "front"])
+    #expect(result.env("front")["VITE_API_URL"] == "http://api:8080")
+    #expect(result.spec("front")["build"]?.objectValue?["repository"] == "front")
+    #expect(result.spec("api")["build"]?.objectValue?["repository"] == "back")
+    #expect(result.report.repositories.map(\.name) == ["front", "back"])
+    #expect(result.report.secrets.map(\.name) == ["db-password"])
+}
+
+@Test func multiRepositoryCollisionsArePrefixedByRepository() throws {
+    let one = try Fixture(["compose.yaml": "services:\n  api:\n    image: one\n    environment:\n      SELF: http://api:80\n  db:\n    image: postgres\n"])
+    let two = try Fixture(["compose.yaml": "services:\n  api:\n    image: two\n    depends_on: [db]\n  db:\n    image: mysql\n"])
+    let result = try Precreaser.analyze([one.stock("one"), two.stock("two")])
+    #expect(result.sketch.facets.map(\.name).sorted() == ["one-api", "one-db", "two-api", "two-db"])
+    #expect(result.env("one-api")["SELF"] == "http://one-api:80")
+    #expect(result.facet(.container, "two-api")?.dependsOn == ["container/two-db"])
+}
+
+@Test func inferredDatabaseReusesAnExistingServiceOfAnotherRepository() throws {
+    let worker = try Fixture([
+        "Dockerfile": "FROM python:3.13\n",
+        ".env.example": "DATABASE_URL=postgres://localhost/db\n",
+    ])
+    let back = try Fixture([
+        "compose.yaml": "services:\n  pg:\n    image: postgres:17\n    environment:\n      POSTGRES_USER: app\n      POSTGRES_PASSWORD: ${PG_PASSWORD}\n      POSTGRES_DB: main\n",
+    ])
+    let result = try Precreaser.analyze([worker.stock("worker"), back.stock("back")])
+    #expect(result.sketch.facets.filter { $0.kind == .container }.map(\.name) == ["pg", "worker"])
+    #expect(result.env("worker")["DATABASE_URL"] == "postgres://app:secret:pg-password@pg:5432/main")
+    #expect(result.facet(.container, "worker")?.dependsOn == ["container/pg"])
+}
+
+@Test func duplicateRepositoryNamesAreRefused() throws {
+    let a = try Fixture(["Dockerfile": "FROM x"])
+    #expect(throws: OrigamiError.self) { try Precreaser.analyze([a.stock("same"), a.stock("same")]) }
+}
+
+// Littéraux pour écrire les configurations attendues de façon lisible.
+extension JSONValue: ExpressibleByStringLiteral, ExpressibleByBooleanLiteral {
+    public init(stringLiteral value: String) { self = .string(value) }
+    public init(booleanLiteral value: Bool) { self = .bool(value) }
+}
