@@ -3,6 +3,7 @@ import OrigamiBranching
 import OrigamiCore
 import OrigamiDiff
 import OrigamiDomain
+import OrigamiEngine
 import OrigamiGit
 import OrigamiMerge
 
@@ -173,7 +174,45 @@ enum JSONView {
     }
 
     /// Plis des branches en marche : `names` donne le nom de chaque branche.
-    static func plies(_ plan: PlyPlan, names: [UUID: String], memory: (used: Int64, total: Int64, merged: Int64)?) -> JSONValue {
+    /// Coût des branches d'un projet (pliage profond, M6), d'après `~/.origami/run/branches.json`.
+    /// `marginalBytes` : mémoire des plis propres (libérée si la branche s'arrête) ;
+    /// `sharedBytes` : part des plis communs ; `state` : `active` ou `endormie`.
+    static func costs(_ ledger: FlapLedger?, sheet: UUID, names: [UUID: String]) -> JSONValue {
+        guard let ledger else { return .null }
+        let bytes = { (value: Int64) in JSONValue.number(Double(value)) }
+        let branches = ledger.flaps.filter { $0.sheet == sheet }
+            .map { cost in (names[cost.flap] ?? short(cost.flap), cost) }
+            .sorted { $0.0 < $1.0 }
+            .map { name, cost in
+                JSONValue.object([
+                    "branch": .string(name), "state": .string(cost.state.rawValue),
+                    "marginalBytes": bytes(cost.marginalBytes), "ownBytes": bytes(cost.ownBytes), "sharedBytes": bytes(cost.sharedBytes),
+                    "attributedBytes": bytes(cost.attributedBytes), "swappedBytes": bytes(cost.swappedBytes),
+                    "ksmMergedBytes": bytes(cost.ksmMergedBytes), "cpuPercent": .number((cost.cpuPercent * 10).rounded() / 10),
+                    "ownContainers": number(cost.ownContainers), "sharedContainers": number(cost.sharedContainers),
+                ])
+            }
+        var balloon = JSONValue.null
+        if let target = ledger.balloonTargetBytes, let configured = ledger.configuredBytes {
+            balloon = .object(["targetBytes": .number(Double(target)), "configuredBytes": .number(Double(configured)),
+                               "returnedBytes": .number(Double(configured - min(target, configured)))])
+        }
+        return .object([
+            "sampledAt": ledger.sampledAt.map(date) ?? .null,
+            "branches": .array(branches),
+            "ksm": ledger.ksm.map { .object(["pagesToScan": number($0.pagesToScan), "sleepMillisecs": number($0.sleepMillisecs),
+                                            "sharingPages": .number(Double(ledger.ksmSharingPages ?? 0))]) } ?? .null,
+            "zram": ledger.zram.map { .object(["enabled": .bool($0.enabled), "algorithm": .string($0.algorithm),
+                                              "originalBytes": .number(Double($0.originalBytes)),
+                                              "compressedBytes": .number(Double($0.compressedBytes)),
+                                              "memoryUsedBytes": .number(Double($0.memoryUsedBytes))]) } ?? .null,
+            "balloon": balloon,
+            "lastWakeMilliseconds": ledger.lastWakeMilliseconds.map(JSONValue.number) ?? .null,
+        ])
+    }
+
+    static func plies(_ plan: PlyPlan, names: [UUID: String], memory: (used: Int64, total: Int64, merged: Int64)?,
+                      costs: JSONValue = .null) -> JSONValue {
         let containers = plan.plies.filter { $0.kind == .container }
         let services = containers.reduce(0) { $0 + $1.flaps.count }
         return .object([
@@ -187,6 +226,7 @@ enum JSONView {
             "sharedServices": number(services - containers.count),
             "memory": memory.map { .object(["usedBytes": .number(Double($0.used)), "totalBytes": .number(Double($0.total)),
                                             "mergedBytes": .number(Double($0.merged))]) } ?? .null,
+            "costs": costs,
         ])
     }
 }

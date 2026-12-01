@@ -174,6 +174,8 @@ final class MCPServer {
              properties: ["project": project, "branches": strings("Branches à démarrer")], required: ["project", "branches"]),
         Tool(name: "stop_branches", description: "Arrêter des branches (toutes si la liste est vide).",
              properties: ["project": project, "branches": strings("Branches à arrêter")], required: ["project"]),
+        Tool(name: "branch_cost", description: "Coût des branches en marche d'un projet (lecture seule) : état (active, endormie), mémoire propre (coût marginal), part des services communs, mémoire compressée (zram), économisée (KSM), CPU ; ballon mémoire rendu à macOS.",
+             properties: ["project": project], required: ["project"]),
         Tool(name: "sandbox_create", description: "Tests e2e : démarrer une copie isolée d'une référence (volumes neufs, ports libres). Renvoie l'id et les URL des services.",
              properties: ["project": project, "ref": string("Référence (défaut : branche active)")], required: ["project"]),
         Tool(name: "sandbox_list", description: "Lister les bacs à sable en marche et leurs URL.", properties: [:], required: []),
@@ -385,6 +387,11 @@ final class MCPServer {
                 "containers": .number(Double(containers.count)),
                 "sharedServices": .number(Double(containers.reduce(0) { $0 + $1.flaps.count } - containers.count)),
             ])
+
+        case "branch_cost":
+            let sheet = try sheet(arguments)
+            let names = Dictionary(uniqueKeysWithValues: try origamist.portfolio.flaps(sheetID: sheet.id).map { ($0.id, $0.name) })
+            return JSONView.costs(FlapLedger.current(), sheet: sheet.id, names: names)
 
         case "sandbox_create":
             let sheet = try sheet(arguments)
