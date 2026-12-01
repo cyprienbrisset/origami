@@ -176,6 +176,18 @@ private let secrets = MemorySecretStore(["shop/npm-token": "npm-xyz"])
         "9000/tcp": .array([.object(["HostIp": .string("127.0.0.1"), "HostPort": .string("9000")])]),
         "80/tcp": .array([.object(["HostPort": .string("8000")])]),
         "81/tcp": .array([.object(["HostPort": .string("8001")])]),
-        "3000/tcp": .array([.object(["HostPort": .string("3000")])]),
+        "3000/tcp": .array([.object(["HostPort": .string("")])]),
     ]))
+}
+
+@Test func contradictoryBindingsAreRefused() {
+    let pattern = CreasePattern(kind: .full, facets: [Facet(kind: .container, name: "web", spec: .object([
+        "image": .string("nginx"), "ports": .array([.string("127.0.0.1:8080:80"), .string("8081:80")]),
+    ]))])
+    do {
+        _ = try PressPlan.make(project: "shop", sheetID: UUID(), flaps: [flap: "main"], active: flap, patterns: [flap: pattern], secrets: secrets)
+        Issue.record("liaisons contradictoires acceptées")
+    } catch {
+        #expect(error.localizedDescription.contains("plusieurs adresses"))
+    }
 }

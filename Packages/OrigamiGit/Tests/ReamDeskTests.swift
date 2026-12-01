@@ -99,3 +99,13 @@ private func read(_ path: String) -> String? { try? String(contentsOfFile: path,
     #expect(try ReamAddress.parse(repo.root).name == "repo")
     #expect(throws: OrigamiError.self) { try GitRepository.clone(repo.root, to: repo.base + "/x") }
 }
+
+@Test func aSubfolderOfAMonorepoKeepsItsPlaceInTheCopy() throws {
+    let repo = try TwoBranches()
+    try FileManager.default.createDirectory(atPath: repo.root + "/apps/api", withIntermediateDirectories: true)
+    try repo.commit("apps/api/app.txt", "api main", "api")
+    let desk = ReamDesk(reams: [Ream(sheetID: UUID(), name: "api", path: repo.root + "/apps/api")], cache: repo.base + "/cache")
+    let checkout = try desk.checkout(repository: "api", ref: "main")
+    #expect(checkout.path.hasSuffix("/apps/api"))
+    #expect(read(checkout.path + "/app.txt") == "api main")
+}

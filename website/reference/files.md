@@ -41,6 +41,8 @@ Supprimer `~/.origami/data/disk.img` efface toutes les images, tous les conteneu
 | Chemin | Contenu |
 |---|---|
 | `<dépôt>/origami.json` | Configuration de la branche, versionnée avec le code ([Lien Git](/collaboration/git)). Le nom se change avec `origami git link --file`. |
+| `~/Origami/<projet>/<dépôt>` | Dépôts clonés par [`origami import`](/reference/import) (autre dossier : `--dir`) |
+| `~/.origami/cache/sources/<dépôt>-<sha>` | Copie figée d'un commit, extraite pour construire une image (`ORIGAMI_SOURCE_CACHE`) |
 | `<dépôt>/.git/hooks/post-checkout` | Hook installé par `origami git hook install` : lance `origami git sync --quiet` |
 | `<dépôt>/.git/hooks/post-merge` | Idem, après un merge |
 | `<dépôt>/.git/hooks/post-commit` | Idem, après un commit |

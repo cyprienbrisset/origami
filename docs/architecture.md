@@ -34,11 +34,13 @@ L'application SwiftUI, la CLI `origami` et le serveur MCP sont trois façades su
 | `OrigamiDomain` | Modèle : `Sheet`, `Flap`, `Crease`, `CreasePattern`, `Facet`, `Sketch`, `Mount`, `InterlockRequest`, `Note`, `Review`, `Inspection` | Core |
 | `OrigamiDiff` | `Diagrammer` : diff par identité stable, champ par champ (`FoldDiagram`) | Domain |
 | `OrigamiMerge` | `Interlock` : fusion à trois voies, `Tear` (conflit) et `Mend` (résolution) | Diff |
-| `OrigamiBranching` | `Origamist` (façade), `CreaseGraph` (DAG), `Portfolio` (stockage abstrait), `Folio` (paquet d'export), `PlyPlanner`, `FoldLayout`, audit chaîné | Merge |
-| `OrigamiPersistence` | `SQLitePortfolio`, migrations incrémentales (schéma v6) | Branching |
-| `OrigamiEngine` | Client de l'API Docker sur socket Unix (`ContainerEngine`, `DockerEngine`), `PatternTracer` (import de conteneurs existants) | Core, Domain |
+| `OrigamiBranching` | `Origamist` (façade), `CreaseGraph` (DAG), `Portfolio` (stockage abstrait), `Folio` (paquet d'export), `PlyPlanner`, `FoldLayout`, `FoldMap` (schéma de connexion), audit chaîné | Merge |
+| `OrigamiPersistence` | `SQLitePortfolio`, migrations incrémentales (schéma v7) | Branching |
+| `OrigamiEngine` | Client de l'API Docker sur socket Unix (`ContainerEngine`, `DockerEngine`), construction d'images (`BuildContext`, `.dockerignore`, tar en flux), `PatternTracer` (import de conteneurs existants) | Core, Domain |
 | `OrigamiPress` | Matérialisation : `PressPlan`, `Press`, `Trial`, `Sandboxes`, coffre de secrets (Keychain) | Branching, Engine |
-| `OrigamiGit` | `GitRepository` (lecture par `git`, sans shell), `GitBridge` : branches Git ↔ branches Origami | Branching |
+| `OrigamiGit` | `GitRepository` (lecture par `git`, sans shell), `GitBridge` : branches Git ↔ branches Origami ; `ReamDesk` (commit d'un dépôt pour une construction), `ReamAddress`, clone | Branching |
+| `OrigamiPrecrease` | Pré-pliage : analyse de dépôts (Compose via Yams, Dockerfile, `.env`) en `Sketch` + `PrecreaseReport` ; `PrecreaseEdits` | Domain, Yams |
+| `OrigamiPrefold` | Import en trois temps pour la CLI et l'app : `Prefolder.prepare`, `Precreaser.analyze`, `Prefolder.apply` → `ImportOutcome` | Precrease, Git, Press |
 | `OrigamiVirtualization` | `Workshop` (VM), `WorkshopConfiguration`, `SocketRelay`, `PortForwarder` | Core |
 
 Chaque module a sa cible de tests (Swift Testing), ainsi que la CLI (`OrigamiCLITests` : sorties JSON et outils MCP). `./scripts/test.sh` lance l'ensemble.
@@ -63,6 +65,10 @@ Le code emprunte son vocabulaire à l'origami ; la CLI et l'interface parlent le
 | `Ply` / `PlyPlanner` | pli (service partagé ou propre) / planificateur |
 | `Press` | presse (applique un plan au moteur) |
 | `Workshop` | atelier (la VM) |
+| `Ream` / `ReamDesk` | dépôt de code lié à un projet / établi qui en fournit un commit |
+| `PaperStock` / `Precreaser` / `Precrease` | dépôt à analyser / analyse (pré-pliage) / configuration proposée et rapport |
+| `Prefolder` | import (préparer, analyser, créer) |
+| `FoldMap` | schéma de connexion d'une configuration |
 
 ## Versionnement
 
@@ -111,7 +117,7 @@ Un `Folio` est un projet relié en un fichier JSON (`.origami`). Son manifeste p
 
 ### Persistance
 
-`SQLitePortfolio` stocke projets, branches, commits, tags, demandes, notes, revues, essais et audit dans un seul fichier SQLite. Le schéma (v6) est migré pas à pas à l'ouverture. La v6 ajoute l'origine des forks (`sheets.origin_sheet_id`, `origin_name`) et la lignée des commits (`creases.lineage_id`, initialisée à l'identifiant pour les commits existants). La v5 est réservée à la description des dépôts de code d'un projet. Les dates sont stockées en `timeIntervalSinceReferenceDate` pour être restituées sans perte.
+`SQLitePortfolio` stocke projets, branches, commits, tags, demandes, notes, revues, essais et audit dans un seul fichier SQLite. Le schéma (v6) est migré pas à pas à l'ouverture. La v6 ajoute l'origine des forks (`sheets.origin_sheet_id`, `origin_name`) et la lignée des commits (`creases.lineage_id`, initialisée à l'identifiant pour les commits existants). La v7 ajoute la table `reams` (dépôts de code d'un projet : nom, chemin, adresse, branche suivie, SHA importé), créée avec `CREATE TABLE IF NOT EXISTS` pour qu'un catalogue déjà en v6 la reçoive. Les dates sont stockées en `timeIntervalSinceReferenceDate` pour être restituées sans perte.
 
 ## Exécution
 
@@ -138,6 +144,22 @@ Mesure : six conteneurs Python passent de 130 à 70 Mo, avec 0,2 Mo de mémoire 
 ### Secrets
 
 Les configurations ne contiennent que des noms (`secret:db-password`). `PressPlan` résout les valeurs au moment du démarrage depuis le trousseau macOS (service `dev.origami.secrets.<projet>`). Le démarrage échoue en listant toutes les valeurs manquantes. Les valeurs n'apparaissent jamais dans le catalogue, le diff, l'audit ni les sorties de la CLI.
+
+### Import et pré-pliage
+
+`Precreaser` lit des dépôts sans rien exécuter : chaque lecture passe par `PaperStock`, qui refuse tout chemin hors de la racine (`..`, chemin absolu, lien symbolique qui sort) et ne parcourt pas les dossiers de dépendances. Le YAML est lu par Yams en arbre (`FoldingPaper`) : taille bornée (1 Mio), profondeur bornée, nombre de nœuds borné **après** expansion des alias (contre les « billion laughs ») ; les scalaires restent du texte (`22:22` n'est pas un nombre sexagésimal). Les messages d'erreur YAML ne citent que la position, jamais la ligne.
+
+Les flans (`Blank`, un par service lu) sont assemblés : noms nettoyés, préfixés en cas de collision (dépôt, ou dossier dans un monorepo) avec réécriture des noms d'hôte dans l'environnement du même fichier ; services standard déduits (`Kit` : postgres, mysql, mongo, redis, rabbitmq) ou réutilisés si un service de la même famille d'image existe. Le registre des secrets (`SecretLedger`) remplace toute valeur sensible par `secret:<nom>` et toute recopie entière ou mot de passe d'URL de cette valeur ; les valeurs ne quittent jamais le registre. La configuration proposée est validée par `Sketch.crease` avant d'être rendue.
+
+`Prefolder` enchaîne l'import pour la CLI et l'app : `prepare` (adresses, clone `--depth 1` sans hook, progression), `Precreaser.analyze`, puis `apply` (retouches `PrecreaseEdits`, projet, commit, dépôts liés, secrets saisis rangés dans le coffre, construction service par service et démarrage).
+
+### Images construites
+
+`PressPlan.make` reçoit un `SourceDesk` (`ReamDesk` pour Git) : pour chaque service avec `spec.build`, il obtient le contenu du dépôt (dossier de travail, ou copie figée du commit résolu, extraite par `read-tree` + `checkout-index` sur un index temporaire), vérifie que le contexte reste dans le dépôt, calcule l'empreinte du contexte (`BuildContext` : `.dockerignore`, liens symboliques confinés) et en tire une étiquette déterministe. L'image fait partie de l'empreinte du conteneur : un nouveau commit ou un fichier modifié recrée le service. `Press.apply` construit (`POST /build`, contexte tar écrit dans un fichier puis envoyé par morceaux) seulement les images absentes, avant de créer les conteneurs. `spec.resources` devient `Memory`, `MemorySwap` et `NanoCpus`.
+
+### Schéma de connexion
+
+`FoldMap.make` (pur, déterministe) transforme une configuration en nœuds et arêtes typées : HTTP depuis le Mac pour chaque port relayé (TCP publié sur toutes les interfaces de la VM ; une adresse d'écoute le garde interne), connexions déduites des variables d'environnement qui désignent un autre service comme hôte (URL, `hôte:port`, ou valeur entière d'une variable d'hôte), dépendances, volumes (partagés ou non) et secrets consommés. La disposition range les services par profondeur d'appel (plus long chemin, borné pour les cycles) entre le Mac et les données, puis ordonne chaque colonne par barycentre de ses voisins. `origami graph` la rend en texte, JSON, Mermaid ou dot ; l'outil MCP `project_graph` la renvoie en JSON.
 
 ### Essais d'exécution et bacs à sable
 

@@ -3,6 +3,7 @@ import Foundation
 import OrigamiBranching
 import OrigamiCore
 import OrigamiEngine
+import OrigamiGit
 import OrigamiPress
 
 /// Écrit une valeur en JSON lisible sur la sortie standard (pour les scripts, la CI et les IA).
@@ -44,7 +45,8 @@ struct SandboxCommand: AsyncParsableCommand {
             let ref = try targetFlap(reference, origamist, sheet)
             let pattern = try origamist.pattern(at: ref, in: sheet)
             let info = try await Sandboxes(engine: try origamiEngine())
-                .create(project: sheet.name, ref: ref, pattern: pattern, secrets: KeychainSecretStore())
+                .create(project: sheet.name, ref: ref, pattern: pattern, secrets: KeychainSecretStore(),
+                        sources: try ReamDesk.forProject(origamist, sheet))
             if json { try printJSON(info) } else { describe(info) }
         }
     }

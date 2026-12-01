@@ -51,16 +51,27 @@ final class SecretLedger {
     }
 
     private var valueByName: [String: String] = [:]
+    /// Secrets dont la valeur vient d'une variable sensible (PASSWORD, SECRET, TOKEN, KEY…) ou d'un
+    /// mot de passe d'URL : toute recopie de cette valeur, quelle que soit sa longueur, est remplacée.
+    private var sensitiveNames: Set<String> = []
     private(set) var uses: Set<Use> = []
 
-    /// Enregistre une valeur sensible et renvoie le nom du secret qui la remplace. Un même nom
-    /// avec une autre valeur reçoit un nom distinct, préfixé par `owner`.
-    func register(variable: String, value: String?, owner: String, usage: String) -> String {
+    /// Enregistre une valeur et renvoie le nom du secret qui la remplace. Un même nom avec une autre
+    /// valeur reçoit un nom distinct, préfixé par `owner`. `sensitive` : la valeur vient d'une variable
+    /// sensible (cas général) ; sinon, une valeur égale ailleurs n'est pas considérée comme une fuite.
+    func register(variable: String, value: String?, owner: String, usage: String, sensitive: Bool = true) -> String {
+        // Même valeur déjà connue : même secret (un mot de passe recopié n'en fait pas deux).
+        if let value, let existing = name(forValue: value) {
+            if sensitive { sensitiveNames.insert(existing) }
+            uses.insert(Use(name: existing, usage: usage))
+            return existing
+        }
         var name = Watermark.secretName(variable)
         if let value, !value.isEmpty, let known = valueByName[name], known != value {
             name = Watermark.secretName("\(owner)-\(variable)")
         }
         if let value, !value.isEmpty, valueByName[name] == nil { valueByName[name] = value }
+        if sensitive { sensitiveNames.insert(name) }
         uses.insert(Use(name: name, usage: usage))
         return name
     }
@@ -69,18 +80,19 @@ final class SecretLedger {
         uses.insert(Use(name: name, usage: usage))
     }
 
-    /// Secret dont la valeur est exactement `value`, s'il existe.
-    func name(forValue value: String) -> String? {
+    /// Secret dont la valeur est exactement `value`, s'il existe (`sensitiveOnly` : parmi ceux qui
+    /// viennent d'une variable sensible).
+    func name(forValue value: String, sensitiveOnly: Bool = false) -> String? {
         guard !value.isEmpty else { return nil }
-        return valueByName.filter { $0.value == value }.keys.sorted().first
+        return valueByName.filter { $0.value == value && (!sensitiveOnly || sensitiveNames.contains($0.key)) }.keys.sorted().first
     }
 
-    /// Remplace dans un texte les valeurs connues aux positions où un secret se trouve d'ordinaire :
-    /// mot de passe d'une URL, et valeur entière pour un argument de commande (`--requirepass x`).
-    /// Une variable ordinaire égale à un mot de passe (`POSTGRES_USER=postgres`) n'est pas touchée.
-    func scrub(_ text: String, variable: String, owner: String, usage: String, wholeValue: Bool = false) -> String {
+    /// Remplace dans un texte les valeurs secrètes recopiées : valeur entière égale à un secret venu
+    /// d'une variable sensible (quelle que soit sa longueur : `DB_PASS_COPY=pw1`, `--requirepass x`),
+    /// et mot de passe d'une URL. La décision tient à l'origine du secret, jamais à la longueur.
+    func scrub(_ text: String, variable: String, owner: String, usage: String) -> String {
         if text.hasPrefix("secret:") { return text }
-        if wholeValue, text.count >= 6, let name = name(forValue: text) {
+        if let name = name(forValue: text, sensitiveOnly: true) {
             use(name, usage: usage)
             return "secret:\(name)"
         }

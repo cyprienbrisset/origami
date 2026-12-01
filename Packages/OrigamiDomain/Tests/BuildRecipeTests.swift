@@ -56,15 +56,36 @@ private func container(_ spec: [String: JSONValue]) -> CreasePattern {
     #expect(throws: OrigamiError.self) { try container(["resources": .object(["gpu": .string("1")])]).validate() }
 }
 
-@Test func publishedPortsParse() {
-    #expect(PublishedPort.parse(.string("8080:80")) == [PublishedPort(host: 8080, container: 80)])
-    #expect(PublishedPort.parse(.string("127.0.0.1:8080:80/udp")) == [PublishedPort(bindAddress: "127.0.0.1", host: 8080, container: 80, proto: "udp")])
-    #expect(PublishedPort.parse(.string("[::1]:8080:80")) == [PublishedPort(bindAddress: "::1", host: 8080, container: 80)])
-    #expect(PublishedPort.parse(.number(443)) == [PublishedPort(host: 443, container: 443)])
-    #expect(PublishedPort.parse(.string("9000-9001:80-81"))?.map(\.host) == [9000, 9001])
-    #expect(PublishedPort.parse(.string("9000:80-81"))?.map(\.container) == [80, 81])
-    for bad: JSONValue in [.string("x"), .string("70000:80"), .string("1-50:1-50"), .string("80:80/icmp"), .number(1.5), .bool(true)] {
-        #expect(PublishedPort.parse(bad) == nil)
+@Test func portTabsParse() {
+    #expect(PortTab.parse(.string("8080:80")) == [PortTab(host: 8080, container: 80)])
+    #expect(PortTab.parse(.string("127.0.0.1:8080:80/udp")) == [PortTab(bindAddress: "127.0.0.1", host: 8080, container: 80, proto: "udp")])
+    #expect(PortTab.parse(.string("[::1]:8080:80")) == [PortTab(bindAddress: "::1", host: 8080, container: 80)])
+    // Port du conteneur seul : port libre de l'hôte, comme Compose.
+    #expect(PortTab.parse(.number(443)) == [PortTab(host: nil, container: 443)])
+    #expect(PortTab.parse(.string("80")) == [PortTab(host: nil, container: 80)])
+    #expect(PortTab.parse(.string("9000-9001:80-81"))?.map(\.host) == [9000, 9001])
+    #expect(PortTab.parse(.string("9000:80-81"))?.map(\.container) == [80, 81])
+    for bad: JSONValue in [.string("x"), .string("70000:80"), .string("1-50:1-50"), .string("80:80/icmp"), .number(1.5), .bool(true),
+                           .string("localhost:8080:80"), .string("999.1.1.1:8080:80"), .string("[fe80::1%en0]:8080:80"), .string("[::1:8080:80")] {
+        #expect(PortTab.parse(bad) == nil, "\(bad)")
     }
-    #expect(PublishedPort(host: 1, container: 1).isRelayed && !PublishedPort(bindAddress: "127.0.0.1", host: 1, container: 1).isRelayed)
+}
+
+@Test func wildcardAddressesAreNormalized() {
+    for wildcard in ["", "0.0.0.0", "::", "::0", "0:0:0:0:0:0:0:0", "::ffff:0.0.0.0"] {
+        #expect(PortTab.normalizedAddress(wildcard) == .some(nil), "\(wildcard)")
+        #expect(PortTab.parse(.string("[\(wildcard)]:8080:80"))?.first?.isRelayed == true || wildcard.isEmpty, "\(wildcard)")
+    }
+    #expect(PortTab.normalizedAddress("127.000.000.001") == nil || PortTab.normalizedAddress("127.000.000.001") == .some("127.0.0.1"))
+    #expect(PortTab.normalizedAddress("0:0:0:0:0:0:0:1") == .some("::1"))
+    #expect(PortTab.normalizedAddress("pas-une-adresse") == nil)
+    #expect(PortTab.parse(.string("0.0.0.0:8080:80"))?.first?.bindAddress == nil)
+    #expect(PortTab.parse(.string("127.0.0.1:8080:80"))?.first?.isRelayed == false)
+}
+
+@Test func contradictoryAddressesForOnePortAreReported() {
+    let tabs = ["127.0.0.1:8080:80", "8080:80", "9000:90", "9001:90"].compactMap { PortTab.parse(.string($0)) }.flatMap { $0 }
+    #expect(PortTab.conflict(in: tabs)?.contains("80/tcp") == true)
+    let fine = ["9000:90", "9001:90", "[::]:7000:70", "0.0.0.0:7001:70"].compactMap { PortTab.parse(.string($0)) }.flatMap { $0 }
+    #expect(PortTab.conflict(in: fine) == nil)
 }

@@ -26,6 +26,7 @@ Dans les exemples ci-dessous, seul le contenu de `arguments` et le texte du rés
 | [`commit_config`](#commit-config) | `project`, `branch`, `config`, `message` | `{commit, changes}` | non |
 | [`diff`](#diff) | `project`, `from`, `to` | `[{resource, change, fields}]` | non |
 | [`history`](#history) | `project`, `ref?`, `limit?` | `[{commit, message, author, kind, date}]` | non |
+| [`project_graph`](#project-graph) | `project`, `ref?` | `{nodes, edges, columns, width, height}` | non (le SHA construit est ajouté si le moteur tourne) |
 | [`start_branches`](#start-branches) | `project`, `branches` | `{running, created, removed, containers, sharedServices}` | oui |
 | [`stop_branches`](#stop-branches) | `project`, `branches?` | `{running}` | oui |
 | [`sandbox_create`](#sandbox-create) | `project`, `ref?` | `{id, project, ref, services}` | oui |
@@ -205,6 +206,29 @@ Différences entre deux références, ressource par ressource et champ par champ
 ```
 
 `kind` vaut `root`, `normal`, `merge`, `revert` ou `restore`. Les commits sont du plus récent au plus ancien.
+
+### project_graph {#project-graph}
+
+Schéma de connexion d'une configuration, en lecture seule (voir [Import et architecture](/concepts/import#schema)).
+
+| Argument | Type | Obligatoire | Défaut | Rôle |
+|---|---|---|---|---|
+| `project` | chaîne | oui | — | Projet |
+| `ref` | chaîne | non | branche active | Référence |
+
+```json
+{"columns":4,"height":120,"width":780,
+ "nodes":[{"id":"mac","kind":"mac","name":"Mac","column":0,"row":0,"x":0,"y":0,"ports":[],"invalidPorts":[]},
+          {"id":"container/api","kind":"service","name":"api","column":1,"row":0,"x":260,"y":0,
+           "build":{"repository":"back","ref":"feature/x","context":"api","dockerfile":"Dockerfile","sha":"3f9a1c2e…"},
+           "ports":[{"host":8080,"container":8080,"proto":"tcp","relayed":true,"url":"http://localhost:8080"}],
+           "url":"http://localhost:8080","resources":{"memory":"512Mi","cpu":"0.5","memoryBytes":536870912,"nanoCPUs":500000000},"invalidPorts":[]},
+          {"id":"container/db","kind":"datastore","name":"db","image":"postgres:17-alpine","column":2,"row":0,"x":520,"y":0,"ports":[],"invalidPorts":[]}],
+ "edges":[{"id":"http:mac->api:8080","from":"mac","to":"container/api","kind":"http","port":8080,"scheme":"http"},
+          {"id":"network:api->db:DATABASE_URL","from":"container/api","to":"container/db","kind":"network","variable":"DATABASE_URL","port":5432,"scheme":"postgres"}]}
+```
+
+Nœuds : `mac`, `service`, `datastore`, `volume`, `secret`. Arêtes : `http`, `network`, `dependsOn`, `volume` (`path`, `shared`), `secret` (`variable`). Un port publié sur une adresse précise a `relayed: false` et pas d'URL.
 
 ## Exécution
 

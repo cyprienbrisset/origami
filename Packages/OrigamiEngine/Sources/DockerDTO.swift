@@ -1,4 +1,5 @@
 import Foundation
+import OrigamiDomain
 
 // Structures de décodage de l'API Docker Engine (noms de champs imposés par l'API).
 
@@ -65,10 +66,12 @@ struct ContainerDTO: Decodable {
     let Created: Date
 
     var model: Container {
-        // Docker publie souvent chaque port deux fois (IPv4 et IPv6) : on dédoublonne.
+        // Docker publie souvent chaque port deux fois (IPv4 et IPv6, toutes interfaces) : on dédoublonne,
+        // sans confondre une écoute limitée à une adresse avec une écoute sur toutes les interfaces.
         var seen = Set<String>()
         let ports = (Ports ?? []).compactMap { port -> PublishedPort? in
-            let key = "\(port.PrivatePort)/\(port.PublicPort ?? 0)/\(port.Type)"
+            let address = PortTab.normalizedAddress(port.IP).map { $0 ?? "*" } ?? (port.IP ?? "?")
+            let key = "\(address)/\(port.PrivatePort)/\(port.PublicPort ?? 0)/\(port.Type)"
             guard seen.insert(key).inserted else { return nil }
             return PublishedPort(privatePort: port.PrivatePort, publicPort: port.PublicPort, proto: port.Type, hostIP: port.IP)
         }

@@ -4,7 +4,7 @@ description: Référence complète du format de configuration d'Origami — ress
 
 # Format de configuration
 
-Une configuration décrit tout un environnement : une liste de **ressources** (`facets`). C'est le format qu'affiche `origami show`, qu'accepte `origami commit -f`, que lit le [lien Git](/collaboration/git) dans `origami.json`, et qu'échangent les outils MCP `show_config` et `commit_config`.
+Une configuration décrit tout un environnement : une liste de **ressources** (`facets`). C'est le format qu'affiche `origami show`, qu'accepte `origami commit -f`, que lit le [lien Git](/collaboration/git) dans `origami.json`, que produit [`origami import`](/concepts/import), et qu'échangent les outils MCP `show_config` et `commit_config`.
 
 ::: warning Un commit remplace toute la configuration
 Le fichier passé à `origami commit` est la configuration **complète** de la branche. Une ressource absente du fichier est supprimée. Partez toujours de `origami show`, modifiez, puis commitez l'ensemble.
@@ -77,15 +77,19 @@ Les types Kubernetes se versionnent, se comparent et se fusionnent comme les aut
 
 | Champ | Forme | Effet |
 |---|---|---|
-| `image` | `"nom:tag"` | image à exécuter ; obligatoire en pratique |
+| `image` | `"nom:tag"` | image à exécuter ; obligatoire sauf si `build` est présent |
+| `build` | `{"source": {"repo", "ref"}, "context", "dockerfile", "args", "target"}` | image construite depuis un dépôt lié au projet |
 | `ports` | `["hôte:conteneur/proto"]` | ports publiés sur `localhost` du Mac |
 | `env` | `{"CLÉ": "valeur"}` | variables d'environnement |
 | `command` | `["arg", …]` | remplace la commande de l'image |
+| `entrypoint` | `["/bin/run", …]` | remplace le point d'entrée de l'image |
 | `mounts` | `{"/chemin/conteneur": montage}` | volumes et dossiers du Mac |
 | `restart` | `"no"`, `"always"`, `"unless-stopped"`, `"on-failure"` | politique de redémarrage Docker |
+| `healthcheck` | `{"test", "interval", "timeout", "retries", "startPeriod"}` | santé du service |
+| `resources` | `{"memory": "512Mi", "cpu": "0.5"}` | limites de mémoire et de CPU |
 | `sharing` | `"shared"` ou `"isolated"` | force ou interdit le partage entre branches |
 
-D'autres clés peuvent figurer dans `spec` (par exemple `resources`) : elles sont versionnées, comparées et fusionnées, mais le moteur ne les interprète pas aujourd'hui.
+D'autres clés peuvent figurer dans `spec` : elles sont versionnées, comparées et fusionnées, mais le moteur ne les interprète pas.
 
 ### `image`
 
@@ -98,10 +102,12 @@ L'image est tirée par le moteur au premier démarrage. Changer d'image change l
 ### `ports`
 
 ```json
-"ports": ["8080:80/tcp", "5432:5432"]
+"ports": ["8080:80/tcp", "5432:5432", "127.0.0.1:9229:9229", "8000-8002:8000-8002", "3000"]
 ```
 
-- `hôte:conteneur`, protocole `tcp` par défaut.
+- `hôte:conteneur`, protocole `tcp` par défaut ; une plage publie jusqu'à 20 ports.
+- Un port seul (`"3000"` ou `3000`) est publié, comme dans Compose, sur un port libre de l'hôte.
+- Une adresse d'écoute précise (`127.0.0.1:…`, `[::1]:…`, validée) garde le port dans la VM : il n'est pas relayé sur le Mac. `0.0.0.0`, `::` et leurs variantes valent « toutes les interfaces ». Un même port du conteneur publié sur deux adresses différentes est refusé.
 - Seule la **branche active** publie ses ports canoniques sur le Mac. Les autres branches en marche tournent sans publier de port, pour éviter les collisions.
 - Dans un [bac à sable](/ai/sandboxes), chaque port déclaré est publié sur un port libre choisi par le moteur, et l'URL est renvoyée.
 
@@ -153,6 +159,61 @@ Les dossiers du Mac sont accessibles parce que le dossier personnel est partagé
 ::: warning
 Un montage du Mac est une donnée sensible : un agent MCP ne peut pas en ajouter, et un essai d'exécution refuse un montage que la branche cible n'a pas déjà. Voir [Garde-fous](/ai/guardrails).
 :::
+
+### `build` {#build}
+
+```json
+"build": {
+  "source": { "repo": "back", "ref": "feature/x" },
+  "context": "apps/api",
+  "dockerfile": "Dockerfile",
+  "args": { "NODE_VERSION": "22", "NPM_TOKEN": "secret:npm-token" },
+  "target": "runtime"
+}
+```
+
+| Clé | Rôle | Défaut |
+|---|---|---|
+| `source.repo` | dépôt lié au projet par [`origami import`](/concepts/import) | l'unique dépôt du projet |
+| `source.ref` | branche, tag ou SHA à construire | dossier de travail, tel qu'il est |
+| `context` | dossier du contexte, relatif au dépôt | `.` |
+| `dockerfile` | Dockerfile, relatif au contexte | `Dockerfile` |
+| `args` | arguments de construction ; `secret:<nom>` accepté | — |
+| `target` | étape d'un Dockerfile multi-étapes | dernière étape |
+
+- Le contexte et le Dockerfile restent dans le dépôt : `..`, chemin absolu ou lien symbolique qui sort sont refusés. `.dockerignore` est respecté.
+- Avec `ref`, le commit est résolu (branche distante suivie, puis locale, puis tag ; `git fetch` de la seule référence si elle manque) et copié dans `~/.origami/cache/sources`, sans toucher à votre dossier de travail.
+- L'image reçoit l'étiquette `origami/<projet>-<service>:<sha>-<empreinte>` : elle n'est reconstruite que si le commit ou le contenu du contexte change, et le conteneur est alors recréé. Le dépôt, la référence et le SHA construits sont visibles dans les étiquettes du conteneur et dans `origami graph`.
+- Changer `ref` est un commit ordinaire : chaque branche Origami peut construire chaque service depuis sa propre branche Git (`origami service ref api feature/x`).
+
+### `entrypoint`
+
+```json
+"entrypoint": ["/docker-entrypoint.sh", "--verbose"]
+```
+
+Tableau d'arguments, sans shell ; remplace le point d'entrée de l'image.
+
+### `healthcheck`
+
+```json
+"healthcheck": { "test": ["CMD-SHELL", "pg_isready -U app"], "interval": "5s", "timeout": "3s", "retries": 5, "startPeriod": "20s" }
+```
+
+Durées en `ms`, `s`, `m`, `h` (combinables : `1m30s`). Un service en mauvaise santé fait échouer un [essai d'exécution](/collaboration/checks).
+
+### `resources` {#resources}
+
+```json
+"resources": { "memory": "512Mi", "cpu": "0.5" }
+```
+
+| Clé | Unités | Effet |
+|---|---|---|
+| `memory` | `Ki`, `Mi`, `Gi`, `Ti` (puissances de 2), `k`, `M`, `G`, `T` (puissances de 10), `m`, `g` (comme Docker) ; 6 Mio au moins | `Memory` et `MemorySwap` (pas de swap au-delà) |
+| `cpu` | nombre de CPU (`2`, `0.5`) ou millièmes (`500m`) | `NanoCpus` |
+
+Une unité inconnue refuse le commit avec un message explicite (`spec.resources.memory illisible « 1 tonne »`). Changer une limite recrée le conteneur.
 
 ### `restart`
 
@@ -238,6 +299,9 @@ Chaque commit est validé avant d'être enregistré. Les erreurs commencent par 
 | `dépendance inconnue « … »` / `dépendance ambiguë « … »` | `dependsOn` incorrect |
 | `container/api dépend d'elle-même` | auto-dépendance |
 | `dépendance circulaire : …` | cycle de dépendances |
+| `container/api : spec.build.context doit rester dans le dépôt` | contexte ou Dockerfile hors du dépôt |
+| `container/api : référence Git invalide « … »` | `source.ref` qui ressemble à une option ou à une expression de révision |
+| `container/api : spec.resources.memory illisible « … »` | unité de mémoire ou de CPU inconnue |
 
 Un fichier syntaxiquement incorrect (JSON invalide, `kind` inconnu) est refusé avant la validation.
 

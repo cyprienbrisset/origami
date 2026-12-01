@@ -9,8 +9,8 @@ Conteneurs sur Mac, branches, diff, demandes de fusion et bacs à sable pour les
 [![Swift 6](https://img.shields.io/badge/Swift-6-DE7A2E?style=flat-square&logo=swift&logoColor=white)](Package.swift)
 [![Intel & Apple Silicon](https://img.shields.io/badge/Intel%20%26%20Apple%20Silicon-oui-2C8FC9?style=flat-square)](#installation)
 [![Docker API](https://img.shields.io/badge/Docker%20API-1.51-2A4D9E?style=flat-square&logo=docker&logoColor=white)](https://cyprienbrisset.github.io/origami/engine/docker)
-[![MCP](https://img.shields.io/badge/MCP-24%20outils-7A4E9E?style=flat-square)](https://cyprienbrisset.github.io/origami/ai/tools)
-[![Tests](https://img.shields.io/badge/tests-135%20réussis-3F8F4E?style=flat-square)](scripts/test.sh)
+[![MCP](https://img.shields.io/badge/MCP-25%20outils-7A4E9E?style=flat-square)](https://cyprienbrisset.github.io/origami/ai/tools)
+[![Tests](https://img.shields.io/badge/tests-212%20réussis-3F8F4E?style=flat-square)](scripts/test.sh)
 [![Statut](https://img.shields.io/badge/statut-alpha-D39A12?style=flat-square)](https://cyprienbrisset.github.io/origami/help/roadmap)
 
 [Documentation](https://cyprienbrisset.github.io/origami/) · [Prise en main](https://cyprienbrisset.github.io/origami/guide/quick-start) · [Référence](https://cyprienbrisset.github.io/origami/reference/cli) · [Tests e2e](https://cyprienbrisset.github.io/origami/ai/e2e) · [Pour les IA](https://cyprienbrisset.github.io/origami/ai/overview) · [Architecture](https://cyprienbrisset.github.io/origami/help/architecture) · [PRD](docs/PRD.md)
@@ -37,9 +37,10 @@ Docker Desktop et OrbStack font tourner des conteneurs. Origami fait la même ch
 | **Moteur autonome** | VM Alpine via Virtualization.framework, Docker 28 dans l'invité, API Docker sur `~/.origami/run/docker.sock` (compatible `docker` et Compose), ports relayés sur `localhost`, dossier personnel partagé en virtiofs |
 | **Versionnement** | Projets, branches, commits immuables, tags, diff champ par champ, fusion à trois voies avec résolution des conflits, `revert` et `restore`, audit chaîné SHA-256 |
 | **Lien Git** | `origami.json` dans le dépôt de code : chaque `git commit` ou `git checkout` est suivi par Origami grâce aux hooks |
+| **Import GitHub** | `origami import owner/repo…` : architecture déduite des fichiers Compose et Dockerfile (monorepo et multi-repo, bases déduites, secrets jamais copiés), images construites depuis la branche Git de chaque service, schéma de connexion (`origami graph`) |
 | **Logique GitHub** | Demandes de fusion avec vérifications (conflits, validité, essai d'exécution, revues), commentaires sur une ressource, approbation, changements demandés, branches protégées |
 | **Mutualisation** | Plis partagés entre branches, volumes clonés à la divergence, mémoire dense (KSM et ASLR désactivée : 6 conteneurs Python passent de 130 à 70 Mo) |
-| **Accès IA** | Serveur MCP (`origami mcp`, 24 outils), bacs à sable éphémères avec URL, sorties JSON, actions signées `agent:<nom>` |
+| **Accès IA** | Serveur MCP (`origami mcp`, 25 outils), bacs à sable éphémères avec URL, sorties JSON, actions signées `agent:<nom>` |
 | **Interface** | App SwiftUI, direction **Sumi-e** (encre de nuit, or, sceaux), graphe en notation de pliage, schéma de connexion des services à la Railway, barre des menus, onboarding, animation de lancement |
 | **Secrets** | Trousseau macOS ; la configuration ne contient que des noms (`secret:db-password`) |
 
@@ -111,12 +112,12 @@ OrigamiApp · origami (CLI) · origami mcp
         origami-engine ── vsock ──► VM Alpine : dockerd, origami-runc, KSM
 ```
 
-Neuf modules Swift, chacun avec ses tests. Le détail est dans [Architecture](https://cyprienbrisset.github.io/origami/help/architecture).
+Douze modules Swift, chacun avec ses tests. Le détail est dans [Architecture](https://cyprienbrisset.github.io/origami/help/architecture).
 
 ## Développement
 
 ```bash
-./scripts/test.sh                                   # 135 tests (Swift Testing)
+./scripts/test.sh                                   # 212 tests (Swift Testing)
 ./scripts/demo.sh /tmp/demo.sqlite                  # catalogue de démonstration
 open -n --env ORIGAMI_PORTFOLIO=/tmp/demo.sqlite build/Origami.app
 ```
