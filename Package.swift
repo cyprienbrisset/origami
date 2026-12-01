@@ -41,6 +41,11 @@ let package = Package(
             dependencies: ["OrigamiCore", "OrigamiDomain", .product(name: "Yams", package: "Yams")],
             path: "Packages/OrigamiPrecrease/Sources"
         ),
+        .target(
+            name: "OrigamiPrefold",
+            dependencies: ["OrigamiCore", "OrigamiDomain", "OrigamiBranching", "OrigamiEngine", "OrigamiPress", "OrigamiPrecrease", "OrigamiGit"],
+            path: "Packages/OrigamiPrefold/Sources"
+        ),
         .executableTarget(
             name: "origami-engine",
             dependencies: [
@@ -77,6 +82,7 @@ let package = Package(
                 "OrigamiPress",
                 "OrigamiGit",
                 "OrigamiPrecrease",
+                "OrigamiPrefold",
                 .product(name: "ArgumentParser", package: "swift-argument-parser"),
             ],
             path: "CLI/origami"
@@ -101,6 +107,7 @@ let package = Package(
         .testTarget(name: "OrigamiCoreTests", dependencies: ["OrigamiCore"], path: "Packages/OrigamiCore/Tests"),
         .testTarget(name: "OrigamiCLITests", dependencies: ["origami"], path: "CLI/Tests"),
         .testTarget(name: "OrigamiPrecreaseTests", dependencies: ["OrigamiPrecrease"], path: "Packages/OrigamiPrecrease/Tests"),
+        .testTarget(name: "OrigamiPrefoldTests", dependencies: ["OrigamiPrefold"], path: "Packages/OrigamiPrefold/Tests"),
         .testTarget(name: "OrigamiGitTests", dependencies: ["OrigamiGit"], path: "Packages/OrigamiGit/Tests"),
         .testTarget(name: "OrigamiEngineTests", dependencies: ["OrigamiEngine"], path: "Packages/OrigamiEngine/Tests"),
         .testTarget(
