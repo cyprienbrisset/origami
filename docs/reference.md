@@ -26,6 +26,7 @@ Une **référence** désigne une branche, un tag ou un commit (identifiant compl
 | `origami branch delete <nom> [-y]` | Supprime une branche ; l'historique atteignable est conservé |
 | `origami branch protect <nom> [--off]` | Protège une branche : pas de commit direct, merges confirmés |
 | `origami checkout <branche>` | Change de branche active |
+| `origami checkout -b <branche> <tag\|commit> [--with-data]` | Crée une branche depuis une référence et l'active ; avec `--with-data`, la démarre sur l'instantané de données de cette référence |
 
 ### Versions
 
@@ -38,7 +39,10 @@ Une **référence** désigne une branche, un tag ou un commit (identifiant compl
 | `origami diff <de> [<vers>] [--json]` | Différences ressource par ressource, champ par champ |
 | `origami merge <source> [--into <cible>] [--resolve <id>=source\|target\|delete\|<JSON>] [--dry-run] [-y]` | Fusion à trois voies |
 | `origami revert <réf> [-b <branche>] [--resolve …] [-y]` | Annule un commit par un nouveau commit |
-| `origami restore <réf> [-b <branche>] [-y]` | Revient à la configuration d'un commit par un nouveau commit |
+| `origami restore <réf> [-b <branche>] [--with-data] [-y]` | Revient à la configuration d'un commit par un nouveau commit ; avec `--with-data`, remet aussi les données figées de ce commit (volumes propres à la branche ; un volume partagé n'est jamais touché) |
+| `origami snapshot [<branche>] [-m …] [--json]` | Fige en lecture seule les volumes d'une branche en marche (instantanés btrfs), rattachés à son commit courant ; point de contrôle Postgres avant l'instantané |
+| `origami snapshot list [--json]` | Instantanés de données : identifiant, commit, branche, volumes, taille exclusive |
+| `origami snapshot delete <id\|réf>` | Supprime un instantané et ses sous-volumes |
 | `origami tag [<nom> [<réf>]]` | Liste les tags, ou marque un commit |
 | `origami audit` | Journal d'audit chaîné (SHA-256) |
 
@@ -97,8 +101,8 @@ Ce que lit l'analyse (rien n'est exécuté, rien n'est lu hors du dépôt, fichi
 |---|---|
 | `origami request [list] [--all] [--json]` | Liste les demandes |
 | `origami request open <source> [--into <cible>] [--title …] [--message …]` | Ouvre une demande |
-| `origami request show <n> [--json]` | Changements, vérifications, discussion |
-| `origami request test <n>` | Essai d'exécution de l'environnement fusionné |
+| `origami request show <n> [--json]` | Changements, vérifications (dont `schema` : diff de schéma des bases Postgres des deux branches en marche, informatif), discussion |
+| `origami request test <n> [--with-data]` | Essai d'exécution de l'environnement fusionné ; avec `--with-data`, sur un instantané des données de la cible en marche, accordé seulement si la configuration essayée est identique à celle de la cible (sinon volumes neufs, et l'essai le dit) |
 | `origami request comment <n> --message … [--facet container/api]` | Commente, éventuellement sur une ressource |
 | `origami request approve <n>` / `request-changes <n>` | Revue |
 | `origami request merge <n> [--resolve …] [-y]` | Fusionne |
@@ -140,7 +144,8 @@ Les commandes de lecture acceptent `--json`. La sortie est un document JSON inde
 | `diff` | `[{resource, change, renamedFrom, fields: [{path, before, after}]}]` ; `change` vaut `added`, `removed` ou `modified` |
 | `branch list` | `[{name, active, protected, head, message, date}]` |
 | `request list` | `[{number, title, status, source, target, author, createdAt, updatedAt, mergedCommit}]` |
-| `request show` | comme `request list`, plus `body`, `checks: [{id, title, status, detail}]`, `notes: [{author, body, facet, date}]`, `reviews: [{author, verdict, body, date}]`, `changes` et `conflicts: [{id, kind, base, source, target}]` (`null` si la demande n'est plus ouverte) |
+| `request show` | comme `request list`, plus `body`, `checks: [{id, title, status, detail}]`, `notes: [{author, body, facet, date}]`, `reviews: [{author, verdict, body, date}]`, `changes` et `conflicts: [{id, kind, base, source, target}]` (`null` si la demande n'est plus ouverte), `schema: [{service, compared, added, removed} \| {service, compared: false, reason}]` (`null` sans base Postgres) ; le statut d'une vérification peut valoir `info` (n'empêche pas la fusion) |
+| `snapshot list` | `[{id, commit, branch, message, author, date, volumes, exclusiveBytes, notes}]` (`exclusiveBytes` : `null` si le moteur est arrêté) |
 | `git status` | `{repository, file, branches: [{git, branch, state, reason, commit: {sha, subject, author} \| null}]}` ; `state` vaut `inSync`, `changed`, `new`, `noFile` ou `invalid` |
 | `plies` | `{running, plies: [{service, shared, branches}], containers, services, sharedServices, memory: {usedBytes, totalBytes, mergedBytes} \| null, costs: <coûts> \| null}` |
 | `cost` | `<coûts>` = `{sampledAt, branches: [{branch, state, marginalBytes, ownBytes, sharedBytes, attributedBytes, swappedBytes, ksmMergedBytes, cpuPercent, ownContainers, sharedContainers}], ksm: {pagesToScan, sleepMillisecs, sharingPages} \| null, zram: {enabled, algorithm, originalBytes, compressedBytes, memoryUsedBytes} \| null, balloon: {targetBytes, configuredBytes, returnedBytes} \| null, lastWakeMilliseconds}`, ou `null` sans relevé récent du moteur ; `state` vaut `active` ou `endormie` |
@@ -151,7 +156,7 @@ Un `<commit>` vaut `{commit, id, lineage, message, author, kind, date, parents, 
 
 | Commande | Effet |
 |---|---|
-| `origami sandbox up [<réf>] [--json]` | Crée un bac à sable et renvoie ses URL |
+| `origami sandbox up [<réf>] [--with-data <branche>] [--json]` | Crée un bac à sable et renvoie ses URL ; `--with-data` part d'un instantané des volumes de la branche en marche, refusé si la configuration diffère de la sienne |
 | `origami sandbox list [--json]` | Liste les bacs à sable |
 | `origami sandbox down <id> \| --all` | Supprime un ou tous les bacs à sable |
 | `origami mcp` | Serveur MCP sur stdio ([llm.md](llm.md)) |
@@ -189,6 +194,8 @@ Pliage profond (`~/.origami/engine.json`, chaque clé est facultative) :
 | `justEnoughMemory`, `pressureThreshold` | abaisse `memory.high` des branches de fond tant que la pression mémoire reste sous le seuil (% du temps) |
 | `guidedKSM` | balayage KSM réglé selon son rendement, rafale après un démarrage |
 | `memoryBalloon`, `balloonReserveMiB` | rend à macOS la mémoire libre de la VM au-delà de la réserve |
+
+Disque des volumes (`~/.origami/engine.json`, facultatif) : `volumesDiskPath` (défaut : `~/.origami/data/volumes.img`) et `volumesDiskGiB` (64 par défaut, 4 à 2048). Image creuse, formatée en btrfs par l'invité au premier démarrage si elle est vierge ; un `engine.json` antérieur reçoit ce disque au démarrage suivant. Les volumes d'Origami y deviennent des sous-volumes ; les volumes existants restent sur le disque principal et restent lisibles.
 
 Les décisions du pliage profond sont journalisées par le moteur (`pliage : …`). Un conteneur portant `dev.origami.hibernate=never` n'est jamais endormi ; les essais et les bacs à sable non plus.
 
@@ -271,7 +278,8 @@ Champs `spec` d'un conteneur :
 | `<nom>.origami` | Paquet d'un projet exporté (JSON, sans valeur de secret) |
 | `~/.origami/engine.json` | Configuration de la VM |
 | `~/.origami/guest/` | Noyau et image de démarrage de l'invité |
-| `~/.origami/data/disk.img` | Disque de données de la VM (creux) : images, conteneurs, volumes |
+| `~/.origami/data/disk.img` | Disque de données de la VM (creux, ext4) : images, conteneurs, volumes Docker ordinaires |
+| `~/.origami/data/volumes.img` | Disque des volumes d'Origami (creux, btrfs) : un sous-volume par volume, instantanés |
 | `~/.origami/run/docker.sock` | API Docker relayée (droits 600) |
 | `~/.origami/run/guestd.sock` | Agent invité `origami-guestd` relayé (droits 600) |
 | `~/.origami/run/memory.json` | Relevé mémoire de la VM (droits 600) |

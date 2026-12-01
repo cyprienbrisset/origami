@@ -35,7 +35,7 @@ L'application SwiftUI, la CLI `origami` et le serveur MCP sont trois façades su
 | `OrigamiDiff` | `Diagrammer` : diff par identité stable, champ par champ (`FoldDiagram`) | Domain |
 | `OrigamiMerge` | `Interlock` : fusion à trois voies, `Tear` (conflit) et `Mend` (résolution) | Diff |
 | `OrigamiBranching` | `Origamist` (façade), `CreaseGraph` (DAG), `Portfolio` (stockage abstrait), `Folio` (paquet d'export), `PlyPlanner`, `FoldLayout`, `FoldMap` (schéma de connexion), audit chaîné | Merge |
-| `OrigamiPersistence` | `SQLitePortfolio`, migrations incrémentales (schéma v7) | Branching |
+| `OrigamiPersistence` | `SQLitePortfolio`, migrations incrémentales (schéma v8) | Branching |
 | `OrigamiEngine` | Client de l'API Docker sur socket Unix (`ContainerEngine`, `DockerEngine`), construction d'images (`BuildContext`, `.dockerignore`, tar en flux), `PatternTracer` (import de conteneurs existants), agent invité (`WorkshopDesk`), pliage profond (`DeepFolder`, `Flattener`, `Hemline`, `Crimper`, `BalloonGauge`, `FlapCost`) | Core, Domain |
 | `OrigamiPress` | Matérialisation : `PressPlan`, `Press`, `Trial`, `Sandboxes`, coffre de secrets (Keychain) | Branching, Engine |
 | `OrigamiGit` | `GitRepository` (lecture par `git`, sans shell), `GitBridge` : branches Git ↔ branches Origami ; `ReamDesk` (commit d'un dépôt pour une construction), `ReamAddress`, clone | Branching |
@@ -70,6 +70,9 @@ Le code emprunte son vocabulaire à l'origami ; la CLI et l'interface parlent le
 | `Prefolder` | import (préparer, analyser, créer) |
 | `FoldMap` | schéma de connexion d'une configuration |
 | `WorkshopDesk` | agent invité `origami-guestd` (l'établi de l'atelier) |
+| `Imprint` / `Imprint.Layer` | instantané de données lié à un commit (empreinte) / volume figé |
+| `SchemaDiagrammer` / `SchemaDiagram` | diff de schéma des bases d'une demande de fusion |
+| `Datastore` | base reconnue d'après son image (point de contrôle, schéma) |
 | `PlyInstance` / `DeepFolder` | conteneur d'une branche vu par le pliage profond / boucle du moteur qui l'applique |
 | `Flattener` / `FlapRest` | hibernation des branches inactives (mise à plat) / état `active` ou `endormie` |
 | `Hemline` | mémoire juste suffisante (`memory.high` resserré comme un ourlet) |
@@ -101,6 +104,9 @@ Une `InterlockRequest` relie une branche source et une branche cible. Ses vérif
 | `pattern` | la configuration fusionnée est valide (noms, dépendances, références) |
 | `runtime` | un essai d'exécution réussi porte sur les têtes **actuelles** des deux branches |
 | `reviews` | aucun relecteur n'a de « changements demandés » non levés |
+| `schema` | informative (statut `info`, ne bloque jamais) : diff de schéma des bases Postgres des deux branches en marche ; « non comparé » si l'une est arrêtée. Calculée par la CLI et le serveur MCP (elle demande le moteur) |
+
+`SchemaDiagrammer` lance `pg_dump --schema-only --no-owner --no-privileges --no-comments` dans le conteneur de chaque branche par l'API Docker exec (argv, sans shell ; rôle et base tirés de `POSTGRES_USER` et `POSTGRES_DB`, refusés s'ils ne sont pas de simples identifiants), borne la sortie à 8 Mio, la normalise (commentaires, `SET`, `set_config`, méta-commandes comme `\restrict` retirés, une instruction par ligne, espaces réduits, instructions triées) puis compare les instructions. Les données ne sont jamais lues ni fusionnées.
 
 ### Branches protégées et audit
 
@@ -124,7 +130,7 @@ Un `Folio` est un projet relié en un fichier JSON (`.origami`). Son manifeste p
 
 ### Persistance
 
-`SQLitePortfolio` stocke projets, branches, commits, tags, demandes, notes, revues, essais et audit dans un seul fichier SQLite. Le schéma (v6) est migré pas à pas à l'ouverture. La v6 ajoute l'origine des forks (`sheets.origin_sheet_id`, `origin_name`) et la lignée des commits (`creases.lineage_id`, initialisée à l'identifiant pour les commits existants). La v7 ajoute la table `reams` (dépôts de code d'un projet : nom, chemin, adresse, branche suivie, SHA importé), créée avec `CREATE TABLE IF NOT EXISTS` pour qu'un catalogue déjà en v6 la reçoive. Les dates sont stockées en `timeIntervalSinceReferenceDate` pour être restituées sans perte.
+`SQLitePortfolio` stocke projets, branches, commits, tags, demandes, notes, revues, essais et audit dans un seul fichier SQLite. Le schéma (v6) est migré pas à pas à l'ouverture. La v6 ajoute l'origine des forks (`sheets.origin_sheet_id`, `origin_name`) et la lignée des commits (`creases.lineage_id`, initialisée à l'identifiant pour les commits existants). La v7 ajoute la table `reams` (dépôts de code d'un projet : nom, chemin, adresse, branche suivie, SHA importé), créée avec `CREATE TABLE IF NOT EXISTS` pour qu'un catalogue déjà en v6 la reçoive. La v8 ajoute la table `imprints` (instantanés de données : projet, branche, commit, message, auteur, volumes figés en JSON), de la même façon. Les dates sont stockées en `timeIntervalSinceReferenceDate` pour être restituées sans perte.
 
 ## Exécution
 
@@ -172,6 +178,8 @@ Les flans (`Blank`, un par service lu) sont assemblés : noms nettoyés, préfix
 
 `Trial` démarre une configuration sous une étiquette de projet unique, ce qui isole complètement réseau, volumes et noms. Aucun port n'y est publié. L'essai réussit quand tous les services sont en marche et en bonne santé pendant 10 s, puis tout est supprimé. Il refuse les montages du Mac et les secrets absents de la branche cible, et expurge les valeurs secrètes du détail qu'il conserve.
 
+Avec `--with-data`, l'essai part d'instantanés des volumes de la branche cible en marche (`seeds`), à condition que la configuration essayée soit **identique** à la configuration admise (chaque face, quel que soit son type, avec même identité, type, nom, spécification et dépendances, aucune face retirée) : tous les services d'un essai partagent le réseau des bases copiées, et un service, un réseau ou un volume nouveau pourrait lire puis faire sortir ces données. Sinon, l'essai se fait sur des volumes neufs et son détail l'indique. Les bacs à sable appliquent la même règle (`--with-data <branche>`, refus en cas de différence) ; les agents MCP n'y ont pas accès.
+
 `Sandboxes` reprend le même mécanisme, mais garde l'environnement en marche avec une politique de ports `ephemeral` : chaque port déclaré est publié sur un port libre choisi par Docker, et `SandboxInfo` renvoie les URL. Les étiquettes `dev.origami.sandbox`, `.project` et `.ref` permettent de les lister et de les supprimer.
 
 ## Moteur et VM
@@ -182,7 +190,7 @@ Les flans (`Blank`, un par service lu) sont assemblés : noms nettoyés, préfix
 
 | Service | Rôle |
 |---|---|
-| `boot.sh` | réseau (DHCP), disque de données ext4 (formaté au premier démarrage), partage virtiofs du dossier personnel, KSM |
+| `boot.sh` | réseau (DHCP), disque de données ext4 (formaté au premier démarrage), disque des volumes btrfs (`/dev/vdb`, formaté s'il est vierge, monté sur `/var/lib/origami/volumes`, `btrfs-progs` installé depuis les paquets Alpine), partage virtiofs du dossier personnel, KSM |
 | `dockerd.sh` | Docker, avec `origami-runc` comme runtime par défaut en mémoire dense |
 | `relay.sh` | API Docker exposée sur vsock 2375 |
 | `forward.sh` | relais des ports publiés sur vsock 2378 |
@@ -193,7 +201,7 @@ Les flans (`Blank`, un par service lu) sont assemblés : noms nettoyés, préfix
 
 ### Hôte
 
-`Workshop` configure une `VZVirtualMachine` : noyau et image de démarrage, disque de données creux, réseau NAT, virtio-vsock, virtiofs (dossier personnel, pour que les montages `-v ~/projet:/app` fonctionnent comme sur Docker Desktop) et console série vers `~/.origami/logs/console.log`. Le binaire est signé avec l'entitlement `com.apple.security.virtualization`.
+`Workshop` configure une `VZVirtualMachine` : noyau et image de démarrage, disque de données creux (`/dev/vda`), disque des volumes creux (`volumes.img`, `/dev/vdb`, 64 Gio par défaut, créé au besoin pour un `engine.json` ancien), réseau NAT, virtio-vsock, virtiofs (dossier personnel, pour que les montages `-v ~/projet:/app` fonctionnent comme sur Docker Desktop) et console série vers `~/.origami/logs/console.log`. Le binaire est signé avec l'entitlement `com.apple.security.virtualization`.
 
 - `SocketRelay` publie `~/.origami/run/docker.sock` (droits 600). Chaque client reçoit sa propre connexion vsock vers le port 2375.
 - `PortForwarder` surveille les ports publiés par les conteneurs et ouvre, pour chacun, une écoute sur `127.0.0.1` **et** `::1`, jamais sur le réseau local. Chaque connexion traverse vsock (port 2378, en-tête `<port>\n`) vers `127.0.0.1:<port>` dans la VM, ce qui évite toute permission « réseau local » de macOS. Un port déjà occupé sur le Mac n'est pas relayé, et c'est signalé.
@@ -217,6 +225,15 @@ KSM n'est pas restreint aux groupes d'au moins deux conteneurs de même image : 
 
 Une limite mémoire (`resources.memory`) donne autant de swap que de mémoire (`MemorySwap` = 2 × limite) : sans swap, les pages d'un conteneur limité ne pourraient pas descendre en zram.
 
+### Volumes copie-à-l'écriture et instantanés de données
+
+Quand l'agent invité est joignable et que son fait `volumes.ready` est vrai, la presse crée chaque volume d'Origami comme un **sous-volume btrfs** du second disque, monté par Docker comme volume `local` lié (`type=none`, `o=bind`, `device=/var/lib/origami/volumes/<sous-volume>`) et étiqueté `dev.origami.subvolume`. Le nom du sous-volume est celui du volume, ou une forme raccourcie et rendue unique par une empreinte.
+
+- **Brancher** (une branche diverge, essai ou bac à sable `--with-data`) : instantané du sous-volume source, en temps constant ; seuls les blocs modifiés ensuite occupent le disque. Avant l'instantané, si une base Postgres en marche monte la source, `psql -c CHECKPOINT` y est exécuté (API exec, sans shell). MySQL/MariaDB et les autres : rien, l'instantané btrfs est atomique et la base le relit comme après un arrêt brutal (rejeu du journal) ; c'est aussi le repli si le point de contrôle échoue (signalé).
+- **Compatibilité** : sans agent (moteur ancien) ou sans disque btrfs, retour au volume Docker ordinaire et à la copie complète. Une source ancienne (volume ext4 du disque principal) est recopiée une fois dans un sous-volume. Un sous-volume orphelin (volume Docker supprimé à la main) n'est jamais repris.
+- **Suppression** : `Press.removeVolume` (essais, bacs à sable) supprime aussi le sous-volume.
+- **Empreintes** (`origami snapshot`) : instantanés en lecture seule `imprint-<id>-<volume>` des volumes de la branche, inscrits dans `imprints` et l'audit. `restore --with-data` crée un nouvel instantané inscriptible depuis l'empreinte, retire les conteneurs qui montent le volume, recrée le volume Docker vers ce nouveau sous-volume, puis supprime l'ancien (rien n'est perdu si une étape échoue) ; un volume partagé avec d'autres branches n'est jamais restauré. `checkout -b <branche> <tag> --with-data` démarre la nouvelle branche avec des volumes instantanés depuis l'empreinte du tag. La taille exclusive vient de `btrfs filesystem du`.
+
 ### Agent invité `origami-guestd`
 
 Agent Go (`Guest/guestd/`), sur vsock 2380, relayé sur `~/.origami/run/guestd.sock` (0600). Il refuse de démarrer si `vsock_loopback` est chargé et n'accepte que le CID de l'hôte. Protocole : une ligne par requête (≤ 1024 octets, jetons `[A-Za-z0-9_.:=@+-]{1,128}`), une ligne JSON par réponse (`{"ok":true,"result":…}` ou `{"ok":false,"error":"…"}`), plusieurs requêtes par connexion ; `hello` liste les commandes. Aucun shell, aucun chemin fourni par l'appelant : un conteneur est désigné par son identifiant Docker complet (64 hexadécimaux), et l'agent retrouve son cgroup (`/sys/fs/cgroup/docker/<id>`, `system.slice/docker-<id>.scope`, sinon `/proc/<pid>/cgroup`).
@@ -232,8 +249,15 @@ Agent Go (`Guest/guestd/`), sur vsock 2380, relayé sur `~/.origami/run/guestd.s
 | `ksm tune <pages_to_scan> <sleep_ms>` | 16 à 8000 pages, 10 à 2000 ms |
 | `ksm stat` | `{run, pagesShared, pagesSharing, pagesUnshared, pagesVolatile, pagesScanned, fullScans, pagesToScan, sleepMillisecs, generalProfit}` |
 | `zram stat` | `{enabled, disksize, algorithm, origDataSize, comprDataSize, memUsedTotal}` |
+| `subvolume create <nom>` | `btrfs subvolume create` → `{name, path}` |
+| `subvolume snapshot <source> <dest> [readonly]` | `btrfs subvolume snapshot [-r]` ; la destination ne doit pas exister → `{name, path, readonly}` |
+| `subvolume delete <nom>` | `btrfs subvolume delete` → `{name}` |
+| `subvolume usage <nom>` | `btrfs filesystem du -s --raw` → `{name, total, exclusive, shared}` (octets) |
+| `subvolume list` | `{names}` (dossiers du point de montage aux noms valides) |
 
-Le gel passe par `POST /containers/{id}/pause|unpause` de l'API Docker (freezer cgroup v2), si bien que l'état « Paused » reste cohérent pour Docker, la CLI et l'app. `scripts/try-fold-memory.sh` vérifie l'ensemble sur la vraie VM.
+Les noms de sous-volumes suivent `[a-z0-9][a-z0-9_.-]{0,127}` et désignent un enfant direct du point de montage, jamais un lien symbolique ; tout est refusé si le point de montage n'est pas un système btrfs (`statfs`). `hello` publie le fait `volumes: {root, ready}`. Chaque famille vit dans son fichier (`volumes.go`, `memory.go`, `cpu.go`) et s'inscrit au registre par `register` ; les programmes sont lancés par un `Runner` (exec direct, délai de 60 s), remplacé par un exécuteur simulé dans les tests Go.
+
+Le gel passe par `POST /containers/{id}/pause|unpause` de l'API Docker (freezer cgroup v2), si bien que l'état « Paused » reste cohérent pour Docker, la CLI et l'app. `scripts/try-fold-memory.sh` (mémoire, CPU) et `scripts/try-cow-volumes.sh` (volumes, instantanés, schéma) vérifient l'ensemble sur la vraie VM.
 
 ### Sécurité de la VM
 

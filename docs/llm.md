@@ -89,6 +89,7 @@ Chaque outil renvoie un texte JSON dans `content[0].text`. En cas d'erreur, `isE
 | `request_list` | `project`, `all?` | `[{number, title, status, source, target}]` |
 | `request_show` | `project`, `number` | détail, `checks`, `changes`, `conflicts`, `notes`, `reviews` |
 | `request_test` | `project`, `number` | `{passed, detail}` |
+| `request_schema` | `project`, `number` | lecture seule : `{services: [{service, compared, added, removed} \| {service, compared: false, reason}], check, detail}`, diff de schéma des bases Postgres des deux branches en marche |
 | `request_comment` | `project`, `number`, `body` | `{commented}` |
 | `request_merge` | `project`, `number`, `resolutions?` | `{merged, commit}` |
 
@@ -199,7 +200,7 @@ Plusieurs bacs à sable peuvent tourner en parallèle : ports, réseaux et volum
 2. `show_config {project, ref: "feature/redis"}`, puis modifier, puis `commit_config {…, branch: "feature/redis", message}`
 3. `request_open {project, source: "feature/redis", target: "main", title, body}`
 4. `request_test {project, number}` : l'essai démarre l'environnement fusionné à part et vérifie que tous les services restent en marche 10 s.
-5. `request_show {project, number}` : toutes les vérifications doivent être `passed`.
+5. `request_show {project, number}` : toutes les vérifications bloquantes doivent être `passed`. La vérification `schema` est informative (`info` quand les schémas Postgres des deux branches diffèrent, `pending` si l'une n'est pas en marche) : signalez le diff (`request_schema`) dans la discussion, il ne bloque pas.
 6. Si `main` est protégée, **arrêtez-vous là** et laissez un humain fusionner.
 
 ### Résoudre des conflits
@@ -212,7 +213,8 @@ Plusieurs bacs à sable peuvent tourner en parallèle : ports, réseaux et volum
 - **Montages du Mac et secrets** : un agent ne peut ni en ajouter, ni créer ou modifier un service qui reçoit un secret ou monte un dossier du Mac, que ce soit par `commit_config` ou par une résolution de conflit. Ces services doivent rester identiques à la version validée par un humain ; les autres services se modifient librement. Si un test en a besoin, demandez à l'utilisateur. Les journaux renvoyés par `logs` sont expurgés des valeurs secrètes connues.
 - Une demande avec des **changements demandés** par un relecteur ne peut pas être fusionnée par l'agent.
 - **Essai d'exécution** : il refuse les montages de l'hôte et les secrets que la branche cible n'utilise pas déjà. Les journaux conservés sont expurgés des valeurs secrètes.
-- **Bacs à sable** : rien n'est publié sur les ports canoniques ; vos tests ne gênent pas la branche active de l'utilisateur.
+- **Bacs à sable** : rien n'est publié sur les ports canoniques ; vos tests ne gênent pas la branche active de l'utilisateur. Ils partent toujours de volumes neufs par MCP : la copie des données réelles (`--with-data`) est réservée à la CLI, et seulement pour une configuration identique à celle de la branche copiée.
+- **Données** : les instantanés de données (`origami snapshot`, `restore --with-data`) ne sont pas exposés par MCP ; ils modifient ou figent les données de l'utilisateur.
 - L'historique est en ajout seul : `revert` et `restore` créent de nouveaux commits, rien n'est réécrit.
 - Chaque action est inscrite dans un journal d'audit chaîné (`origami audit`).
 
