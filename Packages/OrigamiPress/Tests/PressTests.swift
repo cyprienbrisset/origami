@@ -445,6 +445,16 @@ final class FakeDesk: WorkshopDesk, @unchecked Sendable {
     let removed = CreasePattern(kind: .full, facets: admitted.facets.filter { $0.name != "api" })
     #expect(Trial.servicesDiffering(removed, from: admitted) == ["container/api"])
     #expect(Trial.servicesDiffering(pattern(api: "api:2"), from: admitted) == ["container/api"])
+    // Une configuration qui ne diffère que par un réseau ou un volume est refusée aussi.
+    let networked = CreasePattern(kind: .full, facets: admitted.facets + [Facet(kind: .network, name: "pont")])
+    #expect(Trial.servicesDiffering(networked, from: admitted) == ["network/pont"])
+    #expect(Trial.dataCopyRefusal(networked, admitted: admitted) != nil)
+    let remounted = CreasePattern(kind: .full, facets: admitted.facets.map { facet in
+        facet.id == volume ? Facet(id: volume, kind: .volume, name: "pgdata", spec: .object(["driver": .string("autre")])) : facet
+    })
+    #expect(Trial.servicesDiffering(remounted, from: admitted) == ["volume/pgdata"])
+    let dropped = CreasePattern(kind: .full, facets: admitted.facets.filter { $0.id != volume })
+    #expect(Trial.servicesDiffering(dropped, from: admitted) == ["volume/pgdata"])
 }
 
 @Test func sandboxesRefuseRealDataForAnotherConfiguration() async throws {
@@ -540,4 +550,60 @@ final class FakeDesk: WorkshopDesk, @unchecked Sendable {
     await #expect(throws: ImprintError.unsupported) {
         try await Press(engine: engine).imprint(id: UUID(), sheetID: sheet, flapID: main, facetNames: [:])
     }
+}
+
+@Test func schemaDumpsAreNormalisedAndDiffed() {
+    let main = """
+    --
+    -- PostgreSQL database dump
+    --
+    \\restrict Zx81kQ
+    SET statement_timeout = 0;
+    SELECT pg_catalog.set_config('search_path', '', false);
+
+    CREATE TABLE public.users (
+        id integer NOT NULL,
+        email text
+    );
+
+    CREATE INDEX users_email ON public.users USING btree (email);
+    \\unrestrict Zx81kQ
+    """
+    let feature = """
+    \\restrict Other1
+    CREATE INDEX users_email ON public.users USING btree (email);
+    CREATE TABLE public.users (
+      id integer NOT NULL,
+      email text,
+      name text
+    );
+    CREATE TABLE public.sessions (id integer);
+    """
+    let base = SchemaDiagrammer.normalize(main)
+    #expect(base == ["CREATE INDEX users_email ON public.users USING btree (email);",
+                     "CREATE TABLE public.users ( id integer NOT NULL, email text );"])
+    let (added, removed) = SchemaDiagrammer.diff(from: base, to: SchemaDiagrammer.normalize(feature))
+    #expect(added == ["CREATE TABLE public.sessions (id integer);", "CREATE TABLE public.users ( id integer NOT NULL, email text, name text );"])
+    #expect(removed == ["CREATE TABLE public.users ( id integer NOT NULL, email text );"])
+    // L'ordre et la clé aléatoire de \restrict ne comptent pas.
+    #expect(SchemaDiagrammer.diff(from: base, to: base.reversed()).added.isEmpty)
+}
+
+@Test func schemaDiagramComparesRunningBranchesOnly() async throws {
+    let engine = FakeEngine()
+    let press = Press(engine: engine)
+    try await press.apply(try PressPlan.make(project: "shop", sheetID: sheet, flaps: flaps, active: main,
+                                             patterns: [main: pattern(api: "api:1"), feature: pattern(api: "api:2")], secrets: secrets))
+    let diagrammer = SchemaDiagrammer(engine: engine)
+    let service = SchemaDiagrammer.Service(facetID: db, name: "db")
+    let compared = await diagrammer.diagram(sheetID: sheet, services: [service], source: feature, target: main)
+    // Le faux moteur répond par une sortie vide aux deux pg_dump : schémas identiques.
+    #expect(compared.entries == [.init(service: "db", comparison: .compared(added: [], removed: []))])
+    let dumps = engine.execs.filter { $0.1.first == "pg_dump" }
+    #expect(dumps.count == 2 && dumps.allSatisfy { $0.1.contains("--schema-only") && $0.1.contains("postgres") })
+
+    // Une branche arrêtée : « non comparé ».
+    let other = await diagrammer.diagram(sheetID: sheet, services: [service], source: UUID(), target: main)
+    #expect(other.entries.first?.comparison == .notCompared("une des deux branches n'est pas en marche"))
+    #expect(other.summary.contains("non comparé"))
 }
