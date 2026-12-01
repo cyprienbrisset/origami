@@ -38,6 +38,7 @@ L'application SwiftUI, la CLI `origami` et le serveur MCP sont trois façades su
 | `OrigamiPersistence` | `SQLitePortfolio`, migrations incrémentales (schéma v3) | Branching |
 | `OrigamiEngine` | Client de l'API Docker sur socket Unix (`ContainerEngine`, `DockerEngine`), `PatternTracer` (import de conteneurs existants) | Core, Domain |
 | `OrigamiPress` | Matérialisation : `PressPlan`, `Press`, `Trial`, `Sandboxes`, coffre de secrets (Keychain) | Branching, Engine |
+| `OrigamiGit` | `GitRepository` (lecture par `git`, sans shell), `GitBridge` : branches Git ↔ branches Origami | Branching |
 | `OrigamiVirtualization` | `Workshop` (VM), `WorkshopConfiguration`, `SocketRelay`, `PortForwarder` | Core |
 
 Chaque module a sa cible de tests (Swift Testing). `./scripts/test.sh` lance l'ensemble.
@@ -91,9 +92,13 @@ Une `InterlockRequest` relie une branche source et une branche cible. Ses vérif
 
 Une branche protégée refuse les commits directs ; ses fusions demandent une confirmation explicite, que le serveur MCP ne donne jamais. Chaque action est inscrite dans un journal d'audit chaîné : chaque entrée contient l'empreinte de la précédente.
 
+### Lien Git
+
+`GitBridge` lit `origami.json` dans chaque branche Git (`git cat-file`), sans toucher au dossier de travail. Il le compare à la tête de la branche Origami du même nom en passant par `Sketch.crease(previous:)`, qui conserve les identités, puis crée un commit si la configuration diffère. Le message du commit reprend le SHA, le sujet et l'auteur Git. Les hooks installés par `origami git hook install` appellent `origami git sync` après chaque checkout, merge ou commit, ce qui fait suivre le dépôt à la branche active d'Origami.
+
 ### Persistance
 
-`SQLitePortfolio` stocke projets, branches, commits, tags, demandes, notes, revues, essais et audit dans un seul fichier SQLite. Le schéma (v3) est migré pas à pas à l'ouverture. Les dates sont stockées en `timeIntervalSinceReferenceDate` pour être restituées sans perte.
+`SQLitePortfolio` stocke projets, branches, commits, tags, demandes, notes, revues, essais et audit dans un seul fichier SQLite. Le schéma (v4) est migré pas à pas à l'ouverture. Les dates sont stockées en `timeIntervalSinceReferenceDate` pour être restituées sans perte.
 
 ## Exécution
 

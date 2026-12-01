@@ -8,7 +8,7 @@ public final class SQLitePortfolio: Portfolio {
     private let db: SQLiteDatabase
     private var transactionDepth = 0
 
-    public static let schemaVersion = 3
+    public static let schemaVersion = 4
 
     /// Ouvre (ou crée) le catalogue. `":memory:"` donne une base éphémère.
     public init(path: String) throws {
@@ -36,6 +36,7 @@ public final class SQLitePortfolio: Portfolio {
             if version < 1 { try db.execute(Self.schemaV1) }
             if version < 2 { try db.execute(Self.schemaV2) }
             if version < 3 { try db.execute(Self.schemaV3) }
+            if version < 4 { try db.execute(Self.schemaV4) }
             try db.execute("PRAGMA user_version = \(Self.schemaVersion)")
         }
     }
@@ -448,6 +449,19 @@ public final class SQLitePortfolio: Portfolio {
         }
     }
 
+    public func setGitLink(_ link: GitLink?, sheetID: UUID) throws {
+        try db.run("DELETE FROM git_links WHERE sheet_id = ?", [.text(sheetID.uuidString)])
+        guard let link else { return }
+        try db.run("INSERT INTO git_links (sheet_id, repository, file) VALUES (?, ?, ?)",
+                   [.text(sheetID.uuidString), .text(link.repository), .text(link.file)])
+    }
+
+    public func gitLink(sheetID: UUID) throws -> GitLink? {
+        try db.query("SELECT repository, file FROM git_links WHERE sheet_id = ?", [.text(sheetID.uuidString)]) { row in
+            GitLink(sheetID: sheetID, repository: row.text(0), file: row.text(1))
+        }.first
+    }
+
     // MARK: - Décodage
 
     private static func uuid(_ text: String) throws -> UUID {
@@ -461,6 +475,14 @@ public final class SQLitePortfolio: Portfolio {
     }
 
     // MARK: - Schéma
+
+    private static let schemaV4 = """
+        CREATE TABLE IF NOT EXISTS git_links (
+            sheet_id TEXT PRIMARY KEY REFERENCES sheets(id) ON DELETE CASCADE,
+            repository TEXT NOT NULL,
+            file TEXT NOT NULL
+        );
+        """
 
     private static let schemaV3 = """
         CREATE TABLE IF NOT EXISTS inspections (

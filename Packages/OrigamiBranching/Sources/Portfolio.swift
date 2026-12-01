@@ -46,6 +46,10 @@ public protocol Portfolio: AnyObject {
     func reviews(requestID: UUID) throws -> [Review]
     func insertInspection(_ inspection: Inspection) throws
     func inspections(requestID: UUID) throws -> [Inspection]
+
+    // Lien Git.
+    func setGitLink(_ link: GitLink?, sheetID: UUID) throws
+    func gitLink(sheetID: UUID) throws -> GitLink?
 }
 
 /// Portfolio en mémoire, utilisé par les tests.
@@ -61,6 +65,7 @@ public final class InMemoryPortfolio: Portfolio {
         var notes: [Note] = []
         var reviews: [Review] = []
         var inspections: [Inspection] = []
+        var gitLinks: [UUID: GitLink] = [:]
     }
 
     private var state = State()
@@ -126,4 +131,6 @@ public final class InMemoryPortfolio: Portfolio {
     public func reviews(requestID: UUID) throws -> [Review] { state.reviews.filter { $0.requestID == requestID } }
     public func insertInspection(_ inspection: Inspection) throws { state.inspections.append(inspection) }
     public func inspections(requestID: UUID) throws -> [Inspection] { state.inspections.filter { $0.requestID == requestID } }
+    public func setGitLink(_ link: GitLink?, sheetID: UUID) throws { state.gitLinks[sheetID] = link }
+    public func gitLink(sheetID: UUID) throws -> GitLink? { state.gitLinks[sheetID] }
 }

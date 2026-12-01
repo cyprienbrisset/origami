@@ -10,7 +10,7 @@ Conteneurs sur Mac, branches, diff, demandes de fusion et bacs à sable pour les
 [![Intel & Apple Silicon](https://img.shields.io/badge/Intel%20%26%20Apple%20Silicon-oui-2C8FC9?style=flat-square)](#installation)
 [![Docker API](https://img.shields.io/badge/Docker%20API-1.51-2A4D9E?style=flat-square&logo=docker&logoColor=white)](docs/reference.md#moteur-origami-engine)
 [![MCP](https://img.shields.io/badge/MCP-22%20outils-7A4E9E?style=flat-square)](docs/llm.md)
-[![Tests](https://img.shields.io/badge/tests-108%20réussis-3F8F4E?style=flat-square)](scripts/test.sh)
+[![Tests](https://img.shields.io/badge/tests-114%20réussis-3F8F4E?style=flat-square)](scripts/test.sh)
 [![Statut](https://img.shields.io/badge/statut-alpha-D39A12?style=flat-square)](docs/PRD.md#14-roadmap-de-développement)
 
 [Site](https://cyprienbrisset.github.io/origami/) · [Architecture](docs/architecture.md) · [Référence](docs/reference.md) · [Tests e2e](docs/e2e.md) · [Pour les IA](docs/llm.md) · [PRD](docs/PRD.md)
@@ -36,6 +36,7 @@ Docker Desktop et OrbStack font tourner des conteneurs. Origami fait la même ch
 |---|---|
 | **Moteur autonome** | VM Alpine via Virtualization.framework, Docker 28 dans l'invité, API Docker sur `~/.origami/run/docker.sock` (compatible `docker` et Compose), ports relayés sur `localhost`, dossier personnel partagé en virtiofs |
 | **Versionnement** | Projets, branches, commits immuables, tags, diff champ par champ, fusion à trois voies avec résolution des conflits, `revert` et `restore`, audit chaîné SHA-256 |
+| **Lien Git** | `origami.json` dans le dépôt de code : chaque `git commit` ou `git checkout` est suivi par Origami grâce aux hooks |
 | **Logique GitHub** | Demandes de fusion avec vérifications (conflits, validité, essai d'exécution, revues), commentaires sur une ressource, approbation, changements demandés, branches protégées |
 | **Mutualisation** | Plis partagés entre branches, volumes clonés à la divergence, mémoire dense (KSM et ASLR désactivée : 6 conteneurs Python passent de 130 à 70 Mo) |
 | **Accès IA** | Serveur MCP (`origami mcp`, 22 outils), bacs à sable éphémères avec URL, sorties JSON, actions signées `agent:<nom>` |
@@ -115,7 +116,7 @@ Neuf modules Swift, chacun avec ses tests. Le détail est dans [docs/architectur
 ## Développement
 
 ```bash
-./scripts/test.sh                                   # 108 tests (Swift Testing)
+./scripts/test.sh                                   # 114 tests (Swift Testing)
 ./scripts/demo.sh /tmp/demo.sqlite                  # catalogue de démonstration
 open -n --env ORIGAMI_PORTFOLIO=/tmp/demo.sqlite build/Origami.app
 ```
@@ -135,7 +136,7 @@ open -n --env ORIGAMI_PORTFOLIO=/tmp/demo.sqlite build/Origami.app
 - [x] Plis partagés et mémoire dense
 - [x] Demandes de fusion, essais d'exécution
 - [x] Serveur MCP et bacs à sable e2e
-- [ ] Lien avec un dépôt Git (configuration versionnée à côté du code)
+- [x] Lien avec un dépôt Git (`origami.json` versionné avec le code, hooks)
 - [ ] Forks et partage entre machines
 - [ ] Clones copie à l'écriture des volumes
 - [ ] Exécution Kubernetes

@@ -30,6 +30,11 @@ let package = Package(
             path: "Packages/OrigamiPress/Sources",
             linkerSettings: [.linkedFramework("Security")]
         ),
+        .target(
+            name: "OrigamiGit",
+            dependencies: ["OrigamiCore", "OrigamiDomain", "OrigamiBranching"],
+            path: "Packages/OrigamiGit/Sources"
+        ),
         .executableTarget(
             name: "origami-engine",
             dependencies: [
@@ -64,6 +69,7 @@ let package = Package(
                 "OrigamiPersistence",
                 "OrigamiEngine",
                 "OrigamiPress",
+                "OrigamiGit",
                 .product(name: "ArgumentParser", package: "swift-argument-parser"),
             ],
             path: "CLI/origami"
@@ -86,6 +92,7 @@ let package = Package(
         ),
 
         .testTarget(name: "OrigamiCoreTests", dependencies: ["OrigamiCore"], path: "Packages/OrigamiCore/Tests"),
+        .testTarget(name: "OrigamiGitTests", dependencies: ["OrigamiGit"], path: "Packages/OrigamiGit/Tests"),
         .testTarget(name: "OrigamiEngineTests", dependencies: ["OrigamiEngine"], path: "Packages/OrigamiEngine/Tests"),
         .testTarget(
             name: "OrigamiPressTests",

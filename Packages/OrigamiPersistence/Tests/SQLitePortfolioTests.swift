@@ -79,7 +79,7 @@ private let sketch = Sketch(facets: [
     }
     var handle: OpaquePointer?
     sqlite3_open(path, &handle)
-    sqlite3_exec(handle, "DROP TABLE inspections; DROP TABLE reviews; DROP TABLE notes; DROP TABLE requests; PRAGMA user_version = 1;", nil, nil, nil)
+    sqlite3_exec(handle, "DROP TABLE git_links; DROP TABLE inspections; DROP TABLE reviews; DROP TABLE notes; DROP TABLE requests; PRAGMA user_version = 1;", nil, nil, nil)
     sqlite3_close(handle)
 
     let origamist = Origamist(portfolio: try SQLitePortfolio(path: path), actor: "tests")
@@ -93,4 +93,16 @@ private let sketch = Sketch(facets: [
     #expect(request.body == "Description")
     #expect(try reopened.portfolio.notes(requestID: request.id).map(\.body) == ["Bien vu"])
     #expect(try reopened.portfolio.reviews(requestID: request.id).map(\.verdict) == [.approved])
+}
+
+@Test func gitLinksArePersisted() throws {
+    let path = temporaryPath()
+    let origamist = Origamist(portfolio: try SQLitePortfolio(path: path), actor: "tests")
+    let sheet = try origamist.createSheet(named: "api", kind: .full)
+    try origamist.setGitLink(GitLink(sheetID: sheet.id, repository: "/src/api", file: "infra/origami.json"), for: sheet)
+    let reopened = Origamist(portfolio: try SQLitePortfolio(path: path), actor: "tests")
+    #expect(try reopened.gitLink(of: sheet) == GitLink(sheetID: sheet.id, repository: "/src/api", file: "infra/origami.json"))
+    try reopened.setGitLink(nil, for: sheet)
+    #expect(try reopened.gitLink(of: sheet) == nil)
+    #expect(try reopened.portfolio.auditEvents(sheetID: sheet.id).map(\.action).suffix(2) == ["git.link", "git.unlink"])
 }

@@ -48,6 +48,22 @@ Une **référence** désigne une branche, un tag ou un commit (identifiant compl
 | `origami plies` | Montre ce qui est partagé entre branches et ce qui leur est propre |
 | `origami secret set <nom>` | Enregistre un secret dans le trousseau (lu sans écho ou sur l'entrée standard) |
 
+### Lien Git
+
+La configuration de chaque branche peut vivre dans un fichier `origami.json` du dépôt de code. Origami suit alors les branches Git : un changement du fichier devient un commit de la branche Origami du même nom (`master` correspond à `main`).
+
+| Commande | Effet |
+|---|---|
+| `origami git link [<dossier>] [--file <chemin>]` | Relie le projet au dépôt (fichier relatif à la racine, `origami.json` par défaut) |
+| `origami git [status]` | Compare chaque branche Git à sa branche Origami : à jour, modifiée, nouvelle, sans fichier, invalide |
+| `origami git pull [<branches>…]` | Importe les changements ; crée les branches manquantes depuis `main` |
+| `origami git write [<réf>]` | Écrit la configuration d'une référence dans le fichier du dépôt |
+| `origami git sync` | Importe la branche Git courante et en fait la branche active |
+| `origami git hook install \| remove` | Hooks `post-checkout`, `post-merge` et `post-commit` qui lancent `git sync` |
+| `origami git unlink` | Retire le lien |
+
+Une branche Origami protégée n'est jamais modifiée par un import : le changement passe par une demande de fusion. Origami lit le dépôt avec des commandes Git de plomberie, sans shell et avec `core.fsmonitor` désactivé. Un hook déjà présent et étranger à Origami n'est pas écrasé.
+
 ### Demandes de fusion
 
 | Commande | Effet |
@@ -120,6 +136,7 @@ Champs `spec` d'un conteneur : `image`, `ports`, `env`, `command`, `mounts`, `re
 | Chemin | Contenu |
 |---|---|
 | `~/Library/Application Support/Origami/portfolio.sqlite` | Catalogue : projets, branches, commits, demandes, audit |
+| `<dépôt>/origami.json` | Configuration versionnée avec le code (lien Git) |
 | `~/.origami/engine.json` | Configuration de la VM |
 | `~/.origami/guest/` | Noyau et image de démarrage de l'invité |
 | `~/.origami/data/disk.img` | Disque de données de la VM (creux) : images, conteneurs, volumes |
