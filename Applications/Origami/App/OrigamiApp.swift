@@ -72,12 +72,20 @@ struct OrigamiApp: App {
                     if let path = ProcessInfo.processInfo.environment["ORIGAMI_SNAPSHOT_UNFOLD"] {
                         WindowSnapshot.render(
                             HStack(spacing: 8) {
-                                ForEach([0.06, 0.25, 0.45, 0.72, 0.95], id: \.self) { fraction in
+                                ForEach([0.10, 0.24, 0.32, 0.45, 0.58, 0.68, 0.81, 0.95], id: \.self) { fraction in
                                     LaunchUnfold(start: Date().addingTimeInterval(-fraction * LaunchUnfold.duration))
-                                        .frame(width: 400, height: 260)
+                                        .frame(width: 300, height: 195)
                                         .background(Color(white: 0.25))
                                 }
                             },
+                            to: path
+                        )
+                        exit(0)
+                    }
+                    // ORIGAMI_SNAPSHOT_CRANE=<png> : la grue seule, grand format.
+                    if let path = ProcessInfo.processInfo.environment["ORIGAMI_SNAPSHOT_CRANE"] {
+                        WindowSnapshot.render(
+                            LaunchUnfold(start: Date().addingTimeInterval(-1.4)).frame(width: 900, height: 560).background(Color(white: 0.25)),
                             to: path
                         )
                         exit(0)
