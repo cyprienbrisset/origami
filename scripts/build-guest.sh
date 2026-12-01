@@ -52,8 +52,11 @@ cp -R Guest/alpine/stage2 "$WORK/overlay/origami/stage2"
 # Utilitaire de fusion mémoire (KSM), compilé pour l'architecture de l'invité.
 case "$ARCH" in x86_64) GOARCH=amd64 ;; aarch64) GOARCH=arm64 ;; esac
 mkdir -p "$WORK/overlay/origami/stage2/usr/local/bin"
-( cd Guest/ksm-exec && GOOS=linux GOARCH=$GOARCH CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" \
-    -o "../../$WORK/overlay/origami/stage2/usr/local/bin/origami-ksm-exec" . )
+for tool in ksm-exec origami-runc; do
+    name=$tool; [ "$tool" = ksm-exec ] && name=origami-ksm-exec
+    ( cd "Guest/$tool" && GOOS=linux GOARCH=$GOARCH CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" \
+        -o "../../$WORK/overlay/origami/stage2/usr/local/bin/$name" . )
+done
 chmod 755 "$WORK/overlay/init"
 
 # Le noyau accepte plusieurs archives cpio concaténées : la nôtre, ajoutée en dernier, remplace /init.

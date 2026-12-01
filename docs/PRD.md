@@ -1630,7 +1630,7 @@ Exemple : `main` et `feature/auth` ne diffèrent que par l'image de l'API. Le r�
 | Volumes | Clones copie à l'écriture des données pour les plis supérieurs | À venir (stockage Btrfs, §5) |
 | Mémoire (fichiers des couches) | Les fichiers d'une couche commune (runtime, bibliothèques) sont lus une seule fois par le noyau, quel que soit le nombre de conteneurs | Natif, mesuré |
 | Mémoire (pages identiques) | KSM activé dans l'invité, `dockerd` lancé par `origami-ksm-exec` (`PR_SET_MEMORY_MERGE` hérité par tous les conteneurs) | Livré, gain modeste |
-| Mémoire (démarrage du runtime) | **Pli de base chaud** : faire démarrer le runtime une seule fois, puis créer les conteneurs à partir de cet état (voir §21.5) | À concevoir |
+| Mémoire (démarrage du runtime) | **Mémoire dense** : placement mémoire et aléa des runtimes déterministes, pour que KSM fusionne la mémoire de démarrage commune (§21.5) | Livré, activé par défaut |
 
 ### 21.5 Mesures et pli de base chaud
 
@@ -1643,4 +1643,26 @@ Mesure sur l'atelier (6 conteneurs `python:3.13-alpine` identiques, interpréteu
 
 KSM ne fusionne que 0,26 Mo par processus : la mémoire privée est presque identique d'un conteneur à l'autre, mais placée à des adresses aléatoires (ASLR) et marquée par des valeurs aléatoires (hachage), donc différente octet par octet.
 
-Le **pli de base chaud** vise ces 17,5 Mo : le runtime d'une image de base (Python, Node, JVM…) démarre une seule fois ; son état mémoire est capturé (CRIU) ; chaque nouveau conteneur est restauré depuis cet état, aux mêmes adresses. Les pages restent identiques tant que le conteneur ne les modifie pas, et KSM les fusionne : seule la couche supérieure (ce que chaque conteneur modifie) occupe de la mémoire propre.
+#### Mémoire dense (livrée)
+
+Deux démarrages identiques ne produisent des pages identiques que si le placement mémoire et l'aléa interne des runtimes sont fixés. Mesures sur 6 conteneurs Python identiques :
+
+| Configuration | Pages fusionnées | Mémoire consommée | Mémoire privée par conteneur |
+|---------------|------------------|-------------------|------------------------------|
+| Normale (ASLR, hachage aléatoire) | 3 Mo | 130 Mo | 17,5 Mo |
+| ASLR désactivée seule | 17 Mo | — | — |
+| **Mémoire dense** (`docker run` ordinaire) | **95 Mo** | **70 Mo (−46 %)** | **0,2 Mo** |
+
+Mise en œuvre, active pour tous les conteneurs (y compris lancés directement par le CLI `docker`) :
+
+- `origami-ksm-exec` lance `dockerd` avec `PR_SET_MEMORY_MERGE` (fusion KSM autorisée) et `ADDR_NO_RANDOMIZE` (placement déterministe), hérités par tous les conteneurs ;
+- `origami-runc`, runtime OCI par défaut de l'atelier, ajoute juste avant la création de chaque conteneur les réglages de déterminisme des runtimes (`PYTHONHASHSEED=0`), sauf s'ils sont déjà définis par le conteneur ;
+- option `denseMemory` de la configuration du moteur (vraie par défaut), transmise au noyau par `origami.dense=1`.
+
+Compromis : le mode dense retire l'ASLR et l'aléa de hachage dans les conteneurs. Il est adapté au développement local (ports exposés sur la boucle locale seulement) ; il se désactive par `"denseMemory": false` dans `~/.origami/engine.json`.
+
+Prochaines extensions : réglages de déterminisme vérifiés pour d'autres runtimes (Node/V8, Ruby, JVM avec archives CDS partagées) ; affichage de la mémoire économisée dans l'interface.
+
+#### Pli de base chaud (piste suivante)
+
+Pour les runtimes dont le démarrage reste non déterministe, ou pour éviter aussi le coût CPU du démarrage : démarrer le runtime une seule fois, capturer son état (CRIU) et restaurer chaque nouveau conteneur depuis cet état. Écartée pour l'instant : la mémoire dense obtient l'essentiel du gain sans la complexité de CRIU.

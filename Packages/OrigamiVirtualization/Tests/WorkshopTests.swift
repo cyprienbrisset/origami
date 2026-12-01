@@ -205,3 +205,18 @@ private func configuration(in root: URL) throws -> WorkshopConfiguration {
     }
     #expect(bound == 0, "le port doit être libre après retrait")
 }
+
+@Test func denseMemoryIsOnByDefaultAndReachesTheKernel() throws {
+    let root = try temporaryDirectory()
+    var config = try configuration(in: root)
+    #expect(config.denseMemory)
+    #expect(config.effectiveCommandLine.hasSuffix(" origami.dense=1"))
+    config.denseMemory = false
+    #expect(!config.effectiveCommandLine.contains("origami.dense"))
+
+    // Une configuration écrite avant l'option reste lisible et passe en mémoire dense.
+    var json = try JSONSerialization.jsonObject(with: JSONEncoder().encode(config)) as! [String: Any]
+    json.removeValue(forKey: "denseMemory")
+    let legacy = try JSONDecoder().decode(WorkshopConfiguration.self, from: JSONSerialization.data(withJSONObject: json))
+    #expect(legacy.denseMemory)
+}

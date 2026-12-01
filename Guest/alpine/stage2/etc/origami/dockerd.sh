@@ -1,5 +1,10 @@
 #!/bin/sh
 # Docker Engine, données sur le disque persistant.
 # origami-ksm-exec rend toute la mémoire de dockerd et de ses descendants (les conteneurs)
-# éligible à la fusion des pages identiques.
-exec /usr/local/bin/origami-ksm-exec dockerd --host=unix:///var/run/docker.sock --data-root=/var/lib/docker --log-level=warn
+# éligible à la fusion des pages identiques. En mode « mémoire dense » (origami.dense=1),
+# il rend aussi le placement mémoire déterministe, et origami-runc fixe l'aléa des runtimes.
+if tr ' ' '\n' < /etc/origami/cmdline | grep -qx 'origami.dense=1'; then
+    export ORIGAMI_DENSE_MEMORY=1
+fi
+exec /usr/local/bin/origami-ksm-exec dockerd --host=unix:///var/run/docker.sock --data-root=/var/lib/docker \
+    --add-runtime origami=/usr/local/bin/origami-runc --default-runtime origami --log-level=warn

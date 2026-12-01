@@ -16,6 +16,11 @@ import (
 // PR_SET_MEMORY_MERGE (Linux 6.4+) : hérité par les processus enfants et conservé par execve.
 const prSetMemoryMerge = 67
 
+// ADDR_NO_RANDOMIZE : désactive le placement aléatoire en mémoire (ASLR). Hérité par les
+// enfants et conservé par execve : en mode « mémoire dense », deux conteneurs identiques
+// placent leurs données aux mêmes adresses, ce qui rend leurs pages fusionnables.
+const addrNoRandomize = 0x0040000
+
 func main() {
 	if len(os.Args) < 2 {
 		fmt.Fprintln(os.Stderr, "usage : origami-ksm-exec <commande> [arguments…]")
@@ -23,6 +28,12 @@ func main() {
 	}
 	if _, _, errno := syscall.RawSyscall6(syscall.SYS_PRCTL, prSetMemoryMerge, 1, 0, 0, 0, 0); errno != 0 {
 		fmt.Fprintf(os.Stderr, "origami-ksm-exec : KSM indisponible (%v), poursuite sans fusion\n", errno)
+	}
+	if os.Getenv("ORIGAMI_DENSE_MEMORY") == "1" {
+		current, _, _ := syscall.RawSyscall(syscall.SYS_PERSONALITY, 0xffffffff, 0, 0)
+		if _, _, errno := syscall.RawSyscall(syscall.SYS_PERSONALITY, current|addrNoRandomize, 0, 0); errno != 0 {
+			fmt.Fprintf(os.Stderr, "origami-ksm-exec : placement déterministe indisponible (%v)\n", errno)
+		}
 	}
 	path, err := exec.LookPath(os.Args[1])
 	if err != nil {

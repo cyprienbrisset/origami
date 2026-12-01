@@ -29,6 +29,10 @@ public struct WorkshopConfiguration: Sendable, Codable, Equatable {
     /// Adresse MAC fixe, pour que la VM garde la même adresse IP d'un démarrage à l'autre.
     public var macAddress: String
     public var consoleLogPath: String
+    /// Mémoire dense : placement mémoire et aléa des runtimes déterministes dans les conteneurs,
+    /// pour que la mémoire commune d'une image de base ne soit occupée qu'une fois (PRD §21.5).
+    /// Retire l'ASLR et l'aléa de hachage des conteneurs : adapté au développement local.
+    public var denseMemory: Bool = true
 
     /// Port vsock sur lequel l'invité expose l'API Docker.
     public static let dockerPort: UInt32 = 2375
@@ -76,6 +80,32 @@ public struct WorkshopConfiguration: Sendable, Codable, Equatable {
             macAddress: VZMACAddress.randomLocallyAdministered().string,
             consoleLogPath: root.appendingPathComponent("logs/console.log").path
         )
+    }
+
+    /// Ligne de commande effectivement transmise au noyau de l'invité.
+    public var effectiveCommandLine: String {
+        denseMemory ? "\(commandLine) origami.dense=1" : commandLine
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case cpus, memoryMiB, kernelPath, initialRamdiskPath, commandLine, dataDiskPath, dataDiskGiB
+        case shares, macAddress, consoleLogPath, denseMemory
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        cpus = try container.decode(Int.self, forKey: .cpus)
+        memoryMiB = try container.decode(UInt64.self, forKey: .memoryMiB)
+        kernelPath = try container.decode(String.self, forKey: .kernelPath)
+        initialRamdiskPath = try container.decodeIfPresent(String.self, forKey: .initialRamdiskPath)
+        commandLine = try container.decode(String.self, forKey: .commandLine)
+        dataDiskPath = try container.decode(String.self, forKey: .dataDiskPath)
+        dataDiskGiB = try container.decode(UInt64.self, forKey: .dataDiskGiB)
+        shares = try container.decode([Share].self, forKey: .shares)
+        macAddress = try container.decode(String.self, forKey: .macAddress)
+        consoleLogPath = try container.decode(String.self, forKey: .consoleLogPath)
+        // Les configurations antérieures à cette option passent en mémoire dense.
+        denseMemory = try container.decodeIfPresent(Bool.self, forKey: .denseMemory) ?? true
     }
 
     // MARK: Validation
@@ -146,7 +176,7 @@ public struct WorkshopConfiguration: Sendable, Codable, Equatable {
 
         let bootLoader = VZLinuxBootLoader(kernelURL: URL(fileURLWithPath: kernelPath))
         bootLoader.initialRamdiskURL = initialRamdiskPath.map(URL.init(fileURLWithPath:))
-        bootLoader.commandLine = commandLine
+        bootLoader.commandLine = effectiveCommandLine
         configuration.bootLoader = bootLoader
 
         let disk = try VZDiskImageStorageDeviceAttachment(url: URL(fileURLWithPath: dataDiskPath), readOnly: false)
