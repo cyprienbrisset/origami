@@ -96,8 +96,8 @@ La vue **Schéma** dessine la configuration de la branche sélectionnée à la m
 ![Schéma de connexion d'un projet importé de GitHub](/assets/graph-dark.png)
 
 - Au-delà de 12 services, le schéma passe en plan en **bandes par famille de dépôt** ; une base utilisée par au moins 3 services devient une **pastille** sur leurs cartes plutôt qu'un faisceau de fils.
-- Les fils de fond sont estompés ; ceux du service sélectionné ressortent, avec leur étiquette.
-- Un clic sur un service ouvre son panneau : **Source Git** (branche, tag ou commit, puis « Déployer » : un commit où ce seul service est construit depuis cette référence), image, **Ressources** (mémoire et CPU, puis « Appliquer »), **Secrets**, ports et connexions.
+- Les fils de fond sont estompés ; ceux du service sélectionné ressortent, avec leur étiquette. Entre deux cartes éloignées d'une même rangée, le fil passe en arc au-dessus de la rangée.
+- Un clic sur un service ouvre son panneau : **Ouvrir un terminal** (un shell dans le conteneur, dans Terminal, ou « Copier la commande » `docker exec`), **Source Git** (branche, tag ou commit, puis « Déployer » : un commit où ce seul service est construit depuis cette référence), image, **Ressources** (mémoire et CPU, puis « Appliquer »), **Secrets**, ports, **Journaux** (en direct, filtrables, erreurs en rouge, à copier) et connexions.
 - Les **secrets** n'apparaissent jamais dans le schéma. On les saisit uniquement dans la section Secrets du panneau d'un service : état (renseigné ou non, jamais la valeur), saisie masquée rangée dans le trousseau de macOS, services qui les partagent.
 
 Le détail est dans [Import et architecture](/concepts/import#schema-app).

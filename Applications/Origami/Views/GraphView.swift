@@ -26,6 +26,7 @@ struct GraphView: View {
             let board = Self.board(visible)
             let map = board?.map ?? Self.compact(visible)
             let current = selected ?? map.nodes.first(where: { $0.kind == .service })?.id
+                ?? map.nodes.first(where: { $0.kind == .datastore })?.id
             GeometryReader { proxy in
                 HStack(spacing: 0) {
                     canvas(map, pattern: pattern, sheet: sheet, current: current, board: board)
@@ -97,6 +98,16 @@ struct GraphView: View {
                             let middle = (start.y + end.y) / 2
                             path.move(to: start)
                             path.addCurve(to: end, control1: CGPoint(x: start.x, y: middle), control2: CGPoint(x: end.x, y: middle))
+                        } else if board != nil, abs(from.x - to.x) > 300 {
+                            // Même rangée, cartes non voisines : arc au-dessus de la rangée plutôt qu'à
+                            // travers les cartes intermédiaires.
+                            let a = center(from), b = center(to)
+                            let start = CGPoint(x: a.x, y: a.y - Self.cardSize(from).height / 2)
+                            let end = CGPoint(x: b.x, y: b.y - Self.cardSize(to).height / 2)
+                            let lift = min(60, 18 + abs(b.x - a.x) / 20)
+                            path.move(to: start)
+                            path.addCurve(to: end, control1: CGPoint(x: start.x, y: start.y - lift),
+                                          control2: CGPoint(x: end.x, y: end.y - lift))
                         } else {
                             let start = anchor(from, right: true), end = anchor(to, right: false)
                             path.move(to: start)
@@ -111,13 +122,12 @@ struct GraphView: View {
                 .frame(width: size.width, height: size.height)
                 ForEach(map.edges.filter { Self.label($0) != nil && (!crowded || $0.from == current || $0.to == current) }) { edge in
                     if let from = map.nodes.first(where: { $0.id == edge.from }), let to = map.nodes.first(where: { $0.id == edge.to }) {
-                        let start = anchor(from, right: true), end = anchor(to, right: false)
                         Text(Self.label(edge) ?? "")
                             .font(Kami.mono(10.5))
                             .foregroundStyle(Self.color(edge.kind))
                             .padding(.horizontal, 4)
                             .background(Kami.board)
-                            .position(x: (start.x + end.x) / 2, y: (start.y + end.y) / 2 - 9)
+                            .position(labelPoint(from, to, board: board))
                     }
                 }
                 ForEach(map.nodes) { node in
@@ -306,6 +316,20 @@ struct GraphView: View {
     private func center(_ node: FoldMap.Node) -> CGPoint {
         let size = Self.cardSize(node)
         return CGPoint(x: Self.inset.x + node.x + size.width / 2, y: Self.inset.y + node.y + size.height / 2)
+    }
+
+    /// Où poser l'étiquette d'un lien : au milieu du tracé, quelle que soit sa forme (voir le Canvas).
+    private func labelPoint(_ from: FoldMap.Node, _ to: FoldMap.Node, board: Board?) -> CGPoint {
+        let a = center(from), b = center(to)
+        if board != nil, abs(from.y - to.y) > 60 {
+            return CGPoint(x: (a.x + b.x) / 2 + 6, y: (a.y + b.y) / 2)
+        }
+        if board != nil, abs(from.x - to.x) > 300 {
+            let lift = min(60, 18 + abs(b.x - a.x) / 20)
+            return CGPoint(x: (a.x + b.x) / 2, y: a.y - Self.cardSize(from).height / 2 - lift * 0.75 - 8)
+        }
+        let start = anchor(from, right: true), end = anchor(to, right: false)
+        return CGPoint(x: (start.x + end.x) / 2, y: (start.y + end.y) / 2 - 9)
     }
 
     private func anchor(_ node: FoldMap.Node, right: Bool) -> CGPoint {
@@ -619,6 +643,7 @@ private struct ServicePanel: View {
                             .background((container.isRunning ? Kami.paper(1).face : Kami.inkFaint).opacity(0.16), in: RoundedRectangle(cornerRadius: 4))
                     }
                 }
+                if let container { ServiceTools(container: container) }
 
                 if let build = node.build {
                     section("Source Git") {
@@ -691,6 +716,9 @@ private struct ServicePanel: View {
                     }
                 }
 
+                if let container {
+                    section("Journaux") { ServiceLogs(container: container) }
+                }
                 section("Connexions") {
                     ForEach(map.edges.filter { ($0.from == node.id || $0.to == node.id) && $0.from != $0.to && $0.kind != .secret }) { edge in
                         HStack {
