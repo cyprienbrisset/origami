@@ -145,6 +145,10 @@ Voir [Bacs à sable](/ai/sandboxes).
 
 ![Réglages, onglet Pliage profond](/assets/settings-folding.png)
 
+## Notifications
+
+L'app prévient par une notification macOS quand un service d'une branche se met à échouer (« redémarre en boucle (code 1) », « sorti en erreur », « malade » selon son healthcheck) et quand le moteur endort une branche inactive. Rien n'est notifié au lancement : seuls les changements comptent. Désactivables dans **Réglages › Machine › Notifications**.
+
 ## Barre des menus
 
 L'icône d'Origami dans la barre des menus ouvre un panneau : l'état du moteur (nombre de conteneurs en marche), la mémoire de la VM et la mémoire économisée, puis, pour chaque projet, les branches en marche et la branche active. Chaque ligne montre la couleur de la branche, la mention « active », ses ports ouverts et un bouton pour la démarrer ou l'arrêter. Une branche endormie est estompée et marquée « endormie » ; une branche éveillée en marche affiche sa mémoire propre. « Ouvrir Origami » ramène la fenêtre principale.

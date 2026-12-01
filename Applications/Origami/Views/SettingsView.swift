@@ -33,6 +33,7 @@ struct SettingsView: View {
     @State private var settings = EngineSettings.load()
     @State private var saved = EngineSettings.load()
     @State private var message: (text: String, isError: Bool)?
+    @AppStorage(Notifier.enabledKey) private var notifications = true
 
     private var running: Bool {
         if case .connected = desk.connection { return true }
@@ -106,6 +107,8 @@ struct SettingsView: View {
             Stepper("", value: Binding(get: { Int(settings.volumesDiskGiB) }, set: { settings.volumesDiskGiB = UInt64(max($0, Int(saved.volumesDiskGiB))) }),
                     in: Int(saved.volumesDiskGiB)...2048, step: 16).labelsHidden()
         }
+        Check("Notifications", isOn: $notifications,
+              help: "Un service qui se met à échouer (redémarre en boucle, sort en erreur, devient malade) ou une branche endormie par le moteur : une notification macOS. Appliqué tout de suite.")
         Check("Mémoire dense", isOn: $settings.denseMemory,
               help: "Les conteneurs semblables partagent leur mémoire de démarrage. Désactive l'ASLR et l'aléa de hachage dans les conteneurs : adapté au développement local.")
     }

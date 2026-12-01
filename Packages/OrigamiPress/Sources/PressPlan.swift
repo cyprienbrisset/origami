@@ -75,6 +75,9 @@ public struct PressPlan: Sendable {
     /// Volume dont les données viennent d'un instantané : propre à sa branche (voir `PlyPlanner`).
     public static let pinnedLabel = "dev.origami.pinned"
     public static let fingerprintLabel = "dev.origami.fingerprint"
+    /// Nom du service et noms des branches servies, pour l'affichage seulement.
+    public static let serviceLabel = "dev.origami.service"
+    public static let branchNamesLabel = "dev.origami.branch.names"
     public static let sourceRepositoryLabel = "dev.origami.source.repo"
     public static let sourceRefLabel = "dev.origami.source.ref"
     public static let sourceSHALabel = "dev.origami.source.sha"
@@ -252,6 +255,9 @@ public struct PressPlan: Sendable {
             let fingerprintSource = (try? CanonicalJSON.encode(JSONValue.object(body))).map { String(decoding: $0, as: UTF8.self) } ?? ""
             let fingerprint = String(Digest.sha256(fingerprintSource + memberNetworks.joined(separator: ",")).prefix(16))
             labels[fingerprintLabel] = fingerprint
+            // Noms lisibles (notifications, outils) : posés hors empreinte, un renommage ne recrée rien.
+            labels[serviceLabel] = facet.name
+            labels[branchNamesLabel] = ply.flaps.compactMap { flaps[$0] }.sorted().joined(separator: ", ")
             body["Labels"] = .object(labels.mapValues(JSONValue.string))
 
             // Dépendances conteneur : l'instance qui sert ces mêmes branches (pli commun ou propre).
