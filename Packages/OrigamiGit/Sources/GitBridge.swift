@@ -138,12 +138,24 @@ public struct GitBridge {
     @discardableResult
     public func write(_ reference: String) throws -> String {
         let data = try CanonicalJSON.prettyEncode(try origamist.pattern(at: reference, in: sheet).sketch())
-        let path = (repository.root as NSString).appendingPathComponent(link.file)
-        // Un lien symbolique ferait écrire ailleurs que dans le dépôt.
-        if let type = try? FileManager.default.attributesOfItem(atPath: path)[.type] as? FileAttributeType, type == .typeSymbolicLink {
-            throw OrigamiError.invalidName("\(link.file) est un lien symbolique : écriture refusée")
+        let root = URL(fileURLWithPath: repository.root).resolvingSymlinksInPath().standardizedFileURL.path
+        // Aucun élément du chemin (dossiers intermédiaires compris) ne doit être un lien symbolique :
+        // l'écriture resterait sinon libre de sortir du dépôt.
+        var current = root
+        for component in link.file.split(separator: "/").map(String.init) {
+            current = (current as NSString).appendingPathComponent(component)
+            if let type = try? FileManager.default.attributesOfItem(atPath: current)[.type] as? FileAttributeType, type == .typeSymbolicLink {
+                throw OrigamiError.invalidName("\(link.file) passe par un lien symbolique : écriture refusée")
+            }
         }
-        try FileManager.default.createDirectory(atPath: (path as NSString).deletingLastPathComponent, withIntermediateDirectories: true)
+        let path = current
+        let parent = (path as NSString).deletingLastPathComponent
+        try FileManager.default.createDirectory(atPath: parent, withIntermediateDirectories: true)
+        let resolved = URL(fileURLWithPath: parent).resolvingSymlinksInPath().standardizedFileURL.path
+        guard resolved == root || resolved.hasPrefix(root + "/") else {
+            throw OrigamiError.invalidName("\(link.file) sort du dépôt : écriture refusée")
+        }
+        // Écriture atomique : fichier temporaire puis renommage, qui remplace l'entrée sans suivre de lien.
         try (data + Data("\n".utf8)).write(to: URL(fileURLWithPath: path), options: .atomic)
         return path
     }

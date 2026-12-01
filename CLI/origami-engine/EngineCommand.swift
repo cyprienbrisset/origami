@@ -89,6 +89,27 @@ struct Run: AsyncParsableCommand {
             }
         }
 
+        // Compteurs mémoire de la VM → ~/.origami/run/memory.json (affichés par l'app et la CLI).
+        let memory = Task {
+            while !Task.isCancelled {
+                if let connection = try? await workshop.connect(toGuestPort: WorkshopConfiguration.statsPort) {
+                    var data = Data()
+                    var buffer = [UInt8](repeating: 0, count: 4096)
+                    while data.count < 65_536 {
+                        let count = read(connection.fileDescriptor, &buffer, buffer.count)
+                        guard count > 0 else { break }
+                        data.append(contentsOf: buffer[0..<count])
+                    }
+                    withExtendedLifetime(connection) {}
+                    if var sample = try? JSONDecoder().decode(WorkshopMemory.self, from: data) {
+                        sample.sampledAt = Date()
+                        try? sample.save()
+                    }
+                }
+                try? await Task.sleep(for: .seconds(5))
+            }
+        }
+
         // Arrêt propre sur Ctrl-C ou SIGTERM.
         let stopped = AsyncStream<Void> { continuation in
             for signalNumber in [SIGINT, SIGTERM] {
@@ -106,6 +127,8 @@ struct Run: AsyncParsableCommand {
 
         print("\nArrêt de l'atelier…")
         ports.cancel()
+        memory.cancel()
+        unlink(WorkshopMemory.path)
         forwarder.closeAll()
         relay.stop()
         await workshop.stop()

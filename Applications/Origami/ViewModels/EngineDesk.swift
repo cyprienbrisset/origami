@@ -30,6 +30,8 @@ final class EngineDesk {
     private(set) var volumes: [Volume] = []
     private(set) var networks: [Network] = []
     private(set) var busy: Set<String> = []
+    /// Mémoire de la VM Origami (nil avec un autre moteur, ou si le relevé est trop ancien).
+    private(set) var memory: WorkshopMemory?
     var failure: Failure?
 
     var selectedContainerID: String? {
@@ -113,6 +115,7 @@ final class EngineDesk {
 
     func refreshContainers() async {
         guard let engine else { return }
+        memory = WorkshopMemory.current()
         do {
             containers = try await engine.containers()
         } catch {

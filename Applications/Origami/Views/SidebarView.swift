@@ -66,7 +66,7 @@ private struct EngineSection: View {
                     .lineLimit(1)
             }
             .padding(.horizontal, 18)
-            .padding(.bottom, 8)
+            .padding(.bottom, desk.memory == nil ? 8 : 2)
             .help(helpText)
             .accessibilityElement(children: .combine)
             .contextMenu {
@@ -80,6 +80,11 @@ private struct EngineSection: View {
                 } else {
                     Button("Démarrer le moteur") { Task { await controller.start { await desk.connectIfAvailable() } } }
                 }
+            }
+            if let memory = desk.memory {
+                MemoryGauge(memory: memory)
+                    .padding(.horizontal, 18)
+                    .padding(.bottom, 10)
             }
             PlaceRow(place: .containers, count: containersCount)
             PlaceRow(place: .images, count: "\(desk.images.count)")
@@ -114,6 +119,40 @@ private struct EngineSection: View {
             return "\(info.os), \(info.cpus) CPU, \(info.memory.byteSize) — \(info.socketPath)"
         }
         return "Moteur compatible Docker"
+    }
+}
+
+/// Mémoire de la VM : une bande de papier, la part utilisée en encre, la part économisée
+/// par la fusion des pages identiques (mémoire dense) en papier plié.
+private struct MemoryGauge: View {
+    let memory: WorkshopMemory
+
+    private var usedShare: Double { Double(memory.usedBytes) / Double(max(memory.totalBytes, 1)) }
+    private var mergedShare: Double { Double(memory.mergedBytes) / Double(max(memory.totalBytes, 1)) }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            GeometryReader { proxy in
+                HStack(spacing: 0) {
+                    Rectangle().fill(Kami.inkSoft).frame(width: proxy.size.width * min(usedShare, 1))
+                    Rectangle().fill(Kami.paper(1).face).frame(width: proxy.size.width * min(mergedShare, max(0, 1 - usedShare)))
+                    Spacer(minLength: 0)
+                }
+                .background(Kami.crease)
+            }
+            .frame(height: 4)
+            Text(summary)
+                .font(Kami.font(10.5))
+                .foregroundStyle(Kami.inkFaint)
+                .lineLimit(1)
+        }
+        .help("Mémoire de la VM : \(memory.usedBytes.byteSize) utilisés sur \(memory.totalBytes.byteSize). La mémoire dense fusionne les pages identiques des conteneurs : \(memory.mergedBytes.byteSize) économisés.")
+        .accessibilityElement(children: .combine)
+    }
+
+    private var summary: String {
+        let used = "\(memory.usedBytes.byteSize) sur \(memory.totalBytes.byteSize)"
+        return memory.mergedBytes > 0 ? "\(used), \(memory.mergedBytes.byteSize) économisés" : used
     }
 }
 

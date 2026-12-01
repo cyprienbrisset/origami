@@ -103,3 +103,22 @@ private func setUp() throws -> (Sandbox, Origamist, Sheet, GitBridge) {
     try FileManager.default.createSymbolicLink(atPath: repo.root + "/origami.json", withDestinationPath: "/tmp/ailleurs.json")
     #expect(throws: OrigamiError.self) { try bridge.write("main") }
 }
+
+@Test func writesNeverLeaveTheRepository() throws {
+    let (repo, origamist, sheet, _) = try setUp()
+    let outside = FileManager.default.temporaryDirectory.appendingPathComponent("origami-outside-\(UUID().uuidString)").path
+    try FileManager.default.createDirectory(atPath: outside, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(atPath: outside) }
+    try FileManager.default.createSymbolicLink(atPath: repo.root + "/infra", withDestinationPath: outside)
+    try origamist.setGitLink(GitLink(sheetID: sheet.id, repository: repo.root, file: "infra/origami.json"), for: sheet)
+    let bridge = try GitBridge(origamist: origamist, sheet: sheet)
+    #expect(throws: OrigamiError.self) { try bridge.write("main") }
+    #expect(!FileManager.default.fileExists(atPath: outside + "/origami.json"))
+}
+
+@Test func hooksStayInTheGitDirectory() throws {
+    let (repo, _, _, bridge) = try setUp()
+    #expect(try bridge.repository.hooksDirectory().hasSuffix("/.git/hooks"))
+    try repo.git("config", "core.hooksPath", "/tmp")
+    #expect(throws: OrigamiError.self) { try bridge.repository.hooksDirectory() }
+}

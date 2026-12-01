@@ -111,6 +111,10 @@ struct PliesCommand: AsyncParsableCommand {
             print("\(label)  \(ply.facetName)  \(Style.dim(who))")
         }
         room.printSavings(plan.plies)
+        if let memory = WorkshopMemory.current() {
+            let size = { (bytes: Int64) in ByteCountFormatter.string(fromByteCount: bytes, countStyle: .memory) }
+            print(Style.dim("Mémoire de la VM : \(size(memory.usedBytes)) utilisés sur \(size(memory.totalBytes)), \(size(memory.mergedBytes)) économisés par la fusion des pages identiques."))
+        }
     }
 }
 

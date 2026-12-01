@@ -3,6 +3,7 @@
 ::respawn:/etc/origami/dockerd.sh
 ::respawn:/etc/origami/relay.sh
 ::respawn:/etc/origami/forward.sh
+::respawn:/etc/origami/stats.sh
 ::respawn:/etc/origami/control.sh
 ::ctrlaltdel:/sbin/poweroff
 ::shutdown:/etc/origami/shutdown.sh

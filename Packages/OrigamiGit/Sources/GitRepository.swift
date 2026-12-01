@@ -47,10 +47,23 @@ public struct GitRepository: Sendable {
         return Data(try run(["cat-file", "blob", "\(ref):\(path)"]).utf8)
     }
 
-    /// Dossier des hooks du dépôt (tient compte de `core.hooksPath`).
+    /// Dossier `hooks` du dépôt, toujours dans son dossier Git. Refusé si `core.hooksPath` est
+    /// défini : ce réglage peut désigner n'importe quel dossier, et il appartient à l'utilisateur.
     public func hooksDirectory() throws -> String {
-        let path = try run(["rev-parse", "--git-path", "hooks"]).trimmingCharacters(in: .whitespacesAndNewlines)
-        return path.hasPrefix("/") ? path : (root as NSString).appendingPathComponent(path)
+        if let custom = try? run(["config", "--get", "core.hooksPath"]).trimmingCharacters(in: .whitespacesAndNewlines), !custom.isEmpty {
+            throw OrigamiError.invalidName("core.hooksPath est défini (\(custom)) : ajoutez vous-même « origami git sync --quiet » à vos hooks")
+        }
+        var common = try run(["rev-parse", "--git-common-dir"]).trimmingCharacters(in: .whitespacesAndNewlines)
+        if !common.hasPrefix("/") { common = (root as NSString).appendingPathComponent(common) }
+        let gitDirectory = URL(fileURLWithPath: common).resolvingSymlinksInPath().standardizedFileURL.path
+        let hooks = (gitDirectory as NSString).appendingPathComponent("hooks")
+        if FileManager.default.fileExists(atPath: hooks) {
+            let resolved = URL(fileURLWithPath: hooks).resolvingSymlinksInPath().standardizedFileURL.path
+            guard resolved.hasPrefix(gitDirectory + "/") else {
+                throw OrigamiError.invalidName("le dossier des hooks sort du dépôt (\(resolved)) : installation refusée")
+            }
+        }
+        return hooks
     }
 
     func run(_ arguments: [String]) throws -> String {

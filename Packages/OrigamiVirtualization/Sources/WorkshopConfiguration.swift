@@ -40,6 +40,8 @@ public struct WorkshopConfiguration: Sendable, Codable, Equatable {
     public static let controlPort: UInt32 = 2377
     /// Port vsock du relais des ports publiés : l'hôte écrit « <port>\n », puis le flux TCP.
     public static let forwardPort: UInt32 = 2378
+    /// Port vsock des compteurs mémoire de l'invité (une ligne JSON par connexion).
+    public static let statsPort: UInt32 = 2379
 
     public init(
         cpus: Int,
