@@ -37,7 +37,19 @@ public struct ReamDesk: SourceDesk {
         let ream = try ream(repository)
         guard let ref else { return SourceCheckout(repository: ream.name, path: ream.path, sha: nil) }
         let sha = try resolve(ref, in: ream)
-        return SourceCheckout(repository: ream.name, path: try snapshot(sha, of: ream), sha: sha)
+        // Un dépôt lié peut être un sous-dossier d'un dépôt Git (projet d'un monorepo) : la copie
+        // figée couvre tout le dépôt, on y retrouve le même sous-dossier.
+        // `realpath` des deux côtés : Foundation retire `/private` de `/private/var`, Git non.
+        func real(_ path: String) -> String {
+            guard let resolved = realpath(path, nil) else { return path }
+            defer { free(resolved) }
+            return String(cString: resolved)
+        }
+        let top = real(try GitRepository(path: ream.path).root)
+        let root = real(ream.path)
+        let prefix = root.hasPrefix(top + "/") ? String(root.dropFirst(top.count + 1)) : ""
+        let snapshot = try snapshot(sha, of: ream)
+        return SourceCheckout(repository: ream.name, path: prefix.isEmpty ? snapshot : snapshot + "/" + prefix, sha: sha)
     }
 
     // MARK: Références
