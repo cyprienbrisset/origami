@@ -30,9 +30,14 @@ func main() {
 		fmt.Fprintf(os.Stderr, "origami-ksm-exec : KSM indisponible (%v), poursuite sans fusion\n", errno)
 	}
 	if os.Getenv("ORIGAMI_DENSE_MEMORY") == "1" {
-		current, _, _ := syscall.RawSyscall(syscall.SYS_PERSONALITY, 0xffffffff, 0, 0)
-		if _, _, errno := syscall.RawSyscall(syscall.SYS_PERSONALITY, current|addrNoRandomize, 0, 0); errno != 0 {
+		// Lecture de la personnalité courante ; en cas d'échec, on ne modifie rien.
+		current, _, errno := syscall.RawSyscall(syscall.SYS_PERSONALITY, 0xffffffff, 0, 0)
+		if errno != 0 || int32(current) < 0 {
+			fmt.Fprintf(os.Stderr, "origami-ksm-exec : personnalité illisible (%v), placement aléatoire conservé\n", errno)
+		} else if _, _, errno := syscall.RawSyscall(syscall.SYS_PERSONALITY, (current&0xffffffff)|addrNoRandomize, 0, 0); errno != 0 {
 			fmt.Fprintf(os.Stderr, "origami-ksm-exec : placement déterministe indisponible (%v)\n", errno)
+		} else {
+			fmt.Fprintln(os.Stderr, "origami-ksm-exec : mémoire dense active (ASLR désactivée pour les conteneurs)")
 		}
 	}
 	path, err := exec.LookPath(os.Args[1])

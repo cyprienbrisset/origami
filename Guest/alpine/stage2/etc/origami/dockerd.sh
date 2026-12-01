@@ -5,6 +5,7 @@
 # il rend aussi le placement mémoire déterministe, et origami-runc fixe l'aléa des runtimes.
 if tr ' ' '\n' < /etc/origami/cmdline | grep -qx 'origami.dense=1'; then
     export ORIGAMI_DENSE_MEMORY=1
+    echo "origami[dockerd]: mémoire dense active : ASLR et aléa de hachage désactivés dans les conteneurs (denseMemory dans ~/.origami/engine.json)" > /dev/console
 fi
 exec /usr/local/bin/origami-ksm-exec dockerd --host=unix:///var/run/docker.sock --data-root=/var/lib/docker \
     --add-runtime origami=/usr/local/bin/origami-runc --default-runtime origami --log-level=warn
