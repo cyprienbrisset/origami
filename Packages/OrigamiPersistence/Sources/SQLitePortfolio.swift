@@ -8,7 +8,7 @@ public final class SQLitePortfolio: Portfolio {
     private let db: SQLiteDatabase
     private var transactionDepth = 0
 
-    public static let schemaVersion = 4
+    public static let schemaVersion = 6
 
     /// Ouvre (ou crée) le catalogue. `":memory:"` donne une base éphémère.
     public init(path: String) throws {
@@ -37,8 +37,26 @@ public final class SQLitePortfolio: Portfolio {
             if version < 2 { try db.execute(Self.schemaV2) }
             if version < 3 { try db.execute(Self.schemaV3) }
             if version < 4 { try db.execute(Self.schemaV4) }
+            if version < 6 { try migrateV6() }
             try db.execute("PRAGMA user_version = \(Self.schemaVersion)")
         }
+    }
+
+    /// v6 : origine d'un fork (projets) et identité de lignée (plis). La v5 est réservée aux dépôts
+    /// de code (`reams`). `ALTER TABLE` n'a pas de forme « IF NOT EXISTS » : on vérifie d'abord la
+    /// présence de la colonne.
+    private func migrateV6() throws {
+        try addColumn("sheets", "origin_sheet_id", "TEXT")
+        try addColumn("sheets", "origin_name", "TEXT")
+        try addColumn("creases", "lineage_id", "TEXT")
+        try db.execute("UPDATE creases SET lineage_id = id WHERE lineage_id IS NULL")
+        try db.execute("CREATE INDEX IF NOT EXISTS creases_lineage ON creases(sheet_id, lineage_id)")
+    }
+
+    private func addColumn(_ table: String, _ column: String, _ definition: String) throws {
+        let columns = try db.query("PRAGMA table_info(\(table))") { $0.text(1) }
+        guard !columns.contains(column) else { return }
+        try db.execute("ALTER TABLE \(table) ADD COLUMN \(column) \(definition)")
     }
 
     public func withTransaction<T>(_ body: () throws -> T) throws -> T {
@@ -61,8 +79,9 @@ public final class SQLitePortfolio: Portfolio {
 
     public func insertSheet(_ sheet: Sheet) throws {
         try db.run(
-            "INSERT INTO sheets (id, name, kind, active_flap_id, created_at) VALUES (?, ?, ?, ?, ?)",
-            [.text(sheet.id.uuidString), .text(sheet.name), .text(sheet.kind.rawValue), .optional(sheet.activeFlapID?.uuidString), .real(sheet.createdAt.timeIntervalSinceReferenceDate)]
+            "INSERT INTO sheets (id, name, kind, active_flap_id, created_at, origin_sheet_id, origin_name) VALUES (?, ?, ?, ?, ?, ?, ?)",
+            [.text(sheet.id.uuidString), .text(sheet.name), .text(sheet.kind.rawValue), .optional(sheet.activeFlapID?.uuidString),
+             .real(sheet.createdAt.timeIntervalSinceReferenceDate), .optional(sheet.origin?.sheetID.uuidString), .optional(sheet.origin?.name)]
         )
     }
 
@@ -81,15 +100,17 @@ public final class SQLitePortfolio: Portfolio {
         try db.query("SELECT \(Self.sheetColumns) FROM sheets ORDER BY name", map: Self.sheet)
     }
 
-    private static let sheetColumns = "id, name, kind, active_flap_id, created_at"
+    private static let sheetColumns = "id, name, kind, active_flap_id, created_at, origin_sheet_id, origin_name"
 
     private static func sheet(_ row: SQLRow) throws -> Sheet {
-        Sheet(
+        let origin = try row.optionalText(5).map { SheetOrigin(sheetID: try uuid($0), name: row.optionalText(6) ?? "") }
+        return Sheet(
             id: try uuid(row.text(0)),
             name: row.text(1),
             kind: try enumValue(row.text(2)),
             activeFlapID: try row.optionalText(3).map(uuid),
-            createdAt: Date(timeIntervalSinceReferenceDate: row.real(4))
+            createdAt: Date(timeIntervalSinceReferenceDate: row.real(4)),
+            origin: origin
         )
     }
 
@@ -175,10 +196,11 @@ public final class SQLitePortfolio: Portfolio {
 
     public func insertCrease(_ crease: Crease) throws {
         try db.run(
-            "INSERT INTO creases (id, sheet_id, pattern_hash, author, message, kind, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+            "INSERT INTO creases (id, sheet_id, pattern_hash, author, message, kind, created_at, lineage_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
             [
                 .text(crease.id.uuidString), .text(crease.sheetID.uuidString), .text(crease.patternHash),
                 .text(crease.author), .text(crease.message), .text(crease.kind.rawValue), .real(crease.createdAt.timeIntervalSinceReferenceDate),
+                .text(crease.lineageID.uuidString),
             ]
         )
         for (position, parent) in crease.parentCreaseIDs.enumerated() {
@@ -205,7 +227,7 @@ public final class SQLitePortfolio: Portfolio {
         )
     }
 
-    private static let creaseColumns = "id, sheet_id, pattern_hash, author, message, kind, created_at"
+    private static let creaseColumns = "id, sheet_id, pattern_hash, author, message, kind, created_at, lineage_id"
 
     private func crease(_ row: SQLRow) throws -> Crease {
         let id = try Self.uuid(row.text(0))
@@ -221,7 +243,8 @@ public final class SQLitePortfolio: Portfolio {
             author: row.text(3),
             message: row.text(4),
             kind: try Self.enumValue(row.text(5)),
-            createdAt: Date(timeIntervalSinceReferenceDate: row.real(6))
+            createdAt: Date(timeIntervalSinceReferenceDate: row.real(6)),
+            lineageID: try row.optionalText(7).map(Self.uuid)
         )
     }
 
