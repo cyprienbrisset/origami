@@ -7,7 +7,7 @@ import Testing
 
 /// Moteur en mémoire : retient conteneurs, réseaux et volumes créés par la presse.
 final class FakeEngine: ContainerEngine, @unchecked Sendable {
-    struct Created { let id: String; let name: String; let body: JSONValue; var networks: [String]; var running: Bool }
+    struct Created { let id: String; let name: String; var body: JSONValue; var networks: [String]; var running: Bool }
     let socketPath = "/tmp/fake.sock"
     private let lock = NSLock()
     var created: [String: Created] = [:]
@@ -54,10 +54,14 @@ final class FakeEngine: ContainerEngine, @unchecked Sendable {
     /// Commandes exécutées dans les conteneurs (nom du conteneur, commande).
     var execs: [(String, [String])] = []
     var execExitCode = 0
-    func exec(container id: String, command: [String], user: String?) async throws -> ExecOutcome {
+    /// Sortie de pg_dump par conteneur (nom → texte).
+    var dumps: [String: String] = [:]
+    func exec(container id: String, command: [String], user: String?, maxOutput: Int, timeout: TimeInterval) async throws -> ExecOutcome {
         let name = lock.withLock { created[id]?.name ?? id }
         lock.withLock { execs.append((name, command)) }
-        return ExecOutcome(exitCode: execExitCode, stdout: "", stderr: "")
+        let output = lock.withLock { command.first == "pg_dump" ? dumps[name] ?? "" : "" }
+        guard output.utf8.count <= maxOutput else { throw EngineError.api(500, "sortie trop volumineuse") }
+        return ExecOutcome(exitCode: execExitCode, stdout: output, stderr: "")
     }
     /// Options de pilote des volumes créés.
     var volumeOptions: [String: [String: String]] = [:]
@@ -645,4 +649,89 @@ final class FakeDesk: WorkshopDesk, @unchecked Sendable {
     let plan = try PressPlan.make(project: "shop", sheetID: sheet, flaps: [main: "main"], active: nil,
                                   patterns: [main: pattern(api: "api:1")], secrets: secrets, labels: [PlyInstance.trialLabel: "1"])
     #expect(plan.containers.allSatisfy { $0.body.objectValue?["Labels"]?.objectValue?["dev.origami.trial"] == .string("1") })
+}
+
+@Test func schemaNormalisationFollowsQuotesAndDollarBodies() {
+    let dump = """
+    \\restrict K1
+    SET client_encoding = 'UTF8';
+    CREATE FUNCTION public.touch() RETURNS trigger
+        LANGUAGE plpgsql
+        AS $$
+    BEGIN
+      -- commentaire du corps, conservé
+      NEW.note := 'a;b';
+    SET search_path = x;
+    \\copy dans le corps
+      RETURN NEW;
+    END;
+    $$;
+    CREATE TABLE public.t (
+        label text DEFAULT 'x -- pas un commentaire; ni une fin',
+        "col;--" integer
+    );
+    COMMENT ON TABLE public.t IS 'ligne 1
+    SET ligne 2';
+    \\unrestrict K1
+    """
+    let statements = SchemaDiagrammer.normalize(dump)
+    #expect(statements.count == 3)
+    let function = try? #require(statements.first { $0.hasPrefix("CREATE FUNCTION") })
+    #expect(function?.contains("NEW.note := 'a;b';") == true)
+    #expect(function?.contains("-- commentaire du corps, conservé") == true)
+    #expect(function?.contains("SET search_path = x;") == true)
+    #expect(function?.contains("\\copy dans le corps") == true)
+    #expect(function?.hasSuffix("$$;") == true)
+    let table = statements.first { $0.hasPrefix("CREATE TABLE") }
+    #expect(table == "CREATE TABLE public.t ( label text DEFAULT 'x -- pas un commentaire; ni une fin', \"col;--\" integer );")
+    #expect(statements.contains { $0.hasPrefix("COMMENT ON TABLE") && $0.contains("SET ligne 2") })
+    #expect(!statements.contains { $0.hasPrefix("SET ") || $0.contains("restrict K1") })
+}
+
+@Test func schemaServicesComeFromTheAdmittedTarget() {
+    let target = pattern(api: "api:1")
+    // Base identique des deux côtés : comparée.
+    #expect(SchemaDiagrammer.services(target: target, source: pattern(api: "api:2")).compare.map(\.name) == ["db"])
+    // Base modifiée par la demande (autre image, autre commande) : jamais exécutée.
+    let altered = CreasePattern(kind: .full, facets: target.facets.map { facet in
+        facet.id == db ? Facet(id: db, kind: .container, name: "db", spec: .object([
+            "image": .string("postgres:17"), "command": .array([.string("sh")]),
+            "env": .object(["POSTGRES_PASSWORD": .string("secret:db-password")]),
+            "mounts": .object(["/var/lib/postgresql/data": .string("volume:pgdata")]),
+        ]), dependencies: [volume]) : facet
+    })
+    let (compare, skipped) = SchemaDiagrammer.services(target: target, source: altered)
+    #expect(compare.isEmpty && skipped.map(\.service) == ["db"])
+    // Base ajoutée par la source seulement : ignorée.
+    let added = CreasePattern(kind: .full, facets: target.facets + [Facet(kind: .container, name: "pg2", spec: .object(["image": .string("postgres:17")]))])
+    #expect(SchemaDiagrammer.services(target: target, source: added).compare.map(\.name) == ["db"])
+}
+
+@Test func schemaDumpRequiresAPostgresContainerAndScrubsSecrets() async throws {
+    let engine = FakeEngine()
+    try await Press(engine: engine).apply(try PressPlan.make(project: "shop", sheetID: sheet, flaps: flaps, active: main,
+                                                            patterns: [main: pattern(api: "api:1"), feature: pattern(api: "api:2")], secrets: secrets))
+    engine.dumps["origami-shop-feature-auth-db"] = "CREATE ROLE app PASSWORD 'pg-s3cret';"
+    let service = SchemaDiagrammer.Service(facetID: db, name: "db")
+    let diagram = await SchemaDiagrammer(engine: engine).diagram(sheetID: sheet, services: [service], source: feature, target: main)
+    #expect(diagram.entries.first?.differs == true)
+    let clean = diagram.scrubbed(["pg-s3cret"])
+    #expect(clean.entries.first?.comparison == .compared(added: ["CREATE ROLE app PASSWORD '•••';"], removed: []))
+
+    // Le conteneur de la source ne tourne plus une image Postgres : aucune exécution.
+    engine.execs = []
+    let id = try #require(engine.byName("origami-shop-feature-auth-db")).id
+    var body = engine.created[id]!.body.objectValue!
+    body["Image"] = .string("busybox")
+    engine.created[id]?.body = .object(body)
+    let refused = await SchemaDiagrammer(engine: engine).diagram(sheetID: sheet, services: [service], source: feature, target: main)
+    #expect(refused.entries.first?.comparison == .notCompared("le conteneur n'est pas une base Postgres"))
+    #expect(engine.execs.allSatisfy { $0.0 != "origami-shop-feature-auth-db" })
+
+    // Schéma trop volumineux : la lecture est coupée, le message du moteur n'est pas renvoyé.
+    body["Image"] = .string("postgres:17")
+    engine.created[id]?.body = .object(body)
+    engine.dumps["origami-shop-feature-auth-db"] = String(repeating: "x", count: SchemaDiagrammer.maxDump + 1)
+    let big = await SchemaDiagrammer(engine: engine).diagram(sheetID: sheet, services: [service], source: feature, target: main)
+    #expect(big.entries.first?.comparison == .notCompared("pg_dump interrompu (schéma trop volumineux, trop lent, ou moteur injoignable)"))
 }

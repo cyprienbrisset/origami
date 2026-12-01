@@ -30,6 +30,10 @@ private func engine(_ transport: FakeTransport) -> DockerEngine {
     let create = try JSONDecoder().decode(JSONValue.self, from: try #require(transport.requests.first?.body))
     #expect(create.objectValue?["Cmd"] == .array([.string("pg_dump"), .string("--schema-only")]))
     #expect(create.objectValue?["User"] == .string("postgres"))
+    // La lecture de la sortie est bornée en taille et en durée.
+    let start = try #require(transport.requests.first { $0.path == "/exec/e1/start" })
+    #expect(start.maxResponseBytes.map { $0 >= 1 << 20 && $0 < 2 << 20 } == true)
+    #expect(start.deadline.map { $0.timeIntervalSinceNow <= 60 } == true)
 }
 
 /// Agent invité simulé sur un vrai socket Unix : lit une ligne, répond une ligne.

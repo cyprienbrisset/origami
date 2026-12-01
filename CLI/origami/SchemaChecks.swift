@@ -8,24 +8,27 @@ import OrigamiPress
 /// Vérification informative `schema` d'une demande de fusion (PRD §23.2, D3) : schémas des bases
 /// Postgres des deux branches en marche. Elle ne bloque jamais la fusion.
 enum SchemaCheck {
-    /// Diff de schéma d'une demande ouverte ; nil si la configuration n'a aucune base Postgres.
+    /// Diff de schéma d'une demande ouverte ; nil si la cible n'a aucune base Postgres. Les services
+    /// viennent de la configuration cible (admise) ; les valeurs secrètes du projet sont retirées de
+    /// tous les textes, et rien n'est montré si elles ne peuvent pas être lues.
     static func diagram(_ origamist: Origamist, _ sheet: Sheet, _ request: InterlockRequest) async -> SchemaDiagram? {
-        guard request.status == .open, let (source, target) = try? origamist.flaps(of: request), let source, let target else { return nil }
-        var services: [UUID: String] = [:]
-        for name in [target.name, source.name] {
-            for facet in (try? origamist.pattern(at: name, in: sheet).facets) ?? [] where facet.kind == .container {
-                if let image = facet.spec.objectValue?["image"]?.stringValue, Datastore(image: image) == .postgres {
-                    services[facet.id] = facet.name
-                }
-            }
+        guard request.status == .open, let (source, target) = try? origamist.flaps(of: request), let source, let target,
+              let targetPattern = try? origamist.pattern(at: target.name, in: sheet),
+              let sourcePattern = try? origamist.pattern(at: source.name, in: sheet) else { return nil }
+        let (services, skipped) = SchemaDiagrammer.services(target: targetPattern, source: sourcePattern)
+        guard !services.isEmpty || !skipped.isEmpty else { return nil }
+        guard let secrets = try? Trial.secretValues(project: sheet.name, patterns: [targetPattern, sourcePattern], secrets: KeychainSecretStore()) else {
+            return SchemaDiagram(entries: (services.map(\.name) + skipped.map(\.service)).sorted()
+                .map { .init(service: $0, comparison: .notCompared("secrets illisibles : rien n'est montré")) })
         }
-        guard !services.isEmpty else { return nil }
-        let list = services.map { SchemaDiagrammer.Service(facetID: $0.key, name: $0.value) }
-        guard FileManager.default.fileExists(atPath: EngineLocator.socketPath) else {
-            return SchemaDiagram(entries: list.sorted { $0.name < $1.name }.map { .init(service: $0.name, comparison: .notCompared("moteur arrêté")) })
+        let compared: SchemaDiagram
+        if !FileManager.default.fileExists(atPath: EngineLocator.socketPath) {
+            compared = SchemaDiagram(entries: services.map { .init(service: $0.name, comparison: .notCompared("moteur arrêté")) })
+        } else {
+            compared = await SchemaDiagrammer(engine: DockerEngine(socketPath: EngineLocator.socketPath))
+                .diagram(sheetID: sheet.id, services: services, source: source.id, target: target.id)
         }
-        return await SchemaDiagrammer(engine: DockerEngine(socketPath: EngineLocator.socketPath))
-            .diagram(sheetID: sheet.id, services: list, source: source.id, target: target.id)
+        return SchemaDiagram(entries: (compared.entries + skipped).sorted { $0.service < $1.service }).scrubbed(secrets)
     }
 
     static func check(_ diagram: SchemaDiagram) -> RequestCheck {
