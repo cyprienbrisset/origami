@@ -5,5 +5,6 @@
 ::respawn:/etc/origami/forward.sh
 ::respawn:/etc/origami/stats.sh
 ::respawn:/etc/origami/control.sh
+::respawn:/usr/local/bin/origami-guestd
 ::ctrlaltdel:/sbin/poweroff
 ::shutdown:/etc/origami/shutdown.sh

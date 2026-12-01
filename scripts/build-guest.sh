@@ -49,11 +49,13 @@ cp "$CACHE/alpine-minirootfs-$ALPINE_VERSION-$ARCH.tar.gz" "$WORK/overlay/origam
 cp "$WORK/boot/modloop-virt" "$WORK/overlay/origami/modloop.squashfs"
 cp -R Guest/alpine/stage2 "$WORK/overlay/origami/stage2"
 
-# Utilitaire de fusion mémoire (KSM), compilé pour l'architecture de l'invité.
+# Outils Go d'Origami (fusion mémoire KSM, runtime OCI, agent invité), compilés pour l'invité.
+# btrfs-progs (volumes copie-à-l'écriture) est installé par boot.sh depuis les paquets Alpine,
+# comme Docker, et gardé dans le cache apk du disque de données.
 case "$ARCH" in x86_64) GOARCH=amd64 ;; aarch64) GOARCH=arm64 ;; esac
 mkdir -p "$WORK/overlay/origami/stage2/usr/local/bin"
-for tool in ksm-exec origami-runc; do
-    name=$tool; [ "$tool" = ksm-exec ] && name=origami-ksm-exec
+for tool in ksm-exec origami-runc guestd; do
+    case "$tool" in ksm-exec) name=origami-ksm-exec ;; guestd) name=origami-guestd ;; *) name=$tool ;; esac
     ( cd "Guest/$tool" && GOOS=linux GOARCH=$GOARCH CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" \
         -o "../../$WORK/overlay/origami/stage2/usr/local/bin/$name" . )
 done
