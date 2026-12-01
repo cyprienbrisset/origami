@@ -226,6 +226,26 @@ func monorepo() throws -> Fixture {
     #expect(!result.everything.contains("hunter2"))
 }
 
+@Test func ordinaryValuesEqualToAPasswordStayAsTheyAre() throws {
+    let fixture = try Fixture([
+        "compose.yaml": """
+        services:
+          db:
+            image: mariadb
+            environment:
+              MYSQL_PASSWORD: wordpress
+              MYSQL_USER: wordpress
+              MYSQL_DATABASE: wordpress
+            command: ["--password", "wordpress"]
+        """,
+    ])
+    let result = try Precreaser.analyze([fixture.stock("repo")])
+    #expect(result.env("db") == ["MYSQL_PASSWORD": "secret:mysql-password", "MYSQL_USER": "wordpress", "MYSQL_DATABASE": "wordpress"])
+    // Un argument de commande égal au mot de passe est, lui, remplacé.
+    #expect(result.spec("db")["command"] == .array(["--password", "secret:mysql-password"]))
+    #expect(result.report.secrets.first?.usedBy == ["db.command", "db.env.MYSQL_PASSWORD"])
+}
+
 @Test func envFileKeysAndSecretsWithExampleFallback() throws {
     let fixture = try Fixture([
         "compose.yaml": """

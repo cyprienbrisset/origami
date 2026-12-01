@@ -76,10 +76,11 @@ final class SecretLedger {
     }
 
     /// Remplace dans un texte les valeurs connues aux positions où un secret se trouve d'ordinaire :
-    /// valeur entière, ou mot de passe d'une URL.
-    func scrub(_ text: String, variable: String, owner: String, usage: String) -> String {
+    /// mot de passe d'une URL, et valeur entière pour un argument de commande (`--requirepass x`).
+    /// Une variable ordinaire égale à un mot de passe (`POSTGRES_USER=postgres`) n'est pas touchée.
+    func scrub(_ text: String, variable: String, owner: String, usage: String, wholeValue: Bool = false) -> String {
         if text.hasPrefix("secret:") { return text }
-        if let name = name(forValue: text) {
+        if wholeValue, text.count >= 6, let name = name(forValue: text) {
             use(name, usage: usage)
             return "secret:\(name)"
         }

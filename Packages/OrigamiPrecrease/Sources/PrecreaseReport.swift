@@ -52,7 +52,12 @@ public struct PrecreaseReport: Codable, Hashable, Sendable {
 }
 
 /// Résultat d'une analyse : la configuration proposée et son rapport.
-public struct Precrease: Sendable {
+public struct Precrease: Sendable, Hashable {
     public let sketch: Sketch
     public let report: PrecreaseReport
+
+    public init(sketch: Sketch, report: PrecreaseReport) {
+        self.sketch = sketch
+        self.report = report
+    }
 }

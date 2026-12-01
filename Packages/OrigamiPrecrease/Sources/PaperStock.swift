@@ -3,13 +3,18 @@ import Foundation
 /// Un dépôt de code à analyser, vu comme une réserve de papier dont on ne sort jamais :
 /// toute lecture est confinée à sa racine (pas de `..` qui sort, pas de lien symbolique qui sort),
 /// et rien de ce qui s'y trouve n'est exécuté.
-public struct PaperStock: Sendable {
+public struct PaperStock: Sendable, Hashable {
     /// Nom du dépôt dans le projet (nom de ressource valide).
     public let name: String
     /// Racine absolue, liens symboliques résolus.
     public let root: String
     /// Référence Git à construire (branche suivie à l'import) ; nil : le dossier de travail.
     public var ref: String?
+    /// Adresse d'origine (`https://github.com/acme/api`), nil pour un dossier local.
+    public var remote: String?
+    /// Branche Git du dossier de travail et commit courant, s'ils sont connus.
+    public var branch: String?
+    public var revision: String?
 
     /// Dossiers jamais parcourus : dépendances, sorties de build, dossiers Git.
     static let skippedDirectories: Set<String> = [

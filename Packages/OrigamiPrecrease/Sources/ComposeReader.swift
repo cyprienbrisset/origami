@@ -11,7 +11,7 @@ struct ComposeReader {
 
     static let serviceKeys: Set<String> = [
         "image", "build", "ports", "environment", "env_file", "volumes", "depends_on", "command",
-        "entrypoint", "restart", "healthcheck", "networks", "mem_limit", "cpus",
+        "entrypoint", "restart", "healthcheck", "networks", "mem_limit", "cpus", "deploy",
     ]
     /// Clés sans effet dans Origami, avec la raison donnée dans le rapport.
     static let ineffectiveKeys: [String: String] = [
