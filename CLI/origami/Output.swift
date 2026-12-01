@@ -11,6 +11,15 @@ enum Style {
         enabled ? "\u{1B}[\(code)m\(text)\u{1B}[0m" : text
     }
 
+    /// Texte venu du catalogue (titres, messages, auteurs) : on retire les caractères de contrôle
+    /// (dont ESC), pour qu'un contenu stocké ne puisse pas piloter le terminal. Les sauts de ligne
+    /// et tabulations sont conservés.
+    static func clean(_ text: String) -> String {
+        String(String.UnicodeScalarView(text.unicodeScalars.filter { scalar in
+            scalar == "\n" || scalar == "\t" || !(scalar.properties.generalCategory == .control || scalar.properties.generalCategory == .format)
+        }))
+    }
+
     static func green(_ text: String) -> String { paint(text, "32") }
     static func red(_ text: String) -> String { paint(text, "31") }
     static func yellow(_ text: String) -> String { paint(text, "33") }
@@ -62,6 +71,6 @@ enum Output {
         let date = crease.createdAt.formatted(date: .abbreviated, time: .shortened)
         let refs = flaps.isEmpty ? "" : Style.yellow(" (\(flaps.joined(separator: ", ")))")
         let kind = crease.kind == .normal ? "" : Style.dim(" [\(crease.kind.rawValue)]")
-        return "\(Style.yellow(crease.shortID))\(refs) \(crease.message)\(kind) \(Style.dim("— \(crease.author), \(date)"))"
+        return "\(Style.yellow(crease.shortID))\(refs) \(Style.clean(crease.message))\(kind) \(Style.dim("— \(Style.clean(crease.author)), \(date)"))"
     }
 }

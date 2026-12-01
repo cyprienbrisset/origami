@@ -32,7 +32,7 @@ struct RequestCommand: ParsableCommand {
             if requests.isEmpty { print("Aucune demande\(all ? "" : " ouverte").") }
             for request in requests {
                 let (source, target) = try origamist.flaps(of: request)
-                print("#\(request.number)  \(request.title)  \(Style.dim("\(source?.name ?? "?") → \(target?.name ?? "?")"))  \(label(request.status))")
+                print("#\(request.number)  \(Style.clean(request.title))  \(Style.dim("\(source?.name ?? "?") → \(target?.name ?? "?")"))  \(label(request.status))")
             }
         }
     }
@@ -48,7 +48,7 @@ struct RequestCommand: ParsableCommand {
         func run() throws {
             let (origamist, sheet) = try workspace.open()
             let request = try origamist.openRequest(source, into: targetFlap(into, origamist, sheet), in: sheet, title: title, body: message)
-            print("Demande #\(request.number) ouverte : \(request.title)")
+            print("Demande #\(request.number) ouverte : \(Style.clean(request.title))")
         }
     }
 
@@ -61,9 +61,9 @@ struct RequestCommand: ParsableCommand {
             let (origamist, sheet) = try workspace.open()
             let request = try origamist.request(number, in: sheet)
             let (source, target) = try origamist.flaps(of: request)
-            print(Style.bold("#\(request.number) \(request.title)") + "  " + label(request.status))
-            print(Style.dim("\(request.author) veut fusionner \(source?.name ?? "?") dans \(target?.name ?? "?")"))
-            if !request.body.isEmpty { print("\n\(request.body)") }
+            print(Style.bold("#\(request.number) \(Style.clean(request.title))") + "  " + label(request.status))
+            print(Style.dim("\(Style.clean(request.author)) veut fusionner \(source?.name ?? "?") dans \(target?.name ?? "?")"))
+            if !request.body.isEmpty { print("\n\(Style.clean(request.body))") }
             if request.status == .open, let target, let plan = try? origamist.plan(of: request, in: sheet) {
                 print("\n" + Style.bold("Changements"))
                 Output.print(Diagrammer.diagram(from: try origamist.pattern(at: target.name, in: sheet), to: plan.result.pattern))
@@ -78,9 +78,11 @@ struct RequestCommand: ParsableCommand {
                 }
             }
             let timeline: [(Date, String)] =
-                try origamist.portfolio.notes(requestID: request.id).map { ($0.createdAt, "\($0.author)\($0.facet.map { " sur \($0)" } ?? "") : \($0.body)") }
+                try origamist.portfolio.notes(requestID: request.id).map {
+                    ($0.createdAt, Style.clean("\($0.author)\($0.facet.map { " sur \($0)" } ?? "") : \($0.body)"))
+                }
                 + origamist.portfolio.reviews(requestID: request.id).map {
-                    ($0.createdAt, "\($0.author) \($0.verdict == .approved ? Style.green("a approuvé") : Style.red("demande des changements"))\($0.body.isEmpty ? "" : " : \($0.body)")")
+                    ($0.createdAt, "\(Style.clean($0.author)) \($0.verdict == .approved ? Style.green("a approuvé") : Style.red("demande des changements"))\($0.body.isEmpty ? "" : " : \(Style.clean($0.body))")")
                 }
             if !timeline.isEmpty {
                 print("\n" + Style.bold("Discussion"))
