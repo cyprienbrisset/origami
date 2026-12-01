@@ -2,23 +2,29 @@ import AppKit
 import OrigamiDomain
 import SwiftUI
 
-/// Direction artistique « Kami » : les couleurs d'un carnet de papier origami.
-/// Chaque branche est une feuille de couleur unie ; l'interface est une planche
-/// sur laquelle on pose des feuilles blanches.
+/// Direction « Sumi-e, l'encre de nuit » : surfaces d'encre, accent or (kin) pour la sélection et
+/// l'action principale, couleurs de branches lumineuses, vermillon réservé aux sceaux. Le mode
+/// clair reprend la même structure sur un gris neutre.
 enum Kami {
     // MARK: Surfaces
 
-    /// La planche de travail (fond de fenêtre).
-    static let board = dynamic(light: 0xE7E8E3, dark: 0x17191D)
-    /// Une feuille blanche posée sur la planche.
-    static let sheet = dynamic(light: 0xFAFAF7, dark: 0x23262C)
-    /// Revers d'une feuille blanche (coin corné).
-    static let sheetBack = dynamic(light: 0xE2E3DD, dark: 0x30343B)
-    /// Filet de pli entre deux zones.
-    static let crease = dynamic(light: 0xCDCFC8, dark: 0x363A41)
-    static let ink = dynamic(light: 0x1E2126, dark: 0xECEDEA)
-    static let inkSoft = dynamic(light: 0x5B6169, dark: 0xA2A8AF)
-    static let inkFaint = dynamic(light: 0x8C9198, dark: 0x6F757D)
+    /// Fond de fenêtre.
+    static let board = dynamic(light: 0xF4F4F1, dark: 0x131418)
+    /// Surface posée sur le fond (détail, cartes).
+    static let sheet = dynamic(light: 0xFFFFFF, dark: 0x1A1B20)
+    /// Barre latérale : l'encre la plus profonde.
+    static let sidebar = dynamic(light: 0xEBEBE7, dark: 0x0E0F12)
+    /// Surface en retrait (pression d'un bouton, zones secondaires).
+    static let sheetBack = dynamic(light: 0xE6E6E2, dark: 0x24262C)
+    /// Filet entre deux zones.
+    static let crease = dynamic(light: 0xE0E0DB, dark: 0x26282E)
+    static let ink = dynamic(light: 0x1C1D21, dark: 0xE8E6E0)
+    static let inkSoft = dynamic(light: 0x55595F, dark: 0xBFC1C7)
+    static let inkFaint = dynamic(light: 0x80848B, dark: 0x8D8F96)
+    /// Or (kin) : sélection, action principale, commit consulté.
+    static let kin = dynamic(light: 0x8C6A1F, dark: 0xD9B66A)
+    /// Vermillon des sceaux (hanko) : réservé aux tampons d'état, jamais aux boutons.
+    static let shu = dynamic(light: 0xC23B2C, dark: 0xE8705E)
     /// Texte posé sur une feuille de couleur : blanc en clair, encre de la planche en sombre.
     static let onPaper = dynamic(light: 0xFFFFFF, dark: 0x15171B)
 
@@ -58,10 +64,20 @@ enum Kami {
     static let removed = dynamic(light: 0xC23B2C, dark: 0xF08A7C)
     static let modified = paper(2).face
 
-    // MARK: Typographie (Hiragino Sans, dessinée au Japon, livrée avec macOS)
+    // MARK: Typographie (police système ; Mincho réservé au sceau et aux titres d'apparat)
 
     static func font(_ size: CGFloat, _ weight: Weight = .regular, relativeTo style: Font.TextStyle = .body) -> Font {
-        .custom(weight.postScriptName, size: size, relativeTo: style)
+        .system(size: size, weight: weight.system)
+    }
+
+    /// Mincho (Hiragino Mincho, livré avec macOS) : titres et légendes du rouleau, comme un texte imprimé.
+    static func mincho(_ size: CGFloat, bold: Bool = false, relativeTo style: Font.TextStyle = .body) -> Font {
+        .custom(bold ? "HiraMinProN-W6" : "HiraMinProN-W3", size: size, relativeTo: style)
+    }
+
+    /// Titres : police système, légèrement resserrée.
+    static func title(_ size: CGFloat) -> Font {
+        .system(size: size, weight: .semibold)
     }
 
     static func mono(_ size: CGFloat) -> Font {
@@ -70,6 +86,15 @@ enum Kami {
 
     enum Weight {
         case light, regular, semibold, bold
+
+        var system: Font.Weight {
+            switch self {
+            case .light: .light
+            case .regular: .regular
+            case .semibold: .medium
+            case .bold: .semibold
+            }
+        }
 
         var postScriptName: String {
             switch self {

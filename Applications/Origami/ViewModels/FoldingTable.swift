@@ -77,6 +77,11 @@ final class FoldingTable {
     /// Dernier pli créé depuis l'interface, pour l'animer à son apparition.
     private(set) var lastCreatedID: UUID?
 
+    /// Projets dépliés dans la barre latérale (le projet sélectionné l'est toujours).
+    var expandedSheets: Set<UUID> = []
+    /// Inspecteur (détail du commit) affiché à droite de l'historique.
+    var showInspector = true
+
     var selection: FlapSelection? {
         didSet {
             guard selection != oldValue else { return }

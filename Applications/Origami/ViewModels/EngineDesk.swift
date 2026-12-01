@@ -10,6 +10,8 @@ enum Place: Hashable {
     case volumes
     case networks
     case project
+    /// Schéma de connexion des services du projet (onglet « Schéma »).
+    case graph
     case requests
 }
 

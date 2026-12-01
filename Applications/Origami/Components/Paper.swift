@@ -34,6 +34,7 @@ struct DogEarFlap: Shape {
 
 /// Feuille blanche posée sur la planche, coin corné de la couleur du revers donné.
 struct PaperSheet<Content: View>: View {
+    /// Conservés pour compatibilité ; la direction Sumi n'utilise plus de coin corné.
     var fold: CGFloat = 22
     var back: Color = Kami.sheetBack
     @ViewBuilder var content: Content
@@ -41,16 +42,10 @@ struct PaperSheet<Content: View>: View {
     var body: some View {
         content
             .background {
-                ZStack {
-                    DogEarShape(fold: fold)
-                        .fill(Kami.sheet)
-                        // Lumière venant du haut à gauche : ombre portée courte vers le bas à droite.
-                        .shadow(color: .black.opacity(0.10), radius: 0.5, x: 1, y: 1.5)
-                        .shadow(color: .black.opacity(0.06), radius: 10, x: 4, y: 8)
-                    DogEarFlap(fold: fold)
-                        .fill(back)
-                        .shadow(color: .black.opacity(0.12), radius: 1.5, x: -1, y: 1.5)
-                }
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .fill(Kami.sheet)
+                    .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Kami.crease, lineWidth: 0.5))
+                    .shadow(color: .black.opacity(0.06), radius: 6, y: 2)
             }
     }
 }
@@ -83,27 +78,14 @@ struct FoldedSquare: View {
     }
 }
 
-/// Bandeau de papier coloré : deux facettes séparées par un pli en diagonale à droite.
+/// Pastille de couleur d'une branche.
 struct PaperStrip: View {
     let paper: Kami.Paper
 
     var body: some View {
-        GeometryReader { geometry in
-            let width = geometry.size.width
-            let height = geometry.size.height
-            ZStack(alignment: .topLeading) {
-                Rectangle().fill(paper.face)
-                Path { path in
-                    path.move(to: CGPoint(x: width - height * 0.9, y: 0))
-                    path.addLine(to: CGPoint(x: width, y: 0))
-                    path.addLine(to: CGPoint(x: width, y: height))
-                    path.addLine(to: CGPoint(x: width - height * 0.35, y: height))
-                    path.closeSubpath()
-                }
-                .fill(paper.shade)
-            }
-        }
-        .accessibilityHidden(true)
+        RoundedRectangle(cornerRadius: 4, style: .continuous)
+            .fill(paper.face)
+            .accessibilityHidden(true)
     }
 }
 
@@ -158,30 +140,28 @@ struct CreasePatternWatermark: View {
 
 // MARK: - Boutons
 
-/// Bouton en papier : se tasse quand on appuie, comme une feuille qu'on presse sur la planche.
+/// Bouton sobre : contour fin, ou rempli de la couleur d'une branche pour l'action principale.
 struct PaperButtonStyle: ButtonStyle {
     enum Prominence { case plain, filled(Kami.Paper) }
     var prominence: Prominence = .plain
+    @Environment(\.isEnabled) private var isEnabled
 
     func makeBody(configuration: Configuration) -> some View {
-        let pressed = configuration.isPressed
         configuration.label
-            .font(Kami.font(12.5, .semibold))
-            .padding(.horizontal, 12)
-            .padding(.vertical, 6)
+            .font(.system(size: 12.5, weight: .medium))
+            .padding(.horizontal, 11)
+            .padding(.vertical, 5)
             .foregroundStyle(foreground)
             .background {
                 switch prominence {
                 case .plain:
-                    Rectangle().fill(Kami.sheet)
-                        .overlay(Rectangle().strokeBorder(Kami.crease))
+                    RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Kami.sheet)
+                        .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(Kami.crease))
                 case .filled(let paper):
-                    PaperStrip(paper: paper)
+                    RoundedRectangle(cornerRadius: 6, style: .continuous).fill(paper.face)
                 }
             }
-            .shadow(color: .black.opacity(pressed ? 0 : 0.10), radius: 0.5, x: 0.5, y: pressed ? 0 : 1.5)
-            .offset(y: pressed ? 1 : 0)
-            .animation(.easeOut(duration: 0.08), value: pressed)
+            .opacity(configuration.isPressed ? 0.75 : (isEnabled ? 1 : 0.5))
     }
 
     private var foreground: Color {
@@ -200,7 +180,7 @@ struct ToolButtonStyle: ButtonStyle {
             .labelStyle(.iconOnly)
             .frame(width: 32, height: 28)
             .foregroundStyle(isEnabled ? Kami.ink : Kami.inkFaint)
-            .background(configuration.isPressed ? Kami.sheetBack : .clear)
+            .background(configuration.isPressed ? Kami.sheetBack : .clear, in: RoundedRectangle(cornerRadius: 5))
             .contentShape(Rectangle())
     }
 }
@@ -215,8 +195,8 @@ struct PaperFieldStyle: TextFieldStyle {
             .font(Kami.font(13))
             .padding(.horizontal, 10)
             .padding(.vertical, 7)
-            .background(Kami.sheet)
-            .overlay(Rectangle().strokeBorder(Kami.crease))
+            .background(Kami.sheet, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(Kami.crease))
     }
 }
 

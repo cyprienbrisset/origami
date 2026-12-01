@@ -7,13 +7,14 @@ struct HistoryView: View {
     @Environment(FoldingTable.self) private var table
     @FocusState private var focused: Bool
 
+    @State private var width: CGFloat = 800
+
     var body: some View {
         ScrollViewReader { proxy in
             ScrollView {
-                PressStrip()
                 LazyVStack(spacing: 0) {
                     ForEach(table.rows) { row in
-                        HistoryRow(row: row, isSelected: row.crease.id == table.selectedCreaseID)
+                        HistoryRow(row: row, isSelected: row.crease.id == table.selectedCreaseID, columns: HistoryRow.Columns(width: width))
                             .id(row.crease.id)
                             .onTapGesture {
                                 table.selectedCreaseID = row.crease.id
@@ -21,10 +22,21 @@ struct HistoryView: View {
                             }
                     }
                 }
-                .padding(.vertical, 14)
-                .padding(.horizontal, 10)
+                .padding(.vertical, 6)
+                .padding(.horizontal, 8)
             }
             .scrollIndicators(.automatic)
+            .background(alignment: .bottomTrailing) {
+                // Patron de pliage de la grue en filigrane, comme dans la maquette Sumi-e.
+                CreasePatternWatermark(color: Kami.ink)
+                    .frame(width: 520, height: 520)
+                    .opacity(0.05)
+                    .offset(x: 150, y: 170)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
+            .clipped()
+            .safeAreaInset(edge: .bottom, spacing: 0) { FoldLegend() }
             .focusable()
             .focusEffectDisabled()
             .focused($focused)
@@ -34,6 +46,7 @@ struct HistoryView: View {
                 if let id { withAnimation(.easeOut(duration: 0.15)) { proxy.scrollTo(id) } }
             }
         }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .accessibilityLabel("Historique")
     }
 
@@ -52,6 +65,17 @@ struct HistoryRow: View {
     @State private var unfolded = true
     let row: FoldRow
     let isSelected: Bool
+    var columns = Columns(width: 900)
+
+    /// Colonnes affichées selon la largeur : le message passe toujours avant l'auteur et la date.
+    struct Columns {
+        let author: Bool
+        let date: Bool
+        init(width: CGFloat) {
+            date = width >= 560
+            author = width >= 720
+        }
+    }
 
     var body: some View {
         let labels = table.labels(for: row.crease)
@@ -59,37 +83,50 @@ struct HistoryRow: View {
 
         HStack(spacing: 8) {
             FoldLines(row: row, papers: papers, isSelected: isSelected)
-            VStack(alignment: .leading, spacing: 4) {
-                HStack(spacing: 6) {
-                    ForEach(labels.flaps) { flap in
-                        FlapBadge(flap: flap, paper: table.paper(of: flap))
-                    }
-                    ForEach(labels.tags, id: \.name) { tag in
-                        TagBadge(name: tag.name, paper: Kami.paper(papers.node >= 0 ? papers.node : nil))
-                    }
-                    Text(row.crease.message)
-                        .font(Kami.font(13.5, isSelected ? .bold : .regular))
-                        .lineLimit(1)
-                        .truncationMode(.tail)
+            HStack(spacing: 6) {
+                ForEach(labels.flaps) { flap in
+                    FlapBadge(flap: flap, paper: table.paper(of: flap))
                 }
-                HStack(spacing: 10) {
-                    Text(row.crease.shortID).font(Kami.mono(11))
-                    Text(row.crease.author)
-                    Text(row.crease.createdAt.formatted(.relative(presentation: .named)))
+                ForEach(labels.tags, id: \.name) { tag in
+                    TagBadge(name: tag.name, paper: Kami.paper(papers.node >= 0 ? papers.node : nil))
                 }
-                .font(Kami.font(11.5))
-                .foregroundStyle(Kami.inkSoft)
+                Text(row.crease.message)
+                    .font(isSelected ? Kami.mincho(14, bold: true) : .system(size: 13))
+                    .foregroundStyle(Kami.ink)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                if let seal = row.crease.seal { Hanko(glyph: seal, size: 15, tilt: -4) }
             }
-            Spacer(minLength: 8)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            if columns.author {
+                Text(row.crease.author)
+                    .frame(width: 96, alignment: .leading)
+                    .lineLimit(1)
+            }
+            if columns.date {
+                Text(row.crease.createdAt.formatted(.relative(presentation: .named)))
+                    .frame(width: 112, alignment: .leading)
+                    .lineLimit(1)
+            }
+            Text(row.crease.shortID)
+                .font(Kami.mono(11))
+                .foregroundStyle(isSelected ? Kami.kin : Kami.inkFaint)
+                .frame(width: 70, alignment: .leading)
         }
-        .padding(.trailing, 14)
+        .font(.system(size: 12))
+        .foregroundStyle(Kami.inkSoft)
+        .padding(.horizontal, 10)
         .frame(height: FoldLines.rowHeight)
         .background {
             if isSelected {
-                PaperSheet(fold: 10, back: Kami.paper(papers.node >= 0 ? papers.node : nil).face) { Color.clear }
+                // Sélection Sumi-e : lavis d'or qui s'estompe, filets d'or en haut et en bas.
+                LinearGradient(colors: [Kami.kin.opacity(0.16), Kami.kin.opacity(0.02)], startPoint: .leading, endPoint: .trailing)
+                    .overlay(alignment: .top) { Rectangle().fill(Kami.kin.opacity(0.4)).frame(height: 1) }
+                    .overlay(alignment: .bottom) { Rectangle().fill(Kami.kin.opacity(0.4)).frame(height: 1) }
             }
         }
         .contentShape(Rectangle())
+        .help("\(row.crease.message)\n\(row.crease.author), \(row.crease.createdAt.formatted(date: .abbreviated, time: .shortened))")
         .contextMenu { CreaseMenu(crease: row.crease) }
         .rotation3DEffect(.degrees(unfolded ? 0 : -88), axis: (x: 1, y: 0, z: 0), anchor: .top, perspective: 0.6)
         .opacity(unfolded ? 1 : 0)
@@ -106,25 +143,47 @@ struct HistoryRow: View {
     }
 }
 
-/// Tag : étiquette bordée de la couleur de la branche, coin corné.
+/// Légende du graphe : la notation des diagrammes de pliage.
+private struct FoldLegend: View {
+    var body: some View {
+        HStack(spacing: 18) {
+            item("main", dash: [], color: Kami.paper(0).face, width: 2)
+            item("pli vallée : branche", dash: [5, 3.5], color: Kami.paper(1).face, width: 1.6)
+            item("pli montagne : fusion", dash: [7, 2.5, 1.5, 2.5], color: Kami.paper(1).face, width: 1.6)
+            Spacer()
+        }
+        .font(.system(size: 11))
+        .foregroundStyle(Kami.inkFaint)
+        .padding(.horizontal, 18)
+        .padding(.vertical, 8)
+        .background(Kami.board.opacity(0.92))
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("Légende : trait plein pour main, tirets pour une branche, tiret-point pour une fusion")
+    }
+
+    private func item(_ label: String, dash: [CGFloat], color: Color, width: CGFloat) -> some View {
+        HStack(spacing: 6) {
+            Path { $0.move(to: CGPoint(x: 0, y: 2)); $0.addLine(to: CGPoint(x: 22, y: 2)) }
+                .stroke(color, style: StrokeStyle(lineWidth: width, dash: dash))
+                .frame(width: 22, height: 4)
+            Text(label)
+        }
+    }
+}
+
+/// Tag : étiquette bordée de la couleur de la branche.
 private struct TagBadge: View {
     let name: String
     let paper: Kami.Paper
 
     var body: some View {
-        Text(name)
-            .font(Kami.font(11.5, .bold))
+        Label(name, systemImage: "tag")
+            .labelStyle(.titleAndIcon)
+            .font(.system(size: 10.5, weight: .semibold))
             .foregroundStyle(paper.face)
-            .padding(.leading, 7)
-            .padding(.trailing, 11)
-            .padding(.vertical, 2)
-            .background {
-                ZStack {
-                    DogEarShape(fold: 6).fill(Kami.sheet)
-                    DogEarShape(fold: 6).stroke(paper.face, lineWidth: 1.2)
-                    DogEarFlap(fold: 6).fill(paper.face)
-                }
-            }
+            .padding(.horizontal, 6)
+            .padding(.vertical, 1.5)
+            .overlay(RoundedRectangle(cornerRadius: 4, style: .continuous).strokeBorder(paper.face, lineWidth: 1))
             .fixedSize()
             .accessibilityLabel("Tag \(name)")
     }
@@ -135,16 +194,15 @@ private struct FlapBadge: View {
     let paper: Kami.Paper
 
     var body: some View {
-        HStack(spacing: 4) {
-            if flap.protected { Image(systemName: "lock.fill").font(.system(size: 8, weight: .bold)) }
+        HStack(spacing: 3) {
+            if flap.protected { Image(systemName: "lock.fill").font(.system(size: 7.5, weight: .bold)) }
             Text(flap.name)
         }
-        .font(Kami.font(11.5, .bold))
+        .font(.system(size: 10.5, weight: .semibold))
         .foregroundStyle(paper.text)
-        .padding(.leading, 7)
-        .padding(.trailing, 11)
-        .padding(.vertical, 2.5)
-        .background(PaperStrip(paper: paper))
+        .padding(.horizontal, 6)
+        .padding(.vertical, 2)
+        .background(paper.face, in: RoundedRectangle(cornerRadius: 4, style: .continuous))
         .fixedSize()
     }
 }

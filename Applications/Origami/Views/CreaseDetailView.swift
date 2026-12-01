@@ -17,9 +17,7 @@ struct DetailPane: View {
                 EmptyState(title: "Aucun commit sélectionné", message: "Choisissez un commit dans l'historique pour voir sa configuration et ce qu'il change.")
             }
         }
-        .padding(.top, 16)
-        .padding(.trailing, 18)
-        .padding(.bottom, 18)
+
     }
 }
 
@@ -36,62 +34,51 @@ struct CreaseDetailView: View {
     @State private var tab: Tab = .changes
 
     var body: some View {
-        PaperSheet(fold: 26, back: paper.face) {
-            VStack(alignment: .leading, spacing: 0) {
-                header
-                    .padding(.horizontal, 24)
-                    .padding(.top, 24)
-                    .padding(.trailing, 20)
-                tabs
-                    .padding(.horizontal, 24)
-                    .padding(.top, 18)
-                CreaseRule(axis: .horizontal)
-                ScrollView {
-                    Group {
-                        switch tab {
-                        case .changes:
-                            if let diagram = table.changes(of: crease) {
-                                DiagramView(diagram: diagram, emptyMessage: "Ce commit ne change pas la configuration.")
-                            }
-                        case .configuration:
-                            if let pattern = table.pattern(of: crease) {
-                                PatternView(pattern: pattern)
-                            }
+        VStack(alignment: .leading, spacing: 0) {
+            header
+                .padding(.horizontal, 20)
+                .padding(.top, 18)
+            tabs
+                .padding(.horizontal, 20)
+                .padding(.top, 16)
+            Divider()
+            ScrollView {
+                Group {
+                    switch tab {
+                    case .changes:
+                        if let diagram = table.changes(of: crease) {
+                            DiagramView(diagram: diagram, emptyMessage: "Ce commit ne change pas la configuration.")
+                        }
+                    case .configuration:
+                        if let pattern = table.pattern(of: crease) {
+                            PatternView(pattern: pattern)
                         }
                     }
-                    .padding(24)
-                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                .scrollIndicators(.automatic)
+                .padding(20)
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .background(alignment: .bottomTrailing) {
-                CreasePatternWatermark(color: paper.face)
-                    .frame(width: 300, height: 300)
-                    .opacity(0.09)
-                    .offset(x: 70, y: 70)
-                    .clipped()
-            }
-            .clipShape(DogEarShape(fold: 26))
+            .scrollIndicators(.automatic)
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
 
     private var header: some View {
         VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 8) {
-                FoldedSquare(paper: paper, size: 12)
+            HStack(spacing: 7) {
+                RoundedRectangle(cornerRadius: 2.5).fill(paper.face).frame(width: 10, height: 10)
                 Text(crease.kindLabel ?? "Version")
-                    .font(Kami.font(11.5, .bold))
-                    .foregroundStyle(paper.face)
+                    .font(.system(size: 11.5, weight: .semibold))
+                    .foregroundStyle(Kami.kin)
+                Spacer()
+                if let seal = crease.seal { Hanko(glyph: seal, size: 40, tilt: -8, filled: true) }
             }
             Text(crease.message)
-                .font(Kami.font(20, .bold, relativeTo: .title2))
+                .font(Kami.mincho(21, bold: true, relativeTo: .title2))
                 .lineSpacing(3)
                 .textSelection(.enabled)
                 .fixedSize(horizontal: false, vertical: true)
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 14) { metadata }
-                VStack(alignment: .leading, spacing: 4) { metadata }
-            }
+            VStack(alignment: .leading, spacing: 4) { metadata }
             .font(Kami.font(12))
             .foregroundStyle(Kami.inkSoft)
             if crease.parentCreaseIDs.count == 2 {
@@ -126,7 +113,7 @@ struct CreaseDetailView: View {
                         .padding(.bottom, 9)
                         .overlay(alignment: .bottom) {
                             Rectangle()
-                                .fill(tab == item ? paper.face : .clear)
+                                .fill(tab == item ? Kami.kin : .clear)
                                 .frame(height: 2.5)
                         }
                         .contentShape(Rectangle())
@@ -178,10 +165,6 @@ private struct StepView: View {
 
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
-            // Pastille d'action : un pli de couleur sur le bord de la ligne.
-            Rectangle()
-                .fill(color)
-                .frame(width: 3)
             VStack(alignment: .leading, spacing: 8) {
                 HStack(spacing: 8) {
                     Image(systemName: step.kind.symbol)
@@ -212,7 +195,12 @@ private struct StepView: View {
                     }
                 }
             }
+            Spacer(minLength: 0)
         }
+        // Carte d'encre posée sur la feuille du détail, comme dans la maquette Sumi-e.
+        .padding(.horizontal, 14)
+        .padding(.vertical, 12)
+        .background(Kami.board, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
         .fixedSize(horizontal: false, vertical: true)
     }
 }

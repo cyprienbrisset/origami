@@ -15,7 +15,8 @@ struct OrigamiApp: App {
         switch ProcessInfo.processInfo.environment["ORIGAMI_APPEARANCE"] {
         case "dark": NSApplication.shared.appearance = NSAppearance(named: .darkAqua)
         case "light": NSApplication.shared.appearance = NSAppearance(named: .aqua)
-        default: break
+        // Direction Sumi-e : l'encre de nuit par défaut ; le réglage « Apparence » de l'app permettra le clair.
+        default: NSApplication.shared.appearance = NSAppearance(named: .darkAqua)
         }
     }
 
@@ -49,8 +50,8 @@ struct OrigamiApp: App {
                         await desk.refreshSelection()
                     }
                 }
-                .frame(minWidth: 1000, minHeight: 600)
-                .tint(Kami.paper(0).face)
+                .frame(minWidth: 820, minHeight: 520)
+                .tint(Kami.kin)
                 .onAppear {
                     NSApplication.shared.activate()
                     WindowSnapshot.scheduleIfRequested()
@@ -107,8 +108,7 @@ struct OrigamiApp: App {
                     }
                 }
         }
-        .windowStyle(.hiddenTitleBar)
-        .windowToolbarStyle(.unifiedCompact)
+        .windowToolbarStyle(.unified)
         .defaultSize(width: 1280, height: 780)
         .commands { OrigamiCommands(table: table) }
     }
