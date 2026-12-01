@@ -6,6 +6,23 @@ description: Configuration de la VM d'Origami dans ~/.origami/engine.json — CP
 
 La VM du moteur se règle dans un seul fichier JSON, `~/.origami/engine.json`. Il est créé avec des valeurs par défaut au premier lancement du moteur. Les réglages s'appliquent au **prochain démarrage** du moteur.
 
+## Dans l'app
+
+**Origami › Réglages…** (⌘,) édite le même fichier, en quatre onglets :
+
+| Onglet | Réglages |
+|---|---|
+| **Machine** | processeurs, mémoire de la VM, swap compressé (zram), taille des disques (images et volumes btrfs, qui ne peuvent que grandir), mémoire dense |
+| **Pliage profond** | délai avant d'endormir une branche inactive (ou jamais), ballon mémoire et sa réserve, mémoire juste suffisante, fusion guidée KSM, priorité CPU des branches de fond |
+| **Dossiers partagés** | dossiers du Mac visibles dans la VM (ajout, retrait, lecture seule) : un service qui monte un fichier hors de ces dossiers est refusé au démarrage |
+| **Docker** | contexte `origami` du CLI `docker` du Mac, en un clic |
+
+![Réglages, onglet Machine](/assets/settings-machine.png)
+
+Les valeurs sont validées avant l'enregistrement (mêmes bornes que le moteur). Quand le moteur tourne, **Enregistrer et redémarrer** l'arrête puis le relance avec la nouvelle configuration ; ses conteneurs s'arrêtent.
+
+![Réglages, onglet Pliage profond](/assets/settings-folding.png)
+
 ## Afficher la configuration
 
 ```bash

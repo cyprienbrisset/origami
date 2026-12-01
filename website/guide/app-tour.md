@@ -126,6 +126,12 @@ L'app ne crée pas de bac à sable. Le bouton « Détruire » supprime, après c
 
 Voir [Bacs à sable](/ai/sandboxes).
 
+## Réglages
+
+**Origami › Réglages…** (⌘,) : machine virtuelle (processeurs, mémoire, zram, disques, mémoire dense), pliage profond (veille automatique des branches, ballon mémoire, priorité CPU), dossiers du Mac partagés avec la VM et contexte `docker`. Détail : [Réglages du moteur](/engine/settings#dans-l-app).
+
+![Réglages, onglet Pliage profond](/assets/settings-folding.png)
+
 ## Barre des menus
 
 L'icône d'Origami dans la barre des menus ouvre un panneau : l'état du moteur (nombre de conteneurs en marche), la mémoire de la VM et la mémoire économisée, puis, pour chaque projet, les branches en marche et la branche active. Chaque ligne montre la couleur de la branche, la mention « active », ses ports ouverts et un bouton pour la démarrer ou l'arrêter. Une branche endormie est estompée et marquée « endormie » ; une branche éveillée en marche affiche sa mémoire propre. « Ouvrir Origami » ramène la fenêtre principale.

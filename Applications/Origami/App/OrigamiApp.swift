@@ -28,6 +28,7 @@ struct OrigamiApp: App {
     var body: some Scene {
         Window("Origami", id: "main") {
             ContentView()
+                .background(SettingsOpener())
                 .environment(table)
                 .environment(desk)
                 .environment(press)
@@ -119,6 +120,15 @@ struct OrigamiApp: App {
         .defaultSize(width: 1280, height: 780)
         .commands { OrigamiCommands(table: table) }
 
+        // Réglages (⌘,) : machine virtuelle, pliage profond, dossiers partagés, contexte docker.
+        Settings {
+            SettingsView()
+                .environment(desk)
+                .environment(controller)
+                .foregroundStyle(Kami.ink)
+                .tint(Kami.kin)
+        }
+
         // Barre des menus : moteur, mémoire et branches en marche, à portée de clic.
         MenuBarExtra {
             MenuBarPanel()
@@ -175,6 +185,19 @@ struct OrigamiCommands: Commands {
             Divider()
             Button("Actualiser") { table.reload() }
                 .keyboardShortcut("r")
+        }
+    }
+}
+
+/// `ORIGAMI_SETTINGS_PANE=<onglet>` : ouvre les Réglages sur cet onglet au lancement (captures, démos).
+private struct SettingsOpener: View {
+    @Environment(\.openSettings) private var openSettings
+
+    var body: some View {
+        Color.clear.task {
+            guard ProcessInfo.processInfo.environment["ORIGAMI_SETTINGS_PANE"] != nil else { return }
+            try? await Task.sleep(for: .milliseconds(800))
+            openSettings()
         }
     }
 }

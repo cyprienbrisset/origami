@@ -37,7 +37,7 @@ Docker Desktop et OrbStack font tourner des conteneurs. Origami fait la même ch
 
 | | |
 |---|---|
-| **Moteur autonome** | VM Alpine via Virtualization.framework, Docker 28 dans l'invité, API Docker sur `~/.origami/run/docker.sock` (compatible `docker` et Compose), ports relayés sur `localhost`, dossier personnel partagé en virtiofs |
+| **Moteur autonome** | VM Alpine via Virtualization.framework, Docker 28 dans l'invité, API Docker sur `~/.origami/run/docker.sock` (compatible `docker` et Compose), ports relayés sur `localhost`, dossier personnel partagé en virtiofs (montage hors partage refusé avec un message clair), démarrage dans l'ordre des dépendances avec attente des healthchecks |
 | **Versionnement** | Projets, branches, commits immuables, tags, diff champ par champ, fusion à trois voies avec résolution des conflits, `revert` et `restore`, audit chaîné SHA-256 |
 | **Lien Git** | `origami.json` dans le dépôt de code : chaque `git commit` ou `git checkout` est suivi par Origami grâce aux hooks |
 | **Pliage profond** | Hibernation des branches inactives (conteneurs gelés, mémoire dans zram) et réveil à la première connexion sur un port publié, poids CPU (branche active 1000, fond 100), mémoire juste suffisante (`memory.high` guidé par la PSI), KSM guidé, ballon mémoire rendu à macOS, coût marginal de chaque branche (`origami cost`, outil MCP `branch_cost`) |
@@ -46,7 +46,7 @@ Docker Desktop et OrbStack font tourner des conteneurs. Origami fait la même ch
 | **Logique GitHub** | Demandes de fusion avec vérifications (conflits, validité, essai d'exécution, revues), commentaires sur une ressource, approbation, changements demandés, branches protégées |
 | **Mutualisation** | Plis partagés entre branches, mémoire dense (KSM et ASLR désactivée : 6 conteneurs Python passent de 130 à 70 Mo) |
 | **Accès IA** | Serveur MCP (`origami mcp`, 27 outils), bacs à sable éphémères avec URL, sorties JSON, actions signées `agent:<nom>` |
-| **Interface** | App SwiftUI, direction **Sumi-e** (encre de nuit, or, sceaux), graphe en notation de pliage, endormir ou réveiller une branche et voir son coût (propre, commun, compressé, fusionné, CPU), schéma de connexion des services à la Railway (plan en bandes par famille au-delà de 12 services, bases partagées en pastilles), barre des menus, onboarding, animation de lancement |
+| **Interface** | App SwiftUI, direction **Sumi-e** (encre de nuit, or, sceaux), graphe en notation de pliage, endormir ou réveiller une branche et voir son coût (propre, commun, compressé, fusionné, CPU), schéma de connexion des services à la Railway (plan en bandes par famille au-delà de 12 services, bases partagées en pastilles), instantanés de données par commit, diff de schéma des bases dans les demandes, écran des bacs à sable des agents, Réglages (⌘, : machine, pliage profond, dossiers partagés, contexte docker), barre des menus, onboarding, animation de lancement |
 | **Secrets** | Trousseau macOS ; la configuration ne contient que des noms (`secret:db-password`) ; jamais affichés dans le schéma, saisis service par service |
 
 ## Installation
