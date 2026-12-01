@@ -1,4 +1,5 @@
 import OrigamiDomain
+import OrigamiEngine
 import SwiftUI
 
 /// Les branches du projet, chacune une feuille de couleur. La branche active est
@@ -9,21 +10,32 @@ struct SidebarView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                if let sheet = table.selectedSheet {
-                    SectionTitle(text: "Branches")
-                    VStack(spacing: 2) {
-                        ForEach(table.flaps(of: sheet)) { flap in
-                            FlapTab(flap: flap, isActive: flap.id == sheet.activeFlapID)
-                        }
-                    }
-                    let tags = table.tags[sheet.id] ?? []
-                    if !tags.isEmpty {
-                        SectionTitle(text: "Tags")
-                            .padding(.top, 22)
-                        VStack(alignment: .leading, spacing: 2) {
-                            ForEach(tags, id: \.name) { tag in
-                                TagRow(tag: tag)
+                EngineSection()
+                SectionTitle(text: "Projets")
+                    .padding(.top, 24)
+                if table.sheets.isEmpty {
+                    Text("Versionnez une stack depuis Conteneurs.")
+                        .font(Kami.font(12))
+                        .foregroundStyle(Kami.inkFaint)
+                        .padding(.horizontal, 18)
+                }
+                ForEach(table.sheets) { sheet in
+                    SheetRow(sheet: sheet)
+                    if sheet.id == table.selectedSheet?.id {
+                        VStack(spacing: 2) {
+                            ForEach(table.flaps(of: sheet)) { flap in
+                                FlapTab(flap: flap, isActive: flap.id == sheet.activeFlapID)
                             }
+                        }
+                        .padding(.bottom, 6)
+                        let tags = table.tags[sheet.id] ?? []
+                        if !tags.isEmpty {
+                            VStack(alignment: .leading, spacing: 2) {
+                                ForEach(tags, id: \.name) { tag in
+                                    TagRow(tag: tag)
+                                }
+                            }
+                            .padding(.bottom, 8)
                         }
                     }
                 }
@@ -32,6 +44,136 @@ struct SidebarView: View {
         }
         .scrollIndicators(.never)
         .background(Kami.board)
+    }
+}
+
+/// Le moteur et ses écrans : conteneurs, images, volumes, réseaux.
+private struct EngineSection: View {
+    @Environment(FoldingTable.self) private var table
+    @Environment(EngineDesk.self) private var desk
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            HStack(spacing: 8) {
+                Circle()
+                    .fill(statusColor)
+                    .frame(width: 7, height: 7)
+                Text(statusText)
+                    .font(Kami.font(11.5, .bold))
+                    .foregroundStyle(Kami.inkSoft)
+                    .lineLimit(1)
+            }
+            .padding(.horizontal, 18)
+            .padding(.bottom, 8)
+            .help(helpText)
+            .accessibilityElement(children: .combine)
+            PlaceRow(place: .containers, count: containersCount)
+            PlaceRow(place: .images, count: "\(desk.images.count)")
+            PlaceRow(place: .volumes, count: "\(desk.volumes.count)")
+            PlaceRow(place: .networks, count: "\(desk.networks.count)")
+        }
+    }
+
+    private var containersCount: String {
+        let visible = desk.visibleContainers
+        return "\(visible.filter(\.isRunning).count)/\(visible.count)"
+    }
+
+    private var statusColor: Color {
+        switch desk.connection {
+        case .connected: Kami.paper(1).face
+        case .searching: Kami.paper(2).face
+        case .unavailable: Kami.nezumi.face
+        }
+    }
+
+    private var statusText: String {
+        switch desk.connection {
+        case .connected(let info): "\(info.product) \(info.version)"
+        case .searching: "Recherche du moteur…"
+        case .unavailable: "Aucun moteur"
+        }
+    }
+
+    private var helpText: String {
+        if case .connected(let info) = desk.connection {
+            return "\(info.os), \(info.cpus) CPU, \(info.memory.byteSize) — \(info.socketPath)"
+        }
+        return "Moteur compatible Docker"
+    }
+}
+
+private struct PlaceRow: View {
+    @Environment(FoldingTable.self) private var table
+    @State private var hovering = false
+    let place: Place
+    let count: String
+
+    private var isSelected: Bool { table.place == place }
+
+    var body: some View {
+        Button { table.place = place } label: {
+            HStack(spacing: 10) {
+                Image(systemName: place.symbol)
+                    .font(.system(size: 12))
+                    .frame(width: 16)
+                    .foregroundStyle(isSelected ? Kami.ink : Kami.inkSoft)
+                Text(place.title)
+                    .font(Kami.font(13, isSelected ? .bold : .regular))
+                Spacer()
+                Text(count)
+                    .font(Kami.font(11.5))
+                    .monospacedDigit()
+                    .foregroundStyle(Kami.inkFaint)
+            }
+            .padding(.leading, 18)
+            .padding(.trailing, 16)
+            .frame(height: 30)
+            .background {
+                if isSelected {
+                    Kami.sheet.padding(.trailing, 10).shadow(color: .black.opacity(0.08), radius: 0.5, x: 0.5, y: 1)
+                } else if hovering {
+                    Kami.sheet.opacity(0.55).padding(.trailing, 10)
+                }
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering = $0 }
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+    }
+}
+
+/// Un projet versionné ; ses branches se déplient quand il est sélectionné.
+private struct SheetRow: View {
+    @Environment(FoldingTable.self) private var table
+    let sheet: Sheet
+
+    private var isSelected: Bool { table.selectedSheet?.id == sheet.id }
+
+    var body: some View {
+        Button {
+            if let active = sheet.activeFlapID { table.selection = FlapSelection(sheetID: sheet.id, flapID: active) }
+            table.place = .project
+        } label: {
+            HStack(spacing: 8) {
+                Image(systemName: isSelected ? "chevron.down" : "chevron.right")
+                    .font(.system(size: 9, weight: .bold))
+                    .foregroundStyle(Kami.inkFaint)
+                    .frame(width: 12)
+                Text(sheet.name)
+                    .font(Kami.font(13, .bold))
+                    .lineLimit(1)
+                Spacer()
+                Text(sheet.kind == .kubernetes ? "k8s" : "")
+                    .font(Kami.font(10.5))
+                    .foregroundStyle(Kami.inkFaint)
+            }
+            .padding(.horizontal, 14)
+            .frame(height: 30)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 }
 
@@ -61,6 +203,7 @@ private struct FlapTab: View {
 
         Button {
             table.selection = FlapSelection(sheetID: flap.sheetID, flapID: flap.id)
+            table.place = .project
         } label: {
             HStack(spacing: 10) {
                 if !isActive {
@@ -78,7 +221,7 @@ private struct FlapTab: View {
                 }
             }
             .foregroundStyle(isActive ? paper.text : Kami.ink)
-            .padding(.leading, isActive ? 14 : 18)
+            .padding(.leading, isActive ? 24 : 28)
             .padding(.trailing, 16)
             .frame(height: 32)
             .background {

@@ -23,8 +23,9 @@ public protocol ContainerEngine: Sendable {
     func logs(container id: String, tail: Int) async throws -> [LogLine]
     func stats(container id: String) async throws -> ContainerStats
     func inspect(container id: String) async throws -> JSONValue
+    func inspect(image reference: String) async throws -> JSONValue
 
-    func images() async throws -> [Image]
+    func images() async throws -> [ContainerImage]
     func removeImage(_ id: String) async throws
     func pull(_ reference: String) async throws
 
@@ -101,9 +102,13 @@ public struct DockerEngine: ContainerEngine {
         try await get(JSONValue.self, "/containers/\(id)/json")
     }
 
+    public func inspect(image reference: String) async throws -> JSONValue {
+        try await get(JSONValue.self, "/images/\(Self.escape(reference))/json")
+    }
+
     // MARK: Images
 
-    public func images() async throws -> [Image] {
+    public func images() async throws -> [ContainerImage] {
         try await get([ImageDTO].self, "/images/json").map(\.model).sorted { $0.displayName < $1.displayName }
     }
 
@@ -187,28 +192,22 @@ public struct DockerEngine: ContainerEngine {
     }
 }
 
-/// Recherche du moteur compatible Docker joignable sur la machine.
+/// Localisation du moteur Origami. Origami est autonome : il ne s'appuie sur aucun
+/// moteur tiers (OrbStack, Docker Desktop, Colima) ; il parle uniquement à sa propre VM,
+/// qui expose une API compatible Docker sur `~/.origami/run/docker.sock`.
 public enum EngineLocator {
     public struct Candidate: Sendable, Hashable {
         public let label: String
         public let socketPath: String
     }
 
-    public static func candidates(environment: [String: String] = ProcessInfo.processInfo.environment) -> [Candidate] {
-        let home = FileManager.default.homeDirectoryForCurrentUser.path
-        var list: [Candidate] = []
-        if let host = environment["ORIGAMI_DOCKER_HOST"] ?? environment["DOCKER_HOST"], host.hasPrefix("unix://") {
-            list.append(Candidate(label: "Variable d'environnement", socketPath: String(host.dropFirst("unix://".count))))
-        }
-        list += [
-            Candidate(label: "Origami", socketPath: "\(home)/.origami/run/docker.sock"),
-            Candidate(label: "OrbStack", socketPath: "\(home)/.orbstack/run/docker.sock"),
-            Candidate(label: "Docker Desktop", socketPath: "\(home)/.docker/run/docker.sock"),
-            Candidate(label: "Colima", socketPath: "\(home)/.colima/default/docker.sock"),
-            Candidate(label: "Système", socketPath: "/var/run/docker.sock"),
-        ]
-        var seen = Set<String>()
-        return list.filter { seen.insert($0.socketPath).inserted }
+    /// Socket du moteur Origami.
+    public static var socketPath: String {
+        FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".origami/run/docker.sock").path
+    }
+
+    public static func candidates() -> [Candidate] {
+        [Candidate(label: "Origami", socketPath: socketPath)]
     }
 
     /// Premier moteur qui répond à `/_ping`, dans l'ordre des candidats.

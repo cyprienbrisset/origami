@@ -48,7 +48,7 @@ public struct PublishedPort: Sendable, Hashable {
     }
 }
 
-public struct Image: Sendable, Hashable, Identifiable {
+public struct ContainerImage: Sendable, Hashable, Identifiable {
     public let id: String
     public let tags: [String]
     public let size: Int64

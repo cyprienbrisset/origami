@@ -16,7 +16,7 @@ let package = Package(
     ],
     targets: [
         .target(name: "OrigamiCore", path: "Packages/OrigamiCore/Sources"),
-        .target(name: "OrigamiEngine", dependencies: ["OrigamiCore"], path: "Packages/OrigamiEngine/Sources"),
+        .target(name: "OrigamiEngine", dependencies: ["OrigamiCore", "OrigamiDomain"], path: "Packages/OrigamiEngine/Sources"),
         .target(name: "OrigamiDomain", dependencies: ["OrigamiCore"], path: "Packages/OrigamiDomain/Sources"),
         .target(name: "OrigamiDiff", dependencies: ["OrigamiDomain"], path: "Packages/OrigamiDiff/Sources"),
         .target(name: "OrigamiMerge", dependencies: ["OrigamiDomain", "OrigamiDiff"], path: "Packages/OrigamiMerge/Sources"),

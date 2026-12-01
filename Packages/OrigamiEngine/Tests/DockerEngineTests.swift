@@ -119,8 +119,8 @@ private func engine(_ transport: FakeTransport) -> DockerEngine {
     #expect(DockerEngine.productName(platform: nil, os: nil, socket: "/Users/a/.origami/run/docker.sock") == "Origami")
 }
 
-@Test func locatorPrefersExplicitHost() {
-    let candidates = EngineLocator.candidates(environment: ["DOCKER_HOST": "unix:///tmp/custom.sock"])
-    #expect(candidates.first?.socketPath == "/tmp/custom.sock")
-    #expect(candidates.contains { $0.label == "OrbStack" })
+@Test func locatorOnlyTargetsTheOrigamiEngine() {
+    let candidates = EngineLocator.candidates()
+    #expect(candidates.map(\.label) == ["Origami"])
+    #expect(candidates[0].socketPath.hasSuffix("/.origami/run/docker.sock"))
 }

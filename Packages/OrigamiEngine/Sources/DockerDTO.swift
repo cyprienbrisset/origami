@@ -86,8 +86,8 @@ struct ImageDTO: Decodable {
     let Created: Date
     let Containers: Int?
 
-    var model: Image {
-        Image(id: Id, tags: RepoTags ?? [], size: Size, createdAt: Created, containers: max(Containers ?? 0, 0))
+    var model: ContainerImage {
+        ContainerImage(id: Id, tags: RepoTags ?? [], size: Size, createdAt: Created, containers: max(Containers ?? 0, 0))
     }
 }
 

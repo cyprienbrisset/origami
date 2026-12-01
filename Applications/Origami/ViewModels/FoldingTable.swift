@@ -84,6 +84,8 @@ final class FoldingTable {
     var failure: Failure?
     var presentation: Presentation?
     var prompt: NamePrompt?
+    /// Zone affichée au centre : un écran du moteur ou l'historique du projet sélectionné.
+    var place: Place = .project
 
     init(path: String = ProcessInfo.processInfo.environment["ORIGAMI_PORTFOLIO"] ?? SQLitePortfolio.defaultPath) {
         portfolioPath = path
@@ -410,6 +412,26 @@ final class FoldingTable {
             lastCreatedID = created.id
             selectedCreaseID = created.id
         }
+    }
+
+    /// Versionne une stack relevée sur le moteur : nouveau projet, ou nouvelle version
+    /// de la branche active si le projet existe déjà.
+    @discardableResult
+    func importStack(_ sketch: Sketch, named name: String) -> Bool {
+        var target: FlapSelection?
+        let ok = perform("Versionnement de la stack impossible") { origamist in
+            let sheet = try origamist.portfolio.sheet(named: name) ?? origamist.createSheet(named: name, kind: .full)
+            let flap = try origamist.activeFlap(of: sheet)
+            let crease = try origamist.crease(sketch, on: flap.name, in: sheet, message: "Relevé de la stack en marche")
+            lastCreatedID = crease.id
+            target = FlapSelection(sheetID: sheet.id, flapID: flap.id)
+        }
+        if let target {
+            selection = target
+            selectedCreaseID = lastCreatedID
+            place = .project
+        }
+        return ok
     }
 
     func tag(_ crease: Crease, named name: String) {

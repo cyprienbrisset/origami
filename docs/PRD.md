@@ -34,7 +34,8 @@
 | A17 | Changements non commités | Non traités | Notion d'**état de travail** : Origami détecte la dérive entre l'environnement vivant et le commit `HEAD` | §3.4 |
 | A18 | Poste de développement | L'équipe développe aujourd'hui sur Mac Intel | Le produit cible Apple Silicon, mais le développement se fait aussi sur Intel : le cœur (domaine, graphe, diff, merge, persistance, CLI) est indépendant de l'architecture ; seules les briques de virtualisation et de stockage dans la VM seront validées sur Apple Silicon | §12.1 |
 | A20 | Positionnement | Le PRD ne décrivait que la fonction de branching | Origami est une **alternative à OrbStack** : runtime local complet (conteneurs compatibles Docker, machines Linux, Kubernetes) dont l'élément différenciant est le versionnement d'environnements façon GitHub (branches, demandes de fusion, vérifications, lien Git, forks). Socle plateforme et logique GitHub ajoutés | §19, §20 |
-| A21 | Ordre de développement | — | Deux pistes menées en parallèle : interface et adaptateur **API Docker** (pilotant tout moteur compatible pendant le développement), et **moteur Origami** (VM Virtualization.framework) qui le remplacera derrière le même contrat | §19.3 |
+| A21 | Ordre de développement | — | Deux pistes menées en parallèle : interface et client **API Docker**, et **moteur Origami** (VM Virtualization.framework) qui expose cette API | §19.3 |
+| A22 | Autonomie | Le client pouvait se connecter à OrbStack, Docker Desktop ou Colima | **Origami est 100 % autonome** : aucun moteur tiers, l'application ne parle qu'au moteur Origami | §19.3 |
 | A19 | Vocabulaire du code | — | Les types Swift reprennent le vocabulaire de l'origami ; l'interface et la CLI gardent le vocabulaire de Git | §4.5 |
 
 ---
@@ -1549,10 +1550,10 @@ Un contrat unique (`ContainerEngine`) est implémenté par deux moteurs :
 
 | Moteur | Rôle | Statut |
 |--------|------|--------|
-| **Adaptateur API Docker** | Pilote un moteur compatible existant (OrbStack, Docker Desktop, Colima) par son socket Unix. Sert au développement de l'interface et du branching, et d'option « apporter son moteur » | Piste A |
-| **Moteur Origami** | VM Linux Virtualization.framework, agent invité, containerd, API Docker exposée sur un socket de l'hôte, virtiofs, vsock | Piste B |
+| **Client API Docker** (`DockerEngine`) | Côté application : parle l'API Docker Engine exposée par le moteur Origami sur `~/.origami/run/docker.sock` | Piste A |
+| **Moteur Origami** | VM Linux Virtualization.framework embarquée (noyau et système invité construits par Origami), Docker Engine dans la VM, API relayée de la VM vers le socket de l'hôte par vsock, virtiofs | Piste B |
 
-Le moteur Origami devient le moteur par défaut dès qu'il atteint la parité avec l'adaptateur sur les fonctions M1.
+**Origami est 100 % autonome** : il ne s'appuie sur aucun moteur tiers (OrbStack, Docker Desktop, Colima, Lima). L'application ne se connecte qu'au moteur Origami. Le CLI `docker` et Docker Compose de l'utilisateur fonctionnent via le contexte `origami`.
 
 ## 20. Logique GitHub
 

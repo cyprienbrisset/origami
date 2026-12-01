@@ -1,9 +1,11 @@
 import OrigamiDomain
+import OrigamiEngine
 import SwiftUI
 
 /// La planche de travail : barre supérieure, branches, historique et feuille de détail.
 struct ContentView: View {
     @Environment(FoldingTable.self) private var table
+    @Environment(EngineDesk.self) private var desk
     @State private var promptText = ""
 
     var body: some View {
@@ -15,17 +17,22 @@ struct ContentView: View {
                 SidebarView()
                     .frame(width: 232)
                 CreaseRule(axis: .vertical)
-                if table.sheets.isEmpty {
-                    EmptyState(
-                        title: "Aucun projet",
-                        message: "Un projet regroupe les branches d'un environnement. Créez-en un pour enregistrer sa première version.",
-                        action: ("Créer un projet", { table.presentation = .newProject })
-                    )
-                } else {
-                    HistoryView()
-                        .frame(minWidth: 380, maxWidth: .infinity)
-                    DetailPane()
-                        .frame(minWidth: 360, idealWidth: 440, maxWidth: 520)
+                switch table.place {
+                case .project:
+                    if table.sheets.isEmpty {
+                        EmptyState(
+                            title: "Aucun projet versionné",
+                            message: "Versionnez une stack en marche depuis l'écran Conteneurs, ou créez un projet vide.",
+                            action: ("Créer un projet", { table.presentation = .newProject })
+                        )
+                    } else {
+                        HistoryView()
+                            .frame(minWidth: 380, maxWidth: .infinity)
+                        DetailPane()
+                            .frame(minWidth: 360, idealWidth: 440, maxWidth: 520)
+                    }
+                case .containers, .images, .volumes, .networks:
+                    EnginePlace(place: table.place)
                 }
             }
         }
@@ -49,6 +56,9 @@ struct ContentView: View {
             .background(Kami.sheet)
         }
         .alert(item: $table.failure) { failure in
+            Alert(title: Text(failure.title), message: Text(failure.message))
+        }
+        .alert(item: Binding(get: { desk.failure }, set: { desk.failure = $0 })) { failure in
             Alert(title: Text(failure.title), message: Text(failure.message))
         }
         .alert(promptTitle, isPresented: promptPresented) {
@@ -110,9 +120,13 @@ private struct TopBar: View {
         HStack(spacing: 14) {
             // Place des boutons de fenêtre (fermer, réduire, agrandir).
             Color.clear.frame(width: 64)
-            ProjectMenu()
+            if table.place == .project {
+                ProjectMenu()
+            } else {
+                Text(table.place.title).font(Kami.font(16, .bold))
+            }
             Spacer()
-            if table.selectedSheet != nil {
+            if table.place == .project, table.selectedSheet != nil {
                 HStack(spacing: 2) {
                     Button { table.presentation = .newFlap(from: nil) } label: {
                         Label("Nouvelle branche", systemImage: "arrow.triangle.branch")
@@ -215,6 +229,96 @@ struct EmptyState: View {
                     .buttonStyle(PaperButtonStyle(prominence: .filled(Kami.paper(0))))
                     .padding(.top, 4)
             }
+        }
+        .padding(32)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
+extension Place {
+    var title: String {
+        switch self {
+        case .containers: "Conteneurs"
+        case .images: "Images"
+        case .volumes: "Volumes"
+        case .networks: "Réseaux"
+        case .project: "Projet"
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .containers: "shippingbox"
+        case .images: "square.stack.3d.down.right"
+        case .volumes: "externaldrive"
+        case .networks: "point.3.connected.trianglepath.dotted"
+        case .project: "arrow.triangle.branch"
+        }
+    }
+}
+
+/// Écrans du moteur : état de connexion, puis liste et, pour les conteneurs, feuille de détail.
+private struct EnginePlace: View {
+    @Environment(EngineDesk.self) private var desk
+    let place: Place
+
+    var body: some View {
+        switch desk.connection {
+        case .searching:
+            ProgressView("Recherche du moteur…")
+                .font(Kami.font(13))
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        case .unavailable:
+            EngineUnavailable()
+        case .connected:
+            switch place {
+            case .containers:
+                ContainersView()
+                    .frame(minWidth: 520, maxWidth: .infinity)
+                if let container = desk.selectedContainer {
+                    ContainerDetail(container: container)
+                        .id(container.id)
+                        .padding(.top, 16)
+                        .padding(.trailing, 18)
+                        .padding(.bottom, 18)
+                        .frame(minWidth: 360, idealWidth: 440, maxWidth: 520)
+                }
+            case .images: ImagesView()
+            case .volumes: VolumesView()
+            case .networks: NetworksView()
+            case .project: EmptyView()
+            }
+        }
+    }
+}
+
+private struct EngineUnavailable: View {
+    @Environment(EngineDesk.self) private var desk
+
+    var body: some View {
+        VStack(spacing: 14) {
+            Rectangle()
+                .strokeBorder(Kami.nezumi.face, lineWidth: 1.5)
+                .frame(width: 44, height: 44)
+                .rotationEffect(.degrees(45))
+                .padding(.bottom, 6)
+            Text("Le moteur Origami est arrêté").font(Kami.font(17, .bold))
+            Text("Le moteur fait tourner vos conteneurs dans une machine virtuelle Linux légère, sans autre logiciel. Démarrez-le pour retrouver vos conteneurs.")
+                .font(Kami.font(13))
+                .foregroundStyle(Kami.inkSoft)
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: 420)
+            VStack(alignment: .leading, spacing: 3) {
+                ForEach(EngineLocator.candidates(), id: \.socketPath) { candidate in
+                    HStack(spacing: 8) {
+                        Text(candidate.label).font(Kami.font(11.5, .bold)).frame(width: 120, alignment: .trailing)
+                        Text(candidate.socketPath).font(Kami.mono(11)).foregroundStyle(Kami.inkFaint)
+                    }
+                }
+            }
+            .padding(.vertical, 8)
+            Button("Réessayer") { Task { await desk.connect() } }
+                .buttonStyle(PaperButtonStyle(prominence: .filled(Kami.paper(0))))
         }
         .padding(32)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
