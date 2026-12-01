@@ -1378,6 +1378,15 @@ La décision « Both » est maintenue, mais livrée en jalons pour réduire le r
 
 > **Jalon M3 — Team / Enterprise** à l'issue de la Phase 5.
 
+### Phase 6 — Assistance Apple Intelligence (envisagée)
+
+- Modèle sur l'appareil (Foundation Models), Mac Apple Silicon et macOS 26 uniquement, entièrement optionnel.
+- Messages de commit, descriptions de demandes de fusion, explication des conflits, diagnostic des échecs, résumé des journaux, revue de risques.
+- Puis : complément de l'analyse d'import, explication du schéma de connexion, notes de version, recherche en langage naturel.
+- Détail des tâches, principes et garde-fous : §22.
+
+> **Jalon M4 — Assistance Apple Intelligence** à l'issue de la Phase 6.
+
 ## 15. Décisions d'architecture (ADR)
 
 | ADR | Décision | Statut |
@@ -1676,3 +1685,60 @@ Prochaines extensions : JVM (archives CDS partagées), Ruby ; option explicite p
 #### Pli de base chaud (piste suivante)
 
 Pour les runtimes dont le démarrage reste non déterministe, ou pour éviter aussi le coût CPU du démarrage : démarrer le runtime une seule fois, capturer son état (CRIU) et restaurer chaque nouveau conteneur depuis cet état. Écartée pour l'instant : la mémoire dense obtient l'essentiel du gain sans la complexité de CRIU.
+
+## 22. Apple Intelligence : assistance sur l'appareil (jalon envisagé)
+
+Origami peut confier certaines tâches au modèle de langage d'Apple Intelligence, exécuté **sur le Mac**, via le framework Foundation Models (`LanguageModelSession`, génération guidée `@Generable`, appel d'outils). Rien ne quitte la machine, aucun compte ni clé d'API n'est nécessaire, et la fonction reste gratuite.
+
+### 22.1 Contraintes
+
+- **Matériel et système** : Mac Apple Silicon, macOS 26 ou plus récent, Apple Intelligence activé dans les réglages. Sur un Mac Intel (dont le poste de développement actuel) ou si le modèle est indisponible, toutes ces fonctions sont masquées ; Origami reste complet sans elles.
+- **Modèle compact** : environ 3 milliards de paramètres, fenêtre de contexte limitée. Il convient aux résumés, à la reformulation, à la classification et à l'extraction structurée, pas au raisonnement long ni à la connaissance encyclopédique. Les entrées sont découpées et réduites (diffs, extraits de journaux) avant envoi au modèle.
+- **Détection de disponibilité** : `SystemLanguageModel.default.availability` est vérifié au lancement et à chaque usage ; l'interface explique pourquoi une fonction est indisponible.
+
+### 22.2 Principes
+
+1. **Assister, jamais décider** : le modèle propose (un message, une résolution, une explication), l'utilisateur valide. Aucune action d'écriture n'est exécutée sans confirmation.
+2. **Mêmes garde-fous que les agents MCP** : pas de fusion dans une branche protégée, pas d'ajout de montage du Mac ni de secret, services sensibles intouchables. Ce qui est appliqué après proposition est signé `agent:apple-intelligence` dans l'historique et l'audit.
+3. **Secrets jamais transmis** : valeurs de secrets, contenu du trousseau et variables sensibles sont retirés de tout texte envoyé au modèle (même expurgation que les journaux de l'outil MCP `logs`).
+4. **Sorties structurées** : chaque tâche utilise un type `@Generable` (ex. `CommitMessage { title, body }`, `ConflictAdvice { tearID, choice, reason }`) plutôt que du texte libre, puis est validée par le code comme une saisie humaine.
+5. **Outils en lecture seule** : pour répondre, le modèle peut appeler des outils Origami limités (historique, diff, configuration, journaux, schéma de connexion), les mêmes que les outils MCP de lecture.
+6. **Débrayable** : un réglage global et un réglage par fonction ; tout reste faisable à la main.
+
+### 22.3 Tâches envisagées (priorité)
+
+| # | Tâche | Entrée | Sortie |
+|---|---|---|---|
+| 1 | **Message de commit** proposé à l'enregistrement d'une nouvelle version | diff de configuration | titre et description |
+| 2 | **Titre et description d'une demande de fusion** | diff source/cible, commits de la source | titre, résumé, points d'attention |
+| 3 | **Explication d'un conflit et résolution suggérée** | conflit (base, source, cible), messages des commits concernés | choix proposé (source, cible ou valeur) et justification |
+| 4 | **Diagnostic d'un échec** (essai d'exécution, démarrage, bac à sable) | état des conteneurs, fin des journaux expurgés | cause probable, service fautif, piste de correction |
+| 5 | **Résumé des journaux d'un conteneur** | journaux récents expurgés | ce qui s'est passé, erreurs regroupées |
+| 6 | **Revue de risques d'une demande de fusion** | diff | alertes : volume supprimé (perte de données), port changé, image `latest`, secret retiré, service exposé |
+| 7 | **Compléter l'analyse d'un import GitHub** quand l'algorithme ne suffit pas | README, `.env.example`, liste des fichiers | services manquants, ports et dépendances proposés, marqués « suggérés » |
+| 8 | **Expliquer le schéma de connexion** d'un projet en langage clair | schéma (nœuds, arêtes) | description de l'architecture |
+| 9 | **Notes de version entre deux tags** | commits et diff entre les tags | notes lisibles |
+| 10 | **Recherche dans l'historique en langage naturel** (« quand Postgres est-il passé en 17 ? ») | question + outils de lecture | commit(s) trouvés et réponse |
+
+### 22.4 Tâches envisageables (à explorer)
+
+- **Palette de commandes en langage naturel** (« démarre feature/auth à côté de main ») traduite en actions Origami, affichées puis confirmées.
+- **Raccourcis, Siri et Spotlight** via App Intents : démarrer ou arrêter une branche, ouvrir un projet, créer un bac à sable ; projets et branches indexés dans Spotlight.
+- **Génération d'un Dockerfile** pour un dépôt qui n'en a pas (Node, Python, Go…), proposé comme commit sur une branche.
+- **Healthchecks proposés** pour les services qui n'en ont pas, à partir de l'image et des ports.
+- **Conseils de mutualisation** : services presque identiques entre branches qu'un réglage rendrait partageables (économie mémoire estimée).
+- **Traduction des erreurs Docker** et du moteur en explications et actions concrètes.
+- **Détection de valeurs sensibles en clair** dans une configuration ou un import (en second passage, après les règles déterministes).
+- **Résumé du journal d'audit** sur une période (« qu'a fait l'agent cette semaine ? »).
+- **Onboarding guidé** : réponses aux questions sur Origami à partir de la documentation embarquée.
+- **Outils d'écriture** du système (Writing Tools) dans les champs de texte : descriptions, commentaires de revue (fournis par macOS, à vérifier dans les champs personnalisés).
+- **Résumé des notifications** d'Origami (essais terminés, demandes commentées).
+
+### 22.5 Architecture
+
+- Module `OrigamiAssist` (nom en vocabulaire origami à arrêter, glossaire §4.5), compilé seulement si le SDK fournit `FoundationModels`, chargé à l'exécution avec un contrôle de disponibilité ; l'app et la CLI (`origami assist …`) l'utilisent.
+- Une session par tâche, avec des instructions système courtes et fixes, des types `@Generable` par tâche, et des outils de lecture adossés à `Origamist`.
+- Préparation déterministe des entrées (réduction du diff, sélection des journaux, expurgation des secrets) testée indépendamment du modèle ; les sorties du modèle sont validées comme des saisies non fiables.
+- Évaluation : un jeu de cas (diffs, conflits, journaux) avec résultats attendus, rejoué à chaque version du modèle.
+
+> **Jalon M4 — Assistance Apple Intelligence**, après le jalon M2 : tâches 1 à 6 d'abord, puis 7 à 10.

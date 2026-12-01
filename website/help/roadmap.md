@@ -31,6 +31,40 @@ Origami est en **alpha**. Cette page distingue ce qui fonctionne aujourd'hui de 
 - **Barre des menus** et arrêt automatique de la VM au repos.
 - **Mémoire dense pour d'autres runtimes** : archives CDS pour la JVM, Ruby, et une option explicite par service pour les réglages à effet de bord (comme `--random-seed` de Node.js).
 
+## Assistance Apple Intelligence (envisagée)
+
+Certaines tâches pourront être confiées au modèle d'Apple Intelligence, **exécuté sur le Mac** (framework Foundation Models) : rien ne quitte la machine, aucune clé d'API. Il faut un Mac Apple Silicon sous macOS 26 avec Apple Intelligence activé ; sur un Mac Intel, ces fonctions sont simplement absentes et Origami reste complet.
+
+Le modèle **propose**, vous **validez** : aucune action sans confirmation, mêmes garde-fous que les [agents MCP](/ai/guardrails), valeurs de secrets jamais transmises, propositions appliquées signées `agent:apple-intelligence`.
+
+**Tâches envisagées**, par priorité :
+
+1. Message de commit proposé à partir du diff de configuration.
+2. Titre et description d'une demande de fusion.
+3. Explication d'un conflit et résolution suggérée.
+4. Diagnostic d'un échec (essai d'exécution, démarrage, bac à sable) : cause probable et piste de correction.
+5. Résumé des journaux d'un conteneur.
+6. Revue de risques d'une demande de fusion : volume supprimé, port changé, image `latest`, service exposé.
+7. Complément de l'analyse d'un import GitHub quand les fichiers compose et Dockerfile ne suffisent pas.
+8. Explication en langage clair du schéma de connexion d'un projet.
+9. Notes de version entre deux tags.
+10. Recherche dans l'historique en langage naturel (« quand Postgres est-il passé en 17 ? »).
+
+**Tâches envisageables**, à explorer :
+
+- Palette de commandes en langage naturel, traduite en actions à confirmer.
+- Raccourcis, Siri et Spotlight (App Intents) : démarrer une branche, ouvrir un projet, créer un bac à sable.
+- Génération d'un Dockerfile pour un dépôt qui n'en a pas.
+- Healthchecks proposés pour les services qui n'en ont pas.
+- Conseils de mutualisation entre branches, avec l'économie mémoire estimée.
+- Traduction des erreurs Docker en explications et actions.
+- Détection de valeurs sensibles laissées en clair.
+- Résumé du journal d'audit sur une période.
+- Réponses aux questions sur Origami à partir de la documentation embarquée.
+- Résumé des notifications (essais terminés, demandes commentées).
+
+Le détail (contraintes, principes, architecture) est dans le [PRD, §22](https://github.com/cyprienbrisset/origami/blob/main/docs/PRD.md).
+
 ## Hors périmètre
 
 - La fusion automatique de **données** applicatives : Origami fusionne des configurations, pas le contenu des bases.

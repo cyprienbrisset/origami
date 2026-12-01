@@ -141,6 +141,8 @@ open -n --env ORIGAMI_PORTFOLIO=/tmp/demo.sqlite build/Origami.app
 - [ ] Clones copie à l'écriture des volumes
 - [ ] Exécution Kubernetes
 - [ ] Build `release` et distribution signée
+- [ ] Import de dépôts GitHub (monorepo et multi-dépôts) avec détection de l'architecture, schéma de connexion des services
+- [ ] Assistance Apple Intelligence sur l'appareil (Apple Silicon) : messages de commit, demandes de fusion, conflits, diagnostic des échecs… ([PRD §22](docs/PRD.md#22-apple-intelligence--assistance-sur-lappareil-jalon-envisagé))
 
 ---
 
