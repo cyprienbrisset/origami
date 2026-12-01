@@ -108,10 +108,26 @@ struct ConnectionMap {
 
     func node(_ id: String) -> Node? { nodes.first { $0.id == id } }
 
+    /// Ports réellement joignables depuis le Mac : seule une publication sur toutes les interfaces
+    /// de la VM (`8080:80`, `0.0.0.0:8080:80`, `[::]:8080:80`) est relayée sur `localhost` ;
+    /// `127.0.0.1:8080:80` reste interne à la VM.
     static func publishedPorts(_ spec: [String: JSONValue]) -> [String] {
-        (spec["ports"]?.arrayValue ?? []).compactMap(\.stringValue).compactMap { port in
-            let parts = port.split(separator: ":")
-            return parts.count >= 2 ? String(parts[parts.count - 2]) : nil
+        (spec["ports"]?.arrayValue ?? []).compactMap { value -> String? in
+            let text = value.stringValue ?? value.description
+            let body = text.split(separator: "/").first.map(String.init) ?? text
+            if body.hasPrefix("[") {
+                // Adresse IPv6 entre crochets : [::]:8080:80
+                guard let close = body.firstIndex(of: "]") else { return nil }
+                let address = String(body[body.index(after: body.startIndex)..<close])
+                let rest = body[body.index(after: close)...].split(separator: ":")
+                return address == "::" && rest.count == 2 ? String(rest[0]) : nil
+            }
+            let parts = body.split(separator: ":").map(String.init)
+            switch parts.count {
+            case 2: return parts[0]
+            case 3: return ["0.0.0.0", ""].contains(parts[0]) ? parts[1] : nil
+            default: return nil
+            }
         }
     }
 
