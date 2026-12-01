@@ -92,6 +92,7 @@ let package = Package(
         ),
 
         .testTarget(name: "OrigamiCoreTests", dependencies: ["OrigamiCore"], path: "Packages/OrigamiCore/Tests"),
+        .testTarget(name: "OrigamiCLITests", dependencies: ["origami"], path: "CLI/Tests"),
         .testTarget(name: "OrigamiGitTests", dependencies: ["OrigamiGit"], path: "Packages/OrigamiGit/Tests"),
         .testTarget(name: "OrigamiEngineTests", dependencies: ["OrigamiEngine"], path: "Packages/OrigamiEngine/Tests"),
         .testTarget(

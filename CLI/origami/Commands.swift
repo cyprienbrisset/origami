@@ -14,7 +14,7 @@ struct ProjectCommand: ParsableCommand {
     static let configuration = CommandConfiguration(
         commandName: "project",
         abstract: "Gérer les projets.",
-        subcommands: [Create.self, List.self]
+        subcommands: [Create.self, List.self, Export.self, Import.self, Fork.self]
     )
 
     struct Create: ParsableCommand {
@@ -32,11 +32,110 @@ struct ProjectCommand: ParsableCommand {
     struct List: ParsableCommand {
         static let configuration = CommandConfiguration(abstract: "Lister les projets.")
         @OptionGroup var workspace: Workspace
+        @Flag(help: "Sortie JSON.") var json = false
 
         func run() throws {
-            for sheet in try workspace.origamist().portfolio.sheets() {
-                print("\(sheet.name)  \(Style.dim(sheet.kind.rawValue))")
+            let origamist = try workspace.origamist()
+            if json { return try JSONView.print(JSONView.projects(origamist)) }
+            for sheet in try origamist.portfolio.sheets() {
+                let origin = sheet.origin.map { Style.dim("  fork de \(Style.cleanLine($0.name))") } ?? ""
+                print("\(sheet.name)  \(Style.dim(sheet.kind.rawValue))\(origin)")
             }
+        }
+    }
+
+    struct Export: ParsableCommand {
+        static let configuration = CommandConfiguration(
+            abstract: "Exporter un projet et tout son historique dans un paquet .origami (sans valeur de secret).",
+            discussion: "Le paquet contient commits, configurations, branches, tags et demandes de fusion. Les secrets n'y figurent que par leur nom."
+        )
+        @OptionGroup var workspace: Workspace
+        @Argument(help: "Projet à exporter.") var name: String
+        @Option(name: .shortAndLong, help: "Fichier à écrire (par exemple shop.origami).") var output: String
+        @Flag(name: .long, help: "Remplacer le fichier s'il existe.") var force = false
+
+        func run() throws {
+            let origamist = try workspace.origamist()
+            let url = URL(fileURLWithPath: output)
+            var isDirectory: ObjCBool = false
+            if FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory) {
+                guard !isDirectory.boolValue else { throw ValidationError("\(output) est un dossier.") }
+                guard force else { throw ValidationError("\(output) existe déjà (--force pour le remplacer).") }
+            }
+            let folio = try origamist.exportFolio(origamist.sheet(named: name))
+            try folio.encoded().write(to: url, options: .atomic)
+            print("Projet \(Style.bold(name)) exporté dans \(output) : \(folio.creases.count) commit(s), \(folio.flaps.count) branche(s), \(folio.requests.count) demande(s).")
+        }
+    }
+
+    struct Import: ParsableCommand {
+        static let configuration = CommandConfiguration(
+            abstract: "Importer un paquet .origami : crée le projet, ou complète celui qui en provient.",
+            discussion: """
+                Seuls les commits manquants sont ajoutés ; les branches locales en retard avancent (avance rapide). \
+                Une branche qui a divergé n'est pas modifiée : elle est signalée. Réimporter un paquet ne duplique rien.
+                """
+        )
+        @OptionGroup var workspace: Workspace
+        @Argument(help: "Paquet à importer.") var file: String
+        @Option(name: .customLong("as"), help: "Nom du projet importé (par défaut : celui du paquet).") var newName: String?
+        @Flag(name: .shortAndLong, help: "Avancer aussi les branches protégées.") var yes = false
+
+        func run() throws {
+            let origamist = try workspace.origamist()
+            let report = try origamist.importFolio(try Folio.decode(Self.read(file)), as: newName, confirmed: yes)
+            let name = Style.bold(report.sheet.name)
+            guard report.changed || !report.diverged.isEmpty || !report.conflictingTags.isEmpty
+                || report.flaps.contains(where: { $0.outcome == .protected }) else {
+                return print("Projet \(name) déjà à jour.")
+            }
+            print(report.createdSheet ? "Projet \(name) importé." : "Projet \(name) mis à jour.")
+            print("\(report.addedCreases) commit(s) ajouté(s)" + (report.addedRequests + report.updatedRequests > 0
+                ? ", \(report.addedRequests) demande(s) ajoutée(s), \(report.updatedRequests) mise(s) à jour" : ""))
+            for (branch, outcome) in report.flaps where outcome != .upToDate || report.createdSheet {
+                print("  \(Self.describe(outcome))  \(Style.bold(branch))")
+            }
+            for tag in report.conflictingTags { print(Style.yellow("  tag \(tag) : déjà présent ici sur un autre commit, conservé")) }
+            if !report.diverged.isEmpty {
+                print(Style.yellow("Branches divergentes, non modifiées : \(report.diverged.joined(separator: ", "))."))
+            }
+        }
+
+        /// Lit le paquet en refusant ce qui n'est pas un fichier ordinaire de taille raisonnable.
+        static func read(_ path: String) throws -> Data {
+            let url = URL(fileURLWithPath: path).resolvingSymlinksInPath()
+            let attributes = try FileManager.default.attributesOfItem(atPath: url.path)
+            guard attributes[.type] as? FileAttributeType == .typeRegular else { throw ValidationError("\(path) n'est pas un fichier.") }
+            guard let size = attributes[.size] as? Int, size <= Folio.Limits.bytes else {
+                throw ValidationError("\(path) est trop volumineux pour un paquet Origami.")
+            }
+            return try Data(contentsOf: url)
+        }
+
+        static func describe(_ outcome: FolioReport.FlapOutcome) -> String {
+            switch outcome {
+            case .created: Style.green("créée      ")
+            case .fastForwarded: Style.green("avancée    ")
+            case .upToDate: Style.dim("à jour     ")
+            case .ahead: Style.dim("en avance  ")
+            case .diverged: Style.yellow("divergente ")
+            case .protected: Style.yellow("protégée   ") + Style.dim("(-y pour l'avancer)")
+            }
+        }
+    }
+
+    struct Fork: ParsableCommand {
+        static let configuration = CommandConfiguration(
+            abstract: "Créer un fork : nouveau projet qui reprend l'historique d'un autre et garde une référence vers lui."
+        )
+        @OptionGroup var workspace: Workspace
+        @Argument(help: "Projet d'origine.") var name: String
+        @Argument(help: "Nom du nouveau projet.") var newName: String
+
+        func run() throws {
+            let origamist = try workspace.origamist()
+            let fork = try origamist.fork(origamist.sheet(named: name), as: newName)
+            print("Projet \(Style.bold(fork.name)) créé, fork de \(name).")
         }
     }
 }
@@ -54,9 +153,11 @@ struct BranchCommand: ParsableCommand {
     struct List: ParsableCommand {
         static let configuration = CommandConfiguration(abstract: "Lister les branches.")
         @OptionGroup var workspace: Workspace
+        @Flag(help: "Sortie JSON.") var json = false
 
         func run() throws {
             let (origamist, sheet) = try workspace.open()
+            if json { return try JSONView.print(JSONView.branches(origamist, sheet)) }
             let active = try origamist.activeFlap(of: sheet)
             for flap in try origamist.portfolio.flaps(sheetID: sheet.id) {
                 let marker = flap.id == active.id ? Style.green("* ") : "  "
@@ -166,9 +267,11 @@ struct CommitCommand: ParsableCommand {
 struct StatusCommand: ParsableCommand {
     static let configuration = CommandConfiguration(commandName: "status", abstract: "Afficher la branche active et son dernier commit.")
     @OptionGroup var workspace: Workspace
+    @Flag(help: "Sortie JSON.") var json = false
 
     func run() throws {
         let (origamist, sheet) = try workspace.open()
+        if json { return try JSONView.print(JSONView.status(origamist, sheet)) }
         let flap = try origamist.activeFlap(of: sheet)
         let head = try origamist.resolve(flap.name, in: sheet)
         let pattern = try origamist.pattern(at: flap.name, in: sheet)
@@ -194,9 +297,11 @@ struct LogCommand: ParsableCommand {
     static let configuration = CommandConfiguration(commandName: "log", abstract: "Afficher l'historique.")
     @OptionGroup var workspace: Workspace
     @Argument(help: "Référence (par défaut : la branche active).") var reference: String?
+    @Flag(help: "Sortie JSON.") var json = false
 
     func run() throws {
         let (origamist, sheet) = try workspace.open()
+        if json { return try JSONView.print(JSONView.log(origamist, sheet, from: targetFlap(reference, origamist, sheet))) }
         let heads = Dictionary(grouping: try origamist.portfolio.flaps(sheetID: sheet.id), by: \.headCreaseID)
         for crease in try origamist.history(of: targetFlap(reference, origamist, sheet), in: sheet) {
             let parents = crease.parentCreaseIDs.count == 2 ? Style.dim(" ⑂") : ""
@@ -210,10 +315,13 @@ struct DiffCommand: ParsableCommand {
     @OptionGroup var workspace: Workspace
     @Argument var from: String
     @Argument(help: "Par défaut : la branche active.") var to: String?
+    @Flag(help: "Sortie JSON.") var json = false
 
     func run() throws {
         let (origamist, sheet) = try workspace.open()
-        Output.print(try origamist.diagram(from: from, to: targetFlap(to, origamist, sheet), in: sheet))
+        let diagram = try origamist.diagram(from: from, to: targetFlap(to, origamist, sheet), in: sheet)
+        if json { return try JSONView.print(JSONView.diagram(diagram)) }
+        Output.print(diagram)
     }
 }
 

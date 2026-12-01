@@ -44,10 +44,12 @@ struct GitCommand: ParsableCommand {
     struct Status: ParsableCommand {
         static let configuration = CommandConfiguration(abstract: "Comparer les branches Git et les branches Origami.")
         @OptionGroup var workspace: Workspace
+        @Flag(help: "Sortie JSON.") var json = false
 
         func run() throws {
             let (origamist, sheet) = try workspace.open()
             let bridge = try GitBridge(origamist: origamist, sheet: sheet)
+            if json { return try JSONView.print(JSONView.gitStatus(bridge)) }
             print("Dépôt \(bridge.repository.root) (\(bridge.link.file))")
             for entry in try bridge.status() {
                 let mapped = entry.flap == entry.gitBranch ? "" : Style.dim(" → \(entry.flap)")
