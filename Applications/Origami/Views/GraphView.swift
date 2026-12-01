@@ -21,15 +21,18 @@ struct GraphView: View {
            let head = table.rows.first(where: { $0.crease.id == flap.headCreaseID })?.crease,
            let pattern = table.pattern(of: head) {
             let full = FoldMap.make(pattern, revisions: revisions(sheet))
-            let map = Self.compact(Self.withoutSecrets(full))
+            let visible = Self.withoutSecrets(full)
+            // Grand projet : plan par familles, données partagées à part. Petit projet : colonnes.
+            let board = Self.board(visible)
+            let map = board?.map ?? Self.compact(visible)
             let current = selected ?? map.nodes.first(where: { $0.kind == .service })?.id
             GeometryReader { proxy in
                 HStack(spacing: 0) {
-                    canvas(map, pattern: pattern, sheet: sheet, current: current)
+                    canvas(map, pattern: pattern, sheet: sheet, current: current, board: board)
                     if proxy.size.width >= 700, let node = map.nodes.first(where: { $0.id == current }),
                        node.kind == .service || node.kind == .datastore {
                         Divider()
-                        ServicePanel(node: node, map: map, flap: flap, container: container(node.name, pattern: pattern, sheet: sheet),
+                        ServicePanel(node: node, map: visible, flap: flap, container: container(node.name, pattern: pattern, sheet: sheet),
                                      secrets: Self.secrets(of: node, in: full), project: sheet.name)
                             .id("\(node.id)-\(flap.headCreaseID)")
                             .frame(width: 310)
@@ -44,15 +47,15 @@ struct GraphView: View {
 
     // MARK: Carte
 
-    private func canvas(_ map: FoldMap, pattern: CreasePattern, sheet: Sheet, current: String?) -> some View {
+    private func canvas(_ map: FoldMap, pattern: CreasePattern, sheet: Sheet, current: String?, board: Board?) -> some View {
         let size = CGSize(width: map.width + FoldMap.columnWidth + Self.inset.x * 2, height: map.height + FoldMap.rowHeight + Self.inset.y * 2)
-        let groups = repositoryGroups(map, sheet: sheet)
+        let groups = board == nil ? repositoryGroups(map, sheet: sheet) : []
         // La carte s'ajuste à la largeur disponible (jamais agrandie) : tout le schéma d'un coup d'œil.
         return GeometryReader { proxy in
             // Lisible avant tout : au-dessous de 75 %, on fait défiler plutôt que de rétrécir encore.
             let scale = min(1, max(0.75, (proxy.size.width - 16) / size.width))
             ScrollView([.horizontal, .vertical]) {
-                mapContent(map, pattern: pattern, sheet: sheet, current: current, size: size, groups: groups)
+                mapContent(map, pattern: pattern, sheet: sheet, current: current, size: size, groups: groups, board: board)
                     .scaleEffect(scale, anchor: .topLeading)
                     .frame(width: size.width * scale, height: size.height * scale, alignment: .topLeading)
                     .frame(minWidth: proxy.size.width, minHeight: proxy.size.height, alignment: .topLeading)
@@ -64,9 +67,13 @@ struct GraphView: View {
     }
 
     private func mapContent(_ map: FoldMap, pattern: CreasePattern, sheet: Sheet, current: String?, size: CGSize,
-                            groups: [RepositoryFrame.Group]) -> some View {
+                            groups: [RepositoryFrame.Group], board: Board?) -> some View {
         Group {
             ZStack(alignment: .topLeading) {
+                // Bandes des familles (plan des grands projets).
+                ForEach(board?.lanes ?? [], id: \.title) { lane in
+                    LaneFrame(lane: lane, inset: Self.inset)
+                }
                 // Cadres des dépôts, derrière tout le reste.
                 ForEach(groups, id: \.name) { group in
                     RepositoryFrame(group: group)
@@ -80,12 +87,24 @@ struct GraphView: View {
                         if crowded, edge.kind == .http, !touches { continue }
                         guard let from = map.nodes.first(where: { $0.id == edge.from }),
                               let to = map.nodes.first(where: { $0.id == edge.to }) else { continue }
-                        let start = anchor(from, right: true), end = anchor(to, right: false)
                         var path = Path()
-                        path.move(to: start)
-                        let middle = (start.x + end.x) / 2
-                        path.addCurve(to: end, control1: CGPoint(x: middle, y: start.y), control2: CGPoint(x: middle, y: end.y))
-                        context.stroke(path, with: .color(Self.color(edge.kind).opacity(crowded && !touches ? 0.16 : 1)),
+                        if board != nil, abs(from.y - to.y) > 60 {
+                            // Plan en bandes : d'une bande à l'autre, le fil part du bas et arrive en haut.
+                            let (upper, lower) = from.y < to.y ? (from, to) : (to, from)
+                            let top = center(upper), bottom = center(lower)
+                            let start = CGPoint(x: top.x, y: top.y + Self.cardSize(upper).height / 2)
+                            let end = CGPoint(x: bottom.x, y: bottom.y - Self.cardSize(lower).height / 2)
+                            let middle = (start.y + end.y) / 2
+                            path.move(to: start)
+                            path.addCurve(to: end, control1: CGPoint(x: start.x, y: middle), control2: CGPoint(x: end.x, y: middle))
+                        } else {
+                            let start = anchor(from, right: true), end = anchor(to, right: false)
+                            path.move(to: start)
+                            let middle = (start.x + end.x) / 2
+                            path.addCurve(to: end, control1: CGPoint(x: middle, y: start.y), control2: CGPoint(x: middle, y: end.y))
+                        }
+                        let faded = board != nil ? 0.07 : 0.16
+                        context.stroke(path, with: .color(Self.color(edge.kind).opacity(crowded && !touches ? faded : 1)),
                                        style: StrokeStyle(lineWidth: touches && crowded ? 2 : 1.6, dash: Self.dash(edge.kind)))
                     }
                 }
@@ -103,7 +122,8 @@ struct GraphView: View {
                 }
                 ForEach(map.nodes) { node in
                     MapCard(node: node, map: map, isSelected: node.id == current,
-                            container: container(node.name, pattern: pattern, sheet: sheet))
+                            container: container(node.name, pattern: pattern, sheet: sheet),
+                            uses: board?.uses[node.id] ?? [], usedBy: board?.usedBy[node.id])
                         .frame(width: Self.cardSize(node).width, height: Self.cardSize(node).height)
                         .position(center(node))
                         .onTapGesture { if node.kind == .service || node.kind == .datastore { selected = node.id } }
@@ -119,6 +139,125 @@ struct GraphView: View {
         map.nodes.removeAll { $0.kind == .secret }
         map.edges.removeAll { $0.kind == .secret }
         return map
+    }
+
+    /// Plan d'un grand projet (plus de 12 services) : les services rangés en bandes par famille,
+    /// les données partagées (une base utilisée par au moins 3 services) sorties du graphe et
+    /// signalées par des pastilles sur les cartes, seuls les liens de service à service tracés.
+    struct Board {
+        struct Lane { let title: String; let frame: CGRect; let count: Int }
+        var map: FoldMap
+        var lanes: [Lane]
+        /// Données partagées utilisées par chaque service (noms).
+        var uses: [String: [String]]
+        /// Nombre de services qui utilisent chaque donnée partagée.
+        var usedBy: [String: Int]
+    }
+
+    static func board(_ source: FoldMap, threshold: Int = 12, perRow: Int = 6) -> Board? {
+        let services = source.nodes.filter { $0.kind == .service }
+        guard services.count > threshold else { return nil }
+        let data = source.nodes.filter { $0.kind == .datastore }
+        func users(of id: String) -> Set<String> {
+            Set(source.edges.filter { $0.to == id && ($0.kind == .network || $0.kind == .dependsOn) }.map(\.from))
+        }
+        let hubs = Set(data.filter { users(of: $0.id).count >= 3 }.map(\.id))
+
+        // Familles : préfixe du dépôt d'origine (ws-serv-config → ws-serv) ; une famille d'un seul
+        // service rejoint « Autres services ».
+        func family(_ node: FoldMap.Node) -> String {
+            let base = node.build?.repository ?? node.name
+            let parts = base.split(separator: "-")
+            return parts.count >= 3 ? parts.prefix(2).joined(separator: "-") : "Autres services"
+        }
+        var families = Dictionary(grouping: services, by: family)
+        for (key, members) in families where members.count == 1 && key != "Autres services" {
+            families[key] = nil
+            families["Autres services", default: []].append(contentsOf: members)
+        }
+        // Ordre des bandes : des points d'entrée vers le fond (colonne moyenne du noyau).
+        let order = families.keys.sorted { lhs, rhs in
+            let left = Double(families[lhs]!.map(\.column).reduce(0, +)) / Double(families[lhs]!.count)
+            let right = Double(families[rhs]!.map(\.column).reduce(0, +)) / Double(families[rhs]!.count)
+            if lhs == "Autres services" { return false }
+            if rhs == "Autres services" { return true }
+            return left == right ? lhs < rhs : left < right
+        }
+
+        // Arêtes conservées : de service à service, et vers les données non partagées.
+        let kept = source.edges.filter { edge in
+            (edge.kind == .network || edge.kind == .dependsOn) && !hubs.contains(edge.to)
+                && source.nodes.contains { $0.id == edge.from && $0.kind == .service }
+        }
+        var lanes: [(title: String, members: [String])] = order.map { ($0, families[$0]!.map(\.id).sorted()) }
+        let dataMembers = data.map(\.id).sorted { (hubs.contains($0) ? 0 : 1, $0) < (hubs.contains($1) ? 0 : 1, $1) }
+        if !dataMembers.isEmpty { lanes.append(("Données partagées", dataMembers)) }
+
+        // Ordre dans chaque bande : barycentre des voisins des autres bandes (moins de croisements).
+        func positions() -> [String: Double] {
+            var result: [String: Double] = [:]
+            for lane in lanes { for (index, id) in lane.members.enumerated() { result[id] = Double(index % perRow) } }
+            return result
+        }
+        for _ in 0..<3 {
+            let x = positions()
+            for index in lanes.indices {
+                let members = lanes[index].members
+                lanes[index].members = members.sorted { lhs, rhs in
+                    func bary(_ id: String) -> Double {
+                        let neighbours = kept.filter { $0.from == id || $0.to == id }.map { $0.from == id ? $0.to : $0.from }
+                            .filter { !members.contains($0) }.compactMap { x[$0] }
+                        return neighbours.isEmpty ? (x[id] ?? 0) : neighbours.reduce(0, +) / Double(neighbours.count)
+                    }
+                    let (a, b) = (bary(lhs), bary(rhs))
+                    return a == b ? lhs < rhs : a < b
+                }
+            }
+        }
+
+        // Coordonnées : bandes empilées, cartes en lignes de `perRow`.
+        let columnStep = 250.0, rowStep = 112.0, header = 38.0, gap = 34.0
+        var map = source
+        map.nodes = source.nodes.filter { $0.kind == .service || $0.kind == .datastore }
+        map.edges = kept
+        var resultLanes: [Board.Lane] = []
+        var top = 0.0, widest = 0.0
+        for lane in lanes {
+            let rows = Int(ceil(Double(lane.members.count) / Double(perRow)))
+            for (index, id) in lane.members.enumerated() {
+                guard let at = map.nodes.firstIndex(where: { $0.id == id }) else { continue }
+                map.nodes[at].x = Double(index % perRow) * columnStep
+                map.nodes[at].y = top + header + Double(index / perRow) * rowStep
+                widest = max(widest, map.nodes[at].x)
+            }
+            let width = Double(min(lane.members.count, perRow) - 1) * columnStep + 220
+            let height = header + Double(rows - 1) * rowStep + 84
+            resultLanes.append(.init(title: lane.title, frame: CGRect(x: -16, y: top - 6, width: width + 32, height: height + 22),
+                                     count: lane.members.count))
+            top += height + gap
+        }
+        map.width = widest
+        map.height = max(0, top - gap - FoldMap.rowHeight)
+
+        // Nom court de chaque donnée partagée, unique : `ws-tools-local-postgres` → `postgres`,
+        // sauf si une autre donnée partagée porte le même suffixe (`local-postgres`).
+        let hubNames = data.filter { hubs.contains($0.id) }.map(\.name)
+        func label(_ name: String) -> String {
+            let parts = name.split(separator: "-")
+            for count in 1...max(parts.count, 1) {
+                let candidate = parts.suffix(count).joined(separator: "-")
+                if hubNames.filter({ $0 == candidate || $0.hasSuffix("-" + candidate) }).count <= 1 { return candidate }
+            }
+            return name
+        }
+        var uses: [String: [String]] = [:]
+        for edge in source.edges where hubs.contains(edge.to) && (edge.kind == .network || edge.kind == .dependsOn) {
+            if let name = source.nodes.first(where: { $0.id == edge.to }).map({ label($0.name) }), !(uses[edge.from] ?? []).contains(name) {
+                uses[edge.from, default: []].append(name)
+            }
+        }
+        let usedBy = Dictionary(uniqueKeysWithValues: hubs.map { ($0, users(of: $0).count) })
+        return Board(map: map, lanes: resultLanes, uses: uses.mapValues { $0.sorted() }, usedBy: usedBy)
     }
 
     /// Secrets utilisés par un service, et les autres services qui partagent chacun d'eux.
@@ -351,6 +490,10 @@ private struct MapCard: View {
     let map: FoldMap
     let isSelected: Bool
     let container: Container?
+    /// Données partagées utilisées (plan des grands projets) : pastilles au lieu de fils.
+    var uses: [String] = []
+    /// Pour une donnée partagée : nombre de services qui l'utilisent.
+    var usedBy: Int?
 
     var body: some View {
         switch node.kind {
@@ -394,7 +537,22 @@ private struct MapCard: View {
                         }
                     }
                     Text(subtitle).font(Kami.mono(11)).foregroundStyle(Kami.inkFaint).lineLimit(1).truncationMode(.middle)
-                    Text(detail).font(.system(size: 11)).foregroundStyle(Kami.inkFaint).lineLimit(1)
+                    if uses.isEmpty {
+                        Text(detail).font(.system(size: 11)).foregroundStyle(Kami.inkFaint).lineLimit(1)
+                    } else {
+                        HStack(spacing: 4) {
+                            ForEach(uses.prefix(3), id: \.self) { name in
+                                Text(name)
+                                    .font(.system(size: 10, weight: .medium))
+                                    .foregroundStyle(Kami.paper(3).face)
+                                    .padding(.horizontal, 5).padding(.vertical, 1)
+                                    .background(Kami.paper(3).face.opacity(0.14), in: Capsule())
+                                    .lineLimit(1)
+                            }
+                            if uses.count > 3 { Text("+\(uses.count - 3)").font(.system(size: 10)).foregroundStyle(Kami.inkFaint) }
+                        }
+                        .help("Données partagées : \(uses.joined(separator: ", "))")
+                    }
                 }
                 .padding(.horizontal, 14)
                 .padding(.vertical, 10)
@@ -412,6 +570,7 @@ private struct MapCard: View {
     }
 
     private var subtitle: String {
+        if let usedBy { return "\(node.image ?? "") · \(usedBy) services" }
         if let build = node.build {
             // Dépôt d'origine (et dossier dans un monorepo), puis la référence construite.
             let path = build.context == "." ? "" : "/\(build.context)"
@@ -639,5 +798,28 @@ private struct SecretField: View {
         value = ""
         refresh()
         saved = isSet
+    }
+}
+
+/// Bande d'une famille de services dans le plan d'un grand projet.
+private struct LaneFrame: View {
+    let lane: GraphView.Board.Lane
+    let inset: CGPoint
+
+    var body: some View {
+        ZStack(alignment: .topLeading) {
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .fill(Kami.ink.opacity(0.025))
+                .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Kami.crease.opacity(0.7)))
+                .frame(width: lane.frame.width, height: lane.frame.height)
+            HStack(spacing: 6) {
+                Text(lane.title).font(Kami.mincho(13, bold: true)).foregroundStyle(Kami.inkSoft)
+                Text("\(lane.count)").font(.system(size: 11)).foregroundStyle(Kami.inkFaint)
+            }
+            .padding(.leading, 16).padding(.top, 10)
+        }
+        .offset(x: inset.x + lane.frame.minX, y: inset.y + lane.frame.minY)
+        .allowsHitTesting(false)
+        .accessibilityElement(children: .combine)
     }
 }
