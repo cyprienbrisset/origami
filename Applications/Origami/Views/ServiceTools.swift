@@ -4,12 +4,36 @@ import SwiftUI
 
 /// Outils d'un service en marche, dans le panneau du schéma : terminal dans le conteneur, journaux en direct.
 struct ServiceTools: View {
+    @Environment(EngineDesk.self) private var desk
     let container: Container
 
     @State private var error: String?
+    @State private var working = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
+            if container.vitality.isFailing {
+                Label(container.vitality.label + " — voir les journaux ci-dessous", systemImage: "exclamationmark.triangle.fill")
+                    .font(.system(size: 11.5, weight: .semibold))
+                    .foregroundStyle(Kami.removed)
+            }
+            HStack(spacing: 8) {
+                if working {
+                    ProgressView().controlSize(.small)
+                } else if container.isRunning || container.state == .restarting {
+                    Button("Redémarrer") { act { try await $0.restart(container: container.id) } }
+                        .buttonStyle(PaperButtonStyle())
+                        .fixedSize()
+                    Button("Arrêter") { act { try await $0.stop(container: container.id) } }
+                        .buttonStyle(PaperButtonStyle())
+                        .fixedSize()
+                } else if container.state != .paused {
+                    Button("Démarrer") { act { try await $0.start(container: container.id) } }
+                        .buttonStyle(PaperButtonStyle(prominence: .filled(Kami.kinPaper)))
+                        .fixedSize()
+                }
+            }
+            .help("Agit sur ce seul conteneur ; « Démarrer la branche » recrée tout ce qui manque.")
             HStack(spacing: 8) {
                 Button {
                     error = ContainerTerminal.open(container.name)
@@ -33,6 +57,18 @@ struct ServiceTools: View {
             if let error {
                 Text(error).font(.system(size: 11.5)).foregroundStyle(Kami.removed)
             }
+        }
+    }
+}
+
+extension ServiceTools {
+    private func act(_ action: @escaping (any ContainerEngine) async throws -> Void) {
+        guard let engine = desk.engine else { return }
+        working = true
+        Task {
+            do { try await action(engine) } catch { self.error = error.localizedDescription }
+            await desk.refreshContainers()
+            working = false
         }
     }
 }

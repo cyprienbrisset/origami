@@ -394,3 +394,21 @@ final class FoldClock: @unchecked Sendable {
     let ledger = await blind.fold()
     #expect(ledger.flaps.count == 2)
 }
+
+// MARK: Santé des conteneurs
+
+@Test func vitalityReadsDockerStatus() {
+    func container(_ state: Container.State, _ status: String) -> Container {
+        Container(id: "x", name: "x", image: "i", state: state, status: status)
+    }
+    #expect(container(.running, "Up 3 minutes (healthy)").vitality == .healthy)
+    #expect(container(.running, "Up 3 minutes (unhealthy)").vitality == .unhealthy)
+    #expect(container(.running, "Up 5 seconds (health: starting)").vitality == .starting)
+    #expect(container(.running, "Up 2 hours").vitality == .running)
+    #expect(container(.restarting, "Restarting (1) 3 seconds ago").vitality == .restarting(exitCode: 1))
+    #expect(container(.exited, "Exited (137) 2 hours ago").vitality == .exited(exitCode: 137))
+    #expect(container(.exited, "Exited (0) 1 minute ago").vitality.isFailing == false)
+    #expect(container(.exited, "Exited (1) 1 minute ago").vitality.isFailing)
+    #expect(container(.restarting, "Restarting (1) 3 seconds ago").vitality.label == "redémarre en boucle (code 1)")
+    #expect(container(.paused, "Up 1 hour (Paused)").vitality == .paused)
+}

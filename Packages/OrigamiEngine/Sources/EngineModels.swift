@@ -169,3 +169,76 @@ public struct EngineInfo: Sendable, Hashable {
         self.socketPath = socketPath
     }
 }
+
+/// État de santé d'un conteneur, lu dans son état et son statut Docker (« Up 3 minutes (healthy) »,
+/// « Restarting (1) 3 seconds ago », « Exited (137) 2 hours ago »).
+public enum Vitality: Sendable, Equatable {
+    /// En marche, sans healthcheck.
+    case running
+    case healthy
+    case unhealthy
+    /// Healthcheck pas encore concluant.
+    case starting
+    case paused
+    /// Le moteur le relance en boucle (politique de redémarrage) : il échoue au démarrage.
+    case restarting(exitCode: Int?)
+    case exited(exitCode: Int?)
+    case created
+    case dead
+
+    /// Un problème à signaler : malade, en boucle, ou sorti en erreur.
+    public var isFailing: Bool {
+        switch self {
+        case .unhealthy, .restarting, .dead: true
+        case .exited(let code): code.map { $0 != 0 } ?? false
+        default: false
+        }
+    }
+
+    public var label: String {
+        switch self {
+        case .running: "en marche"
+        case .healthy: "en marche · sain"
+        case .unhealthy: "en marche · malade"
+        case .starting: "démarrage…"
+        case .paused: "endormi"
+        case .restarting(let code): "redémarre en boucle" + (code.map { " (code \($0))" } ?? "")
+        case .exited(let code):
+            switch code {
+            case 0?: "terminé"
+            case 137?: "arrêté (tué, code 137)"
+            case 143?: "arrêté"
+            case let value?: "sorti en erreur (code \(value))"
+            case nil: "arrêté"
+            }
+        case .created: "créé, jamais démarré"
+        case .dead: "mort"
+        }
+    }
+}
+
+extension Container {
+    public var vitality: Vitality {
+        let code = Self.exitCode(in: status)
+        switch state {
+        case .running:
+            if status.contains("(unhealthy)") { return .unhealthy }
+            if status.contains("(healthy)") { return .healthy }
+            if status.contains("health: starting") { return .starting }
+            return .running
+        case .paused: return .paused
+        case .restarting: return .restarting(exitCode: code)
+        case .exited: return .exited(exitCode: code)
+        case .created: return .created
+        case .dead, .removing: return .dead
+        }
+    }
+
+    /// Code de sortie entre parenthèses au début du statut : « Exited (1) … », « Restarting (137) … ».
+    static func exitCode(in status: String) -> Int? {
+        guard let open = status.firstIndex(of: "("), let close = status[open...].firstIndex(of: ")") else { return nil }
+        let prefix = status[..<open].trimmingCharacters(in: .whitespaces)
+        guard prefix == "Exited" || prefix == "Restarting" else { return nil }
+        return Int(status[status.index(after: open)..<close])
+    }
+}

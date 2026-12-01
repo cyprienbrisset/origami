@@ -550,7 +550,8 @@ private struct MapCard: View {
                 Rectangle().fill(node.kind == .datastore ? Kami.paper(3).face : Kami.paper(0).face).frame(height: 3)
                 VStack(alignment: .leading, spacing: 6) {
                     HStack(spacing: 7) {
-                        Circle().fill(container?.isRunning == true ? Kami.paper(1).face : Kami.inkFaint).frame(width: 7, height: 7)
+                        Circle().fill(Self.dot(container)).frame(width: 7, height: 7)
+                            .help(container?.vitality.label ?? "arrêté")
                         if node.kind == .datastore { Image(systemName: "cylinder").font(.system(size: 11)).foregroundStyle(Kami.inkSoft) }
                         Text(node.name).font(.system(size: 14, weight: .bold)).lineLimit(1)
                         Spacer()
@@ -562,7 +563,8 @@ private struct MapCard: View {
                     }
                     Text(subtitle).font(Kami.mono(11)).foregroundStyle(Kami.inkFaint).lineLimit(1).truncationMode(.middle)
                     if uses.isEmpty {
-                        Text(detail).font(.system(size: 11)).foregroundStyle(Kami.inkFaint).lineLimit(1)
+                        Text(detail).font(.system(size: 11))
+                            .foregroundStyle(container?.vitality.isFailing == true ? Kami.removed : Kami.inkFaint).lineLimit(1)
                     } else {
                         HStack(spacing: 4) {
                             ForEach(uses.prefix(3), id: \.self) { name in
@@ -603,8 +605,19 @@ private struct MapCard: View {
         return node.image ?? ""
     }
 
+    /// Pastille d'état : vert en marche (ou sain), ambre au démarrage, rouge en échec, gris sinon.
+    static func dot(_ container: Container?) -> Color {
+        guard let vitality = container?.vitality else { return Kami.inkFaint }
+        if vitality.isFailing { return Kami.removed }
+        switch vitality {
+        case .running, .healthy: return Kami.paper(1).face
+        case .starting: return Kami.paper(2).face
+        default: return Kami.inkFaint
+        }
+    }
+
     private var detail: String {
-        var parts: [String] = [container.map { $0.isRunning ? "en marche" : $0.status } ?? "arrêté"]
+        var parts: [String] = [container?.vitality.label ?? "arrêté"]
         if let sha = node.build?.sha { parts.append(String(sha.prefix(7))) }
         if let memory = node.resources?.memory { parts.append(memory) }
         if let cpu = node.resources?.cpu { parts.append("\(cpu) CPU") }
