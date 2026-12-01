@@ -8,6 +8,20 @@ import OrigamiCore
 public final class PortForwarder: @unchecked Sendable {
     /// Ouvre une connexion vers le port donné de l'invité.
     public typealias Dial = @Sendable (Int) async throws -> (fd: Int32, keepAlive: AnyObject)
+    /// Appelé à chaque connexion acceptée, avant de joindre l'invité : réveille au besoin le
+    /// conteneur (branche endormie, PRD §23.3 M1). Retourne vrai s'il a fallu le dégeler.
+    public typealias Awaken = @Sendable (Int) async -> Bool
+
+    /// Trafic d'un port relayé : sert à suivre l'activité de chaque branche.
+    public struct Traffic: Sendable, Equatable {
+        public var connections: Int = 0
+        public var lastConnection: Date?
+        /// Connexions mises en attente le temps de dégeler la branche, et durée du dernier dégel.
+        public var wakes: Int = 0
+        public var lastWakeDelay: Duration?
+
+        public init() {}
+    }
 
     private struct Listener {
         let descriptors: [Int32]
@@ -17,9 +31,34 @@ public final class PortForwarder: @unchecked Sendable {
     private var listeners: [Int: Listener] = [:]
     /// Accès à l'invité ; aucun relais n'est ouvert tant qu'il n'est pas disponible.
     private var dial: Dial?
+    private var awaken: Awaken?
+    private var traffic: [Int: Traffic] = [:]
 
     public init(dial: Dial? = nil) {
         self.dial = dial
+    }
+
+    /// Branche le réveil avant transmission (voir `Awaken`).
+    public func onConnection(_ awaken: @escaping Awaken) {
+        lock.withLock { self.awaken = awaken }
+    }
+
+    /// Trafic observé par port depuis le démarrage.
+    public var trafficByPort: [Int: Traffic] {
+        lock.withLock { traffic }
+    }
+
+    func record(port: Int, at date: Date = Date(), wakeDelay: Duration? = nil) {
+        lock.withLock {
+            var entry = traffic[port] ?? Traffic()
+            entry.connections += 1
+            entry.lastConnection = date
+            if let wakeDelay {
+                entry.wakes += 1
+                entry.lastWakeDelay = wakeDelay
+            }
+            traffic[port] = entry
+        }
     }
 
     public var forwardedPorts: Set<Int> {
@@ -95,7 +134,13 @@ public final class PortForwarder: @unchecked Sendable {
                 Darwin.close(client)
                 continue
             }
-            Task.detached {
+            let awaken = lock.withLock { self.awaken }
+            Task.detached { [self] in
+                // La connexion attend le dégel de la branche avant d'être transmise.
+                let clock = ContinuousClock()
+                let start = clock.now
+                let woke = await awaken?(port) ?? false
+                record(port: port, wakeDelay: woke ? clock.now - start : nil)
                 do {
                     let (upstream, keepAlive) = try await dial(port)
                     SocketRelay.splice(client, upstream, keepAlive: keepAlive)

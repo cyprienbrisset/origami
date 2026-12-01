@@ -227,3 +227,41 @@ private func configuration(in root: URL) throws -> WorkshopConfiguration {
     let legacy = try JSONDecoder().decode(WorkshopConfiguration.self, from: JSONSerialization.data(withJSONObject: json))
     #expect(legacy.denseMemory)
 }
+
+@Test func deepFoldingDefaultsAndZramReachTheKernel() throws {
+    let root = try temporaryDirectory()
+    var config = try configuration(in: root)
+    #expect(config.zramPercent == 50)
+    #expect(config.effectiveCommandLine.contains(" origami.zram=50"))
+    #expect(config.deepFolding.hibernateAfterMinutes == 15 && !config.deepFolding.memoryBalloon)
+    config.zramPercent = 0
+    #expect(config.effectiveCommandLine.contains(" origami.zram=0"))
+    try config.validate()
+
+    config.zramPercent = 500
+    #expect(throws: OrigamiError.self) { try config.validate() }
+    config.zramPercent = 50
+    config.deepFolding.activeCPUWeight = 0
+    #expect(throws: OrigamiError.self) { try config.validate() }
+}
+
+@Test func olderConfigurationsGainDeepFoldingDefaults() throws {
+    let root = try temporaryDirectory()
+    let config = try configuration(in: root)
+    var object = try JSONSerialization.jsonObject(with: JSONEncoder().encode(config)) as! [String: Any]
+    object.removeValue(forKey: "zramPercent")
+    object["deepFolding"] = ["hibernateAfterMinutes": 0, "memoryBalloon": true]
+    let decoded = try JSONDecoder().decode(WorkshopConfiguration.self, from: JSONSerialization.data(withJSONObject: object))
+    #expect(decoded.zramPercent == 50)
+    #expect(decoded.deepFolding.hibernateAfterMinutes == 0 && decoded.deepFolding.memoryBalloon)
+    #expect(decoded.deepFolding.activeCPUWeight == 1000 && decoded.deepFolding.balloonReserveMiB == 768)
+}
+
+@Test func portTrafficIsCountedWithWakeDelays() {
+    let forwarder = PortForwarder()
+    forwarder.record(port: 8080)
+    forwarder.record(port: 8080, wakeDelay: .milliseconds(12))
+    let traffic = forwarder.trafficByPort[8080]
+    #expect(traffic?.connections == 2 && traffic?.wakes == 1 && traffic?.lastWakeDelay == .milliseconds(12))
+    #expect(forwarder.trafficByPort[9090] == nil)
+}
