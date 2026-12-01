@@ -78,6 +78,11 @@ public struct PressPlan: Sendable {
     /// Nom du service et noms des branches servies, pour l'affichage seulement.
     public static let serviceLabel = "dev.origami.service"
     public static let branchNamesLabel = "dev.origami.branch.names"
+
+    /// Valeur d'étiquette destinée à l'affichage : sans caractère de contrôle, 64 caractères au plus.
+    public static func displayLabel(_ text: String) -> String {
+        String(String(text.unicodeScalars.filter { !CharacterSet.controlCharacters.contains($0) }).prefix(64))
+    }
     public static let sourceRepositoryLabel = "dev.origami.source.repo"
     public static let sourceRefLabel = "dev.origami.source.ref"
     public static let sourceSHALabel = "dev.origami.source.sha"
@@ -256,8 +261,8 @@ public struct PressPlan: Sendable {
             let fingerprint = String(Digest.sha256(fingerprintSource + memberNetworks.joined(separator: ",")).prefix(16))
             labels[fingerprintLabel] = fingerprint
             // Noms lisibles (notifications, outils) : posés hors empreinte, un renommage ne recrée rien.
-            labels[serviceLabel] = facet.name
-            labels[branchNamesLabel] = ply.flaps.compactMap { flaps[$0] }.sorted().joined(separator: ", ")
+            labels[serviceLabel] = Self.displayLabel(facet.name)
+            labels[branchNamesLabel] = Self.displayLabel(ply.flaps.compactMap { flaps[$0] }.sorted().joined(separator: ", "))
             body["Labels"] = .object(labels.mapValues(JSONValue.string))
 
             // Dépendances conteneur : l'instance qui sert ces mêmes branches (pli commun ou propre).

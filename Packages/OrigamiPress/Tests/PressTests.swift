@@ -775,3 +775,8 @@ final class FakeDesk: WorkshopDesk, @unchecked Sendable {
     #expect(PressPlan.isShared("/Users/moi/projet", in: ["/Users/moi"]))
     #expect(!PressPlan.isShared("/Users/moitie/projet", in: ["/Users/moi"]))
 }
+
+@Test func displayLabelsDropControlCharactersAndStayShort() {
+    #expect(PressPlan.displayLabel("api\nFaux titre\u{7}") == "apiFaux titre")
+    #expect(PressPlan.displayLabel(String(repeating: "x", count: 200)).count == 64)
+}
