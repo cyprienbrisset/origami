@@ -1,5 +1,6 @@
 import ArgumentParser
 import Foundation
+import OrigamiEngine
 import OrigamiVirtualization
 
 @main
@@ -59,6 +60,27 @@ struct Run: AsyncParsableCommand {
 
         if console { followConsole(configuration.consoleLogPath) }
 
+        // Ports publiés par les conteneurs → localhost sur le Mac.
+        let forwarder = PortForwarder(guestAddress: "0.0.0.0")
+        let ports = Task {
+            let engine = DockerEngine(socketPath: Paths.socket)
+            var reported = Set<Int>()
+            while !Task.isCancelled {
+                if let address = GuestAddress.lookup(mac: configuration.macAddress) {
+                    forwarder.update(guestAddress: address)
+                    if let containers = try? await engine.containers() {
+                        let published = Set(containers.filter(\.isRunning).flatMap(\.ports).filter { $0.proto == "tcp" }.compactMap(\.publicPort))
+                        let unavailable = forwarder.ensure(published)
+                        for port in unavailable.subtracting(reported) {
+                            FileHandle.standardError.write(Data("port \(port) déjà utilisé sur le Mac : non relayé\n".utf8))
+                        }
+                        reported = unavailable
+                    }
+                }
+                try? await Task.sleep(for: .seconds(2))
+            }
+        }
+
         // Arrêt propre sur Ctrl-C ou SIGTERM.
         let stopped = AsyncStream<Void> { continuation in
             for signalNumber in [SIGINT, SIGTERM] {
@@ -75,6 +97,8 @@ struct Run: AsyncParsableCommand {
         for await _ in stopped { break }
 
         print("\nArrêt de l'atelier…")
+        ports.cancel()
+        forwarder.closeAll()
         relay.stop()
         await workshop.stop()
         unlink(Paths.pid)

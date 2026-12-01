@@ -28,6 +28,7 @@ let package = Package(
             name: "origami-engine",
             dependencies: [
                 "OrigamiVirtualization",
+                "OrigamiEngine",
                 .product(name: "ArgumentParser", package: "swift-argument-parser"),
             ],
             path: "CLI/origami-engine"
