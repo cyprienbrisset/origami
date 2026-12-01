@@ -103,21 +103,21 @@ public struct Trial: Sendable {
         }
     }
 
-    /// Services ajoutés, retirés ou différents (nom, spécification, dépendances) entre une configuration
-    /// et la configuration admise. Sur une copie des données réelles, chacun d'eux pourrait les lire
-    /// (même réseau que les bases copiées) : la copie n'est accordée que s'il n'y en a aucun.
+    /// Ressources (services, volumes, réseaux, toute face) ajoutées, retirées ou différentes (type,
+    /// nom, spécification, dépendances) entre une configuration et la configuration admise. Sur une
+    /// copie des données réelles, chacune pourrait ouvrir un accès à ces données (nouveau service sur
+    /// le réseau de la base, réseau qui relie un conteneur, volume remonté) : la copie n'est accordée
+    /// que s'il n'y en a aucune.
     public static func servicesDiffering(_ pattern: CreasePattern, from admitted: CreasePattern) -> [String] {
-        let services = pattern.facets.filter { $0.kind == .container }
-        let admittedServices = admitted.facets.filter { $0.kind == .container }
         var differing: [String] = []
-        for facet in services {
+        for facet in pattern.facets {
             guard let known = admitted.facet(facet.id), known.kind == facet.kind, known.name == facet.name,
                   known.spec == facet.spec, Set(known.dependencies) == Set(facet.dependencies) else {
                 differing.append(facet.qualifiedName)
                 continue
             }
         }
-        for facet in admittedServices where pattern.facet(facet.id) == nil { differing.append(facet.qualifiedName) }
+        for facet in admitted.facets where pattern.facet(facet.id) == nil { differing.append(facet.qualifiedName) }
         return differing.sorted()
     }
 
@@ -128,7 +128,7 @@ public struct Trial: Sendable {
         }
         let differing = servicesDiffering(pattern, from: admitted)
         guard !differing.isEmpty else { return nil }
-        return "Copie des données réelles refusée : service(s) ajouté(s), retiré(s) ou modifié(s) (\(differing.joined(separator: ", "))) ; essai sur des volumes neufs."
+        return "Copie des données réelles refusée : ressource(s) ajoutée(s), retirée(s) ou modifiée(s) (\(differing.joined(separator: ", "))) ; essai sur des volumes neufs."
     }
 
     /// Montages de l'hôte et secrets nouveaux par rapport à la configuration admise.
