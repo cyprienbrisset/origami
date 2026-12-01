@@ -163,6 +163,17 @@ final class FoldingTable {
         return Result { try origamist.planInterlock(source, into: target, in: sheet, mends: mends) }
     }
 
+    /// Patrons des têtes des branches données.
+    func patterns(of flaps: Set<UUID>, in sheet: Sheet) -> [UUID: CreasePattern]? {
+        guard let origamist else { return nil }
+        var result: [UUID: CreasePattern] = [:]
+        for flap in self.flaps(of: sheet) where flaps.contains(flap.id) {
+            guard let pattern = try? origamist.pattern(at: flap.name, in: sheet) else { return nil }
+            result[flap.id] = pattern
+        }
+        return result
+    }
+
     /// Brouillon éditable de la tête d'une branche, pour l'établi.
     func draft(of flap: Flap) -> SketchDraft {
         guard let origamist, let sheet = sheets.first(where: { $0.id == flap.sheetID }),

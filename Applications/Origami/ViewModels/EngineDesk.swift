@@ -85,6 +85,24 @@ final class EngineDesk {
         }
     }
 
+    /// Tente une connexion ; retourne vrai si le moteur répond.
+    func connectIfAvailable() async -> Bool {
+        await connect()
+        if case .connected = connection { return true }
+        return false
+    }
+
+    /// Branches d'une feuille dont des conteneurs tournent, d'après les étiquettes posées par la presse.
+    func runningFlaps(sheet: UUID) -> Set<UUID> {
+        var flaps = Set<UUID>()
+        for container in containers where container.labels["dev.origami.sheet"] == sheet.uuidString && container.isRunning {
+            for id in (container.labels["dev.origami.flaps"] ?? "").split(separator: ",") {
+                if let uuid = UUID(uuidString: String(id)) { flaps.insert(uuid) }
+            }
+        }
+        return flaps
+    }
+
     func refreshAll() async {
         await refreshContainers()
         await refreshImages()

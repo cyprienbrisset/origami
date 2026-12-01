@@ -10,6 +10,7 @@ struct HistoryView: View {
     var body: some View {
         ScrollViewReader { proxy in
             ScrollView {
+                PressStrip()
                 LazyVStack(spacing: 0) {
                     ForEach(table.rows) { row in
                         HistoryRow(row: row, isSelected: row.crease.id == table.selectedCreaseID)

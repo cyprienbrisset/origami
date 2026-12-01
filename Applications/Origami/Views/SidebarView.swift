@@ -51,6 +51,7 @@ struct SidebarView: View {
 private struct EngineSection: View {
     @Environment(FoldingTable.self) private var table
     @Environment(EngineDesk.self) private var desk
+    @Environment(EngineController.self) private var controller
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
@@ -67,6 +68,18 @@ private struct EngineSection: View {
             .padding(.bottom, 8)
             .help(helpText)
             .accessibilityElement(children: .combine)
+            .contextMenu {
+                if case .connected = desk.connection {
+                    Button("Arrêter le moteur") {
+                        Task {
+                            await controller.stop()
+                            await desk.connect()
+                        }
+                    }
+                } else {
+                    Button("Démarrer le moteur") { Task { await controller.start { await desk.connectIfAvailable() } } }
+                }
+            }
             PlaceRow(place: .containers, count: containersCount)
             PlaceRow(place: .images, count: "\(desk.images.count)")
             PlaceRow(place: .volumes, count: "\(desk.volumes.count)")
@@ -192,6 +205,7 @@ private struct SectionTitle: View {
 
 private struct FlapTab: View {
     @Environment(FoldingTable.self) private var table
+    @Environment(EngineDesk.self) private var desk
     @State private var hovering = false
     let flap: Flap
     let isActive: Bool
@@ -214,6 +228,13 @@ private struct FlapTab: View {
                     .lineLimit(1)
                     .truncationMode(.middle)
                 Spacer(minLength: 4)
+                if desk.runningFlaps(sheet: flap.sheetID).contains(flap.id) {
+                    Circle()
+                        .fill(isActive ? paper.text : Kami.paper(1).face)
+                        .frame(width: 6, height: 6)
+                        .help("Branche en marche")
+                        .accessibilityLabel("en marche")
+                }
                 if flap.protected {
                     Image(systemName: "lock.fill")
                         .font(.system(size: 9.5, weight: .semibold))

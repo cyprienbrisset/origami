@@ -5,6 +5,7 @@ cd "$(dirname "$0")/.."
 # Le mode release bloque actuellement le compilateur (Swift 6.3, CLT) : debug par défaut.
 CONFIG=${1:-debug}
 swift build -c "$CONFIG" --product OrigamiApp
+swift build -c "$CONFIG" --product origami-engine
 APP=build/Origami.app
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
@@ -29,5 +30,9 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 </dict>
 </plist>
 PLIST
+# Le moteur est embarqué dans l'application et signé avec l'entitlement de virtualisation,
+# avant la signature de l'application elle-même.
+cp ".build/$CONFIG/origami-engine" "$APP/Contents/MacOS/origami-engine"
+codesign --force --sign - --entitlements scripts/origami-engine.entitlements "$APP/Contents/MacOS/origami-engine"
 codesign --force --sign - "$APP"
 echo "$APP"

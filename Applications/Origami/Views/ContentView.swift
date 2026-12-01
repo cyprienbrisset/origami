@@ -6,6 +6,8 @@ import SwiftUI
 struct ContentView: View {
     @Environment(FoldingTable.self) private var table
     @Environment(EngineDesk.self) private var desk
+    @Environment(PressDesk.self) private var press
+    @Environment(EngineController.self) private var controller
     @State private var promptText = ""
 
     var body: some View {
@@ -60,6 +62,17 @@ struct ContentView: View {
         }
         .alert(item: Binding(get: { desk.failure }, set: { desk.failure = $0 })) { failure in
             Alert(title: Text(failure.title), message: Text(failure.message))
+        }
+        .alert(item: Binding(get: { press.failure }, set: { press.failure = $0 })) { failure in
+            Alert(title: Text(failure.title), message: Text(failure.message))
+        }
+        .sheet(item: Binding(get: { press.secretRequest }, set: { press.secretRequest = $0 })) { request in
+            SecretsSheet(request: request)
+                .environment(table)
+                .environment(desk)
+                .environment(press)
+                .foregroundStyle(Kami.ink)
+                .font(Kami.font(13))
         }
         .alert(promptTitle, isPresented: promptPresented) {
             TextField("Nom", text: $promptText)
@@ -294,6 +307,7 @@ private struct EnginePlace: View {
 
 private struct EngineUnavailable: View {
     @Environment(EngineDesk.self) private var desk
+    @Environment(EngineController.self) private var controller
 
     var body: some View {
         VStack(spacing: 14) {
@@ -308,17 +322,22 @@ private struct EngineUnavailable: View {
                 .foregroundStyle(Kami.inkSoft)
                 .multilineTextAlignment(.center)
                 .frame(maxWidth: 420)
-            VStack(alignment: .leading, spacing: 3) {
-                ForEach(EngineLocator.candidates(), id: \.socketPath) { candidate in
-                    HStack(spacing: 8) {
-                        Text(candidate.label).font(Kami.font(11.5, .bold)).frame(width: 120, alignment: .trailing)
-                        Text(candidate.socketPath).font(Kami.mono(11)).foregroundStyle(Kami.inkFaint)
-                    }
+            switch controller.phase {
+            case .starting:
+                HStack(spacing: 8) {
+                    ProgressView().controlSize(.small)
+                    Text("Démarrage de la machine virtuelle… (1 à 2 minutes au premier lancement)")
+                        .font(Kami.font(12))
+                        .foregroundStyle(Kami.inkSoft)
                 }
+            case .failed(let message):
+                Text(message).font(Kami.font(12)).foregroundStyle(Kami.removed).multilineTextAlignment(.center).frame(maxWidth: 460)
+            default:
+                EmptyView()
             }
-            .padding(.vertical, 8)
-            Button("Réessayer") { Task { await desk.connect() } }
+            Button("Démarrer le moteur") { Task { await controller.start { await desk.connectIfAvailable() } } }
                 .buttonStyle(PaperButtonStyle(prominence: .filled(Kami.paper(0))))
+                .disabled(controller.isBusy)
         }
         .padding(32)
         .frame(maxWidth: .infinity, maxHeight: .infinity)

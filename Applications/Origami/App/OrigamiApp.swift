@@ -5,6 +5,8 @@ import SwiftUI
 struct OrigamiApp: App {
     @State private var table = FoldingTable()
     @State private var desk = EngineDesk()
+    @State private var press = PressDesk()
+    @State private var controller = EngineController()
 
     init() {
         // Lancée hors d'un bundle .app (swift run), l'app doit se déclarer comme application régulière.
@@ -22,6 +24,8 @@ struct OrigamiApp: App {
             ContentView()
                 .environment(table)
                 .environment(desk)
+                .environment(press)
+                .environment(controller)
                 .task {
                     // Outils de développement : ORIGAMI_PLACE=containers|images|volumes|networks,
                     // ORIGAMI_SELECT_CONTAINER=<nom> pour ouvrir directement un écran du moteur.
@@ -34,6 +38,10 @@ struct OrigamiApp: App {
                     default: break
                     }
                     await desk.connect()
+                    // ORIGAMI_START_ENGINE=1 : équivalent du bouton « Démarrer le moteur ».
+                    if environment["ORIGAMI_START_ENGINE"] == "1", desk.engine == nil {
+                        await controller.start { await desk.connectIfAvailable() }
+                    }
                     if let name = environment["ORIGAMI_SELECT_CONTAINER"],
                        let container = desk.containers.first(where: { $0.name == name }) {
                         desk.selectedContainerID = container.id
@@ -61,7 +69,11 @@ struct OrigamiApp: App {
                         )
                     }
                     if let path = ProcessInfo.processInfo.environment["ORIGAMI_SNAPSHOT_FULL"] {
-                        WindowSnapshot.render(ContentView().environment(table).environment(desk).frame(width: 1280, height: 780), to: path)
+                        WindowSnapshot.render(
+                            ContentView().environment(table).environment(desk).environment(press).environment(controller)
+                                .frame(width: 1280, height: 780),
+                            to: path
+                        )
                     }
                     if let sheet = ProcessInfo.processInfo.environment["ORIGAMI_SNAPSHOT_SHEET"] {
                         table.presentation = switch sheet {

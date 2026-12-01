@@ -1,0 +1,81 @@
+import Foundation
+import Observation
+import OrigamiBranching
+import OrigamiDomain
+import OrigamiEngine
+import OrigamiPress
+
+/// Secrets à saisir avant de pouvoir démarrer des branches.
+struct SecretRequest: Identifiable {
+    let id = UUID()
+    let project: String
+    let names: [String]
+    let sheet: Sheet
+    let running: Set<UUID>
+}
+
+/// Le pupitre de la presse : démarre et arrête les branches d'un projet en mutualisant les plis.
+@MainActor
+@Observable
+final class PressDesk {
+    private(set) var busy: Set<UUID> = []
+    var secretRequest: SecretRequest?
+    var failure: Failure?
+
+    private let secrets = KeychainSecretStore()
+
+    func isBusy(_ sheet: Sheet) -> Bool { busy.contains(sheet.id) }
+
+    /// Plan de plis (sans secrets) des branches en marche, pour l'affichage.
+    func plies(for sheet: Sheet, running: Set<UUID>, table: FoldingTable) -> PlyPlan? {
+        guard !running.isEmpty, let patterns = table.patterns(of: running, in: sheet) else { return nil }
+        return PlyPlanner.plan(patterns)
+    }
+
+    func start(_ flap: Flap, in sheet: Sheet, table: FoldingTable, desk: EngineDesk) async {
+        await apply(desk.runningFlaps(sheet: sheet.id).union([flap.id]), in: sheet, table: table, desk: desk)
+    }
+
+    func stop(_ flap: Flap, in sheet: Sheet, table: FoldingTable, desk: EngineDesk) async {
+        await apply(desk.runningFlaps(sheet: sheet.id).subtracting([flap.id]), in: sheet, table: table, desk: desk)
+    }
+
+    func apply(_ running: Set<UUID>, in sheet: Sheet, table: FoldingTable, desk: EngineDesk) async {
+        guard let engine = desk.engine, !busy.contains(sheet.id) else { return }
+        busy.insert(sheet.id)
+        defer { busy.remove(sheet.id) }
+        let press = Press(engine: engine)
+        do {
+            if running.isEmpty {
+                try await press.stopAll(sheetID: sheet.id)
+            } else {
+                guard let patterns = table.patterns(of: running, in: sheet) else { return }
+                let names = Dictionary(uniqueKeysWithValues: table.flaps(of: sheet).filter { running.contains($0.id) }.map { ($0.id, $0.name) })
+                let plan = try PressPlan.make(
+                    project: sheet.name, sheetID: sheet.id, flaps: names,
+                    active: sheet.activeFlapID, patterns: patterns, secrets: secrets
+                )
+                try await press.apply(plan)
+            }
+        } catch let missing as MissingSecrets {
+            secretRequest = SecretRequest(project: PressPlan.dns(sheet.name), names: missing.names, sheet: sheet, running: running)
+        } catch {
+            failure = Failure(title: "Démarrage des branches impossible", message: error.localizedDescription)
+        }
+        await desk.refreshContainers()
+    }
+
+    /// Enregistre les secrets saisis dans le Keychain puis relance le démarrage demandé.
+    func provide(_ values: [String: String], for request: SecretRequest, table: FoldingTable, desk: EngineDesk) async {
+        do {
+            for (name, value) in values where !value.isEmpty {
+                try secrets.store(value, project: request.project, name: name)
+            }
+        } catch {
+            failure = Failure(title: "Enregistrement du secret impossible", message: error.localizedDescription)
+            return
+        }
+        secretRequest = nil
+        await apply(request.running, in: request.sheet, table: table, desk: desk)
+    }
+}
