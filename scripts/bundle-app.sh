@@ -6,10 +6,14 @@ cd "$(dirname "$0")/.."
 CONFIG=${1:-debug}
 swift build -c "$CONFIG" --product OrigamiApp
 swift build -c "$CONFIG" --product origami-engine
+swift build -c "$CONFIG" --product origami
 APP=build/Origami.app
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp ".build/$CONFIG/OrigamiApp" "$APP/Contents/MacOS/Origami"
+# CLI embarquée : « Installer la commande origami… » (menu Origami) la relie dans le PATH.
+cp ".build/$CONFIG/origami" "$APP/Contents/MacOS/origami"
+codesign --force --sign - "$APP/Contents/MacOS/origami"
 cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -30,6 +34,15 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 </dict>
 </plist>
 PLIST
+# Système invité (noyau et image de démarrage, scripts/build-guest.sh) embarqué : le moteur l'installe
+# dans ~/.origami/guest au premier démarrage, ou le met à jour s'il a changé.
+GUEST=${ORIGAMI_GUEST_DIR:-$HOME/.origami/guest}
+if [ -f "$GUEST/vmlinuz" ] && [ -f "$GUEST/initramfs" ]; then
+    mkdir -p "$APP/Contents/Resources/guest"
+    cp "$GUEST/vmlinuz" "$GUEST/initramfs" "$APP/Contents/Resources/guest/"
+else
+    echo "Attention : système invité absent ($GUEST) : l'application ne l'embarque pas (scripts/build-guest.sh)." >&2
+fi
 # Le moteur est embarqué dans l'application et signé avec l'entitlement de virtualisation,
 # avant la signature de l'application elle-même.
 cp ".build/$CONFIG/origami-engine" "$APP/Contents/MacOS/origami-engine"

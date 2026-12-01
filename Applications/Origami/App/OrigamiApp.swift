@@ -162,6 +162,13 @@ struct OrigamiCommands: Commands {
         CommandGroup(replacing: .help) {
             Button("Revoir la présentation d'Origami") { table.showOnboarding = true }
         }
+        CommandGroup(after: .appSettings) {
+            Button("Installer la commande origami…") {
+                let outcome = CommandLineTool.install()
+                table.failure = Failure(title: outcome.title, message: outcome.message)
+            }
+            .disabled(CommandLineTool.bundled == nil)
+        }
         CommandMenu("Branche") {
             Button("Enregistrer une version…") {
                 if let flap = table.selectedFlap { table.presentation = .editor(flap) }

@@ -293,3 +293,24 @@ private func configuration(in root: URL) throws -> WorkshopConfiguration {
     #expect(traffic?.connections == 2 && traffic?.wakes == 1 && traffic?.lastWakeDelay == .milliseconds(12))
     #expect(forwarder.trafficByPort[9090] == nil)
 }
+
+@Test func bundledGuestIsInstalledOnceAndUpdatedWhenItChanges() throws {
+    let root = try temporaryDirectory()
+    let bundle = root.appendingPathComponent("Origami.app/Contents")
+    let resources = bundle.appendingPathComponent("Resources/guest")
+    try FileManager.default.createDirectory(at: resources, withIntermediateDirectories: true)
+    try FileManager.default.createDirectory(at: bundle.appendingPathComponent("MacOS"), withIntermediateDirectories: true)
+    try Data("noyau-1".utf8).write(to: resources.appendingPathComponent("vmlinuz"))
+    try Data("image-1".utf8).write(to: resources.appendingPathComponent("initramfs"))
+
+    let source = try #require(GuestInstaller.bundledGuest(executable: bundle.appendingPathComponent("MacOS/origami-engine")))
+    let target = root.appendingPathComponent("home/.origami/guest")
+    #expect(try GuestInstaller.install(from: source, to: target) == ["vmlinuz", "initramfs"])
+    #expect(try GuestInstaller.install(from: source, to: target).isEmpty)
+    try Data("noyau-2".utf8).write(to: resources.appendingPathComponent("vmlinuz"))
+    #expect(try GuestInstaller.install(from: source, to: target) == ["vmlinuz"])
+    #expect(try String(contentsOf: target.appendingPathComponent("vmlinuz"), encoding: .utf8) == "noyau-2")
+    // Ressources incomplètes : rien d'embarqué.
+    try FileManager.default.removeItem(at: resources.appendingPathComponent("initramfs"))
+    #expect(GuestInstaller.bundledGuest(executable: bundle.appendingPathComponent("MacOS/origami-engine")) == nil)
+}

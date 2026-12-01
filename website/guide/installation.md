@@ -4,7 +4,7 @@ description: Prérequis, compilation de la CLI, du système invité, du moteur e
 
 # Installation
 
-Origami se construit aujourd'hui depuis les sources. Il n'y a pas encore de paquet signé à télécharger : comptez une dizaine de minutes pour tout compiler.
+Origami se construit depuis les sources (une dizaine de minutes), puis s'empaquette en une application autonome à distribuer : `scripts/release.sh` produit un DMG et un zip.
 
 ## Prérequis
 
@@ -50,7 +50,8 @@ open build/Origami.app         # l'onboarding démarre le moteur
 | `swift build` | `.build/debug/origami`, `.build/debug/origami-engine`, `.build/debug/OrigamiApp` | Les neuf modules Swift et leurs exécutables. |
 | `scripts/build-guest.sh` | `~/.origami/guest/vmlinuz` et `~/.origami/guest/initramfs` | Télécharge le noyau `virt` et le mini rootfs d'Alpine 3.22.8 (mis en cache dans `.vm/cache`, empreintes vérifiées), compile `origami-ksm-exec` et `origami-runc` en Go pour l'architecture de l'invité, puis ajoute le tout à l'image de démarrage. La variable `ORIGAMI_GUEST_DIR` change le dossier de sortie. |
 | `scripts/build-engine.sh [debug\|release]` | `.build/debug/origami-engine` signé | Signature ad hoc avec l'entitlement `com.apple.security.virtualization`, sans lequel macOS refuse de créer la VM. |
-| `scripts/bundle-app.sh [debug\|release]` | `build/Origami.app` | Assemble l'app, y embarque `origami-engine` signé dans `Contents/MacOS`, puis signe l'ensemble. |
+| `scripts/bundle-app.sh [debug\|release]` | `build/Origami.app` | Assemble l'app, y embarque `origami-engine` signé et la CLI `origami` dans `Contents/MacOS`, le système invité de `~/.origami/guest` dans `Contents/Resources/guest`, puis signe l'ensemble. |
+| `scripts/release.sh [version]` | `build/release/Origami-<version>.dmg`, `.zip`, `SHA256SUMS` | Construit l'app, y inscrit la version, vérifie signature, entitlement, CLI et invité, puis crée le DMG (avec le raccourci Applications) et le zip. `SIGN_IDENTITY=…` signe avec un certificat Developer ID (runtime renforcé). |
 
 ::: info Mode debug
 Tout se compile en `debug`. Le mode `release` bloque actuellement le compilateur Swift sur Intel ; les scripts acceptent `release` en argument pour le jour où ce sera corrigé.
@@ -58,9 +59,20 @@ Tout se compile en `debug`. Le mode `release` bloque actuellement le compilateur
 
 Au premier démarrage, le moteur crée `~/.origami/engine.json`, un disque de données creux de 64 Gio et installe Docker dans la VM : comptez une à deux minutes. Les démarrages suivants prennent quelques secondes.
 
+## Installer depuis le DMG
+
+Le DMG de `scripts/release.sh` contient une application autonome :
+
+1. glissez **Origami** dans **Applications** ;
+2. la première fois, ouvrez-la par clic droit › **Ouvrir** (signature ad hoc, non notarisée) ;
+3. l'onboarding démarre le moteur : il installe le système invité embarqué dans `~/.origami/guest` (et le met à jour à chaque nouvelle version de l'app), puis Docker dans la VM ;
+4. **Origami › Installer la commande origami…** relie la CLI embarquée dans `/usr/local/bin` (ou `~/.local/bin` si `/usr/local/bin` n'est pas inscriptible ; l'app indique alors la ligne `PATH` à ajouter).
+
+Aucune compilation ni Go n'est nécessaire sur le Mac qui l'installe.
+
 ## Utiliser la CLI
 
-La CLI est un exécutable autonome. Placez-la dans votre `PATH`, ou créez un alias :
+Depuis l'app, **Origami › Installer la commande origami…** suffit. Depuis les sources, la CLI est un exécutable autonome : placez-la dans votre `PATH`, ou créez un alias :
 
 ```bash
 alias origami="$PWD/.build/debug/origami"

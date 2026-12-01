@@ -64,6 +64,8 @@ open build/Origami.app        # l'onboarding démarre le moteur
 
 Sans l'app : `.build/debug/origami-engine run`.
 
+Pour distribuer : `./scripts/release.sh 0.2.0` produit `build/release/Origami-0.2.0.dmg` (et un zip) : l'app embarque le moteur, la CLI (menu **Installer la commande origami…**) et le système invité, installé dans `~/.origami/guest` au premier démarrage. Aucune compilation sur le Mac qui l'installe.
+
 ## En 60 secondes
 
 ```bash

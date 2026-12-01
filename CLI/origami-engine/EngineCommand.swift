@@ -42,6 +42,12 @@ struct Run: AsyncParsableCommand {
     var console = false
 
     func run() async throws {
+        // Système invité embarqué dans l'app : installé ou mis à jour avant de lire la configuration.
+        if let bundled = GuestInstaller.bundledGuest(executable: URL(fileURLWithPath: CommandLine.arguments[0])) {
+            let target = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".origami/guest")
+            let installed = try GuestInstaller.install(from: bundled, to: target)
+            if !installed.isEmpty { print("Système invité installé : \(installed.joined(separator: ", "))") }
+        }
         let configuration = try loadConfiguration()
         let workshop = Workshop(configuration: configuration)
         workshop.observe { state, message in
