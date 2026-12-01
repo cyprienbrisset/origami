@@ -68,7 +68,8 @@ struct SandboxCommand: AsyncParsableCommand {
             if let withData { seeds = try await seedVolumes(origamist, sheet, branch: withData) }
             let info = try await origamiSandboxes()
                 .create(project: sheet.name, ref: ref, pattern: pattern, secrets: KeychainSecretStore(),
-                        sources: try ReamDesk.forProject(origamist, sheet), seeds: seeds)
+                        sources: try ReamDesk.forProject(origamist, sheet), seeds: seeds,
+                        admitted: try withData.map { try origamist.pattern(at: $0, in: sheet) })
             if json { try printJSON(info) } else { describe(info) }
         }
     }

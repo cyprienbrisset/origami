@@ -415,10 +415,58 @@ final class FakeDesk: WorkshopDesk, @unchecked Sendable {
                           seeds: seeds)
     #expect(desk.commands("snapshot").first?[2] == "origami-shop-main-pgdata")
 
-    // Une demande qui modifie un service sensible n'est jamais essayée sur les données réelles.
-    let outcome = await Trial(engine: engine, desk: desk).run(project: "shop", id: UUID(), pattern: pattern(api: "api:2"),
-                                                              baseline: pattern(api: "api:1"), secrets: secrets, seeds: seeds)
-    #expect(!outcome.passed && outcome.detail.contains("container/api"))
+    // Une configuration qui diffère de la configuration admise n'est jamais essayée sur les données
+    // réelles : l'essai se fait sur des volumes neufs, et le détail le dit.
+    let snapshots = desk.commands("snapshot").count
+    var trial = Trial(engine: engine, desk: desk)
+    trial.stability = .zero
+    let outcome = await trial.run(project: "shop", id: UUID(), pattern: pattern(api: "api:2"),
+                                  baseline: pattern(api: "api:1"), secrets: secrets, seeds: seeds)
+    #expect(outcome.detail.hasPrefix("Copie des données réelles refusée") && outcome.detail.contains("container/api"))
+    #expect(desk.commands("snapshot").count == snapshots, "aucun instantané des données réelles")
+    #expect(desk.commands("create").count >= 1)
+
+    // Configuration identique à la configuration admise : la copie est accordée.
+    let same = await trial.run(project: "shop", id: UUID(), pattern: pattern(api: "api:1"),
+                               baseline: pattern(api: "api:1"), secrets: secrets, seeds: seeds)
+    #expect(!same.detail.contains("refusée"))
+    #expect(desk.commands("snapshot").count == snapshots + 1)
+}
+
+@Test func dataCopyRequiresTheAdmittedServices() {
+    let admitted = pattern(api: "api:1")
+    #expect(Trial.dataCopyRefusal(admitted, admitted: admitted) == nil)
+    #expect(Trial.dataCopyRefusal(admitted, admitted: nil) != nil)
+    // Service sans secret ni montage, ajouté sur le même réseau que la base copiée.
+    let spy = CreasePattern(kind: .full, facets: admitted.facets + [Facet(kind: .container, name: "spy", spec: .object([
+        "image": .string("busybox"), "command": .array([.string("nc"), .string("db"), .string("5432")])]))])
+    #expect(Trial.servicesDiffering(spy, from: admitted) == ["container/spy"])
+    // Service retiré, ou simplement modifié (même sans secret).
+    let removed = CreasePattern(kind: .full, facets: admitted.facets.filter { $0.name != "api" })
+    #expect(Trial.servicesDiffering(removed, from: admitted) == ["container/api"])
+    #expect(Trial.servicesDiffering(pattern(api: "api:2"), from: admitted) == ["container/api"])
+}
+
+@Test func sandboxesRefuseRealDataForAnotherConfiguration() async throws {
+    let engine = FakeEngine()
+    let desk = FakeDesk()
+    let press = Press(engine: engine, desk: desk)
+    try await press.apply(try PressPlan.make(project: "shop", sheetID: sheet, flaps: [main: "main"], active: main,
+                                             patterns: [main: pattern(api: "api:1")], secrets: secrets))
+    let seeds = try await press.volumes(sheetID: sheet, flapID: main)
+    let sandboxes = Sandboxes(engine: engine, desk: desk)
+    await #expect(throws: EngineError.self) {
+        try await sandboxes.create(project: "shop", ref: "feature", pattern: pattern(api: "api:2"), secrets: secrets,
+                                   seeds: seeds, admitted: pattern(api: "api:1"))
+    }
+    await #expect(throws: EngineError.self) {
+        try await sandboxes.create(project: "shop", ref: "main", pattern: pattern(api: "api:1"), secrets: secrets, seeds: seeds)
+    }
+    #expect(desk.commands("snapshot").isEmpty)
+    let info = try await sandboxes.create(project: "shop", ref: "main", pattern: pattern(api: "api:1"), secrets: secrets,
+                                          timeout: .seconds(5), seeds: seeds, admitted: pattern(api: "api:1"))
+    #expect(desk.commands("snapshot").count == 1)
+    await sandboxes.destroy(info.id)
 }
 
 @Test func subvolumeNamesStayValid() {

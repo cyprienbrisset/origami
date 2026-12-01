@@ -30,20 +30,21 @@ public struct Trial: Sendable {
     /// - Parameter baseline: configuration déjà admise (la branche cible). Une demande peut venir
     ///   d'un tiers : l'essai refuse les montages de l'hôte et les secrets que la cible n'utilise pas déjà.
     /// - Parameter seeds: volumes de la branche cible (face → volume) dont l'essai part par instantané,
-    ///   pour essayer la fusion sur une copie des données réelles. Refusé si la demande modifie un
-    ///   service sensible (qui reçoit un secret ou accède à ces données) : seul un humain peut l'admettre.
+    ///   pour essayer sur une copie des données réelles. Tous les services d'un essai partagent son
+    ///   réseau : un service ajouté, retiré ou modifié par rapport à la configuration admise pourrait
+    ///   lire ces données et les faire sortir. Dans ce cas, l'essai se fait sur des volumes neufs.
     public func run(project: String, id: UUID, pattern: CreasePattern, baseline: CreasePattern?, secrets: SecretStore,
                     sources: (any SourceDesk)? = nil, seeds: [UUID: Volume] = [:]) async -> Outcome {
         if let refusal = Self.refusal(pattern, baseline: baseline) { return Outcome(passed: false, detail: refusal) }
-        if !seeds.isEmpty {
-            let altered = baseline.map { Self.alteredSensitiveFacets(pattern, baselines: [$0]) } ?? ["(aucune configuration admise)"]
-            if !altered.isEmpty {
-                return Outcome(passed: false, detail: "Essai sur les données réelles refusé : service(s) sensible(s) modifié(s) (\(altered.joined(separator: ", "))).")
-            }
+        var seeds = seeds
+        var preface = ""
+        if !seeds.isEmpty, let reason = Self.dataCopyRefusal(pattern, admitted: baseline) {
+            seeds = [:]
+            preface = reason + " "
         }
         let recorder = RecordingSecretStore(secrets)
         var outcome = await attempt(project: project, id: id, pattern: pattern, secrets: recorder, sources: sources, seeds: seeds)
-        outcome = Outcome(passed: outcome.passed, detail: Self.redact(outcome.detail, values: recorder.values))
+        outcome = Outcome(passed: outcome.passed, detail: preface + Self.redact(outcome.detail, values: recorder.values))
         await cleanUp(id)
         return outcome
     }
@@ -100,6 +101,34 @@ public struct Trial: Sendable {
         } catch {
             return Outcome(passed: false, detail: "Démarrage impossible : \(error.localizedDescription)")
         }
+    }
+
+    /// Services ajoutés, retirés ou différents (nom, spécification, dépendances) entre une configuration
+    /// et la configuration admise. Sur une copie des données réelles, chacun d'eux pourrait les lire
+    /// (même réseau que les bases copiées) : la copie n'est accordée que s'il n'y en a aucun.
+    public static func servicesDiffering(_ pattern: CreasePattern, from admitted: CreasePattern) -> [String] {
+        let services = pattern.facets.filter { $0.kind == .container }
+        let admittedServices = admitted.facets.filter { $0.kind == .container }
+        var differing: [String] = []
+        for facet in services {
+            guard let known = admitted.facet(facet.id), known.kind == facet.kind, known.name == facet.name,
+                  known.spec == facet.spec, Set(known.dependencies) == Set(facet.dependencies) else {
+                differing.append(facet.qualifiedName)
+                continue
+            }
+        }
+        for facet in admittedServices where pattern.facet(facet.id) == nil { differing.append(facet.qualifiedName) }
+        return differing.sorted()
+    }
+
+    /// Raison de refuser une copie des données réelles, ou nil si la configuration est celle admise.
+    public static func dataCopyRefusal(_ pattern: CreasePattern, admitted: CreasePattern?) -> String? {
+        guard let admitted else {
+            return "Copie des données réelles refusée : aucune configuration admise à comparer ; essai sur des volumes neufs."
+        }
+        let differing = servicesDiffering(pattern, from: admitted)
+        guard !differing.isEmpty else { return nil }
+        return "Copie des données réelles refusée : service(s) ajouté(s), retiré(s) ou modifié(s) (\(differing.joined(separator: ", "))) ; essai sur des volumes neufs."
     }
 
     /// Montages de l'hôte et secrets nouveaux par rapport à la configuration admise.

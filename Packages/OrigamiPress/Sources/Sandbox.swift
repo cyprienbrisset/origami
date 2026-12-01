@@ -37,7 +37,12 @@ public struct Sandboxes: Sendable {
     /// Démarre un bac à sable et attend que tous ses services tournent (`timeout` au plus).
     public func create(project: String, ref: String, pattern: CreasePattern, secrets: SecretStore,
                        timeout: Duration = .seconds(240), sources: (any SourceDesk)? = nil,
-                       seeds: [UUID: Volume] = [:]) async throws -> SandboxInfo {
+                       seeds: [UUID: Volume] = [:], admitted: CreasePattern? = nil) async throws -> SandboxInfo {
+        // Copie des données réelles (`seeds`) : seulement pour la configuration même de la branche
+        // dont elles viennent (`admitted`), sans quoi un service nouveau ou modifié pourrait les lire.
+        if !seeds.isEmpty, let refusal = Trial.dataCopyRefusal(pattern, admitted: admitted) {
+            throw EngineError.api(403, refusal.replacingOccurrences(of: " ; essai sur des volumes neufs.", with: "."))
+        }
         let id = UUID()
         let flap = UUID()
         let plan = try PressPlan.make(
