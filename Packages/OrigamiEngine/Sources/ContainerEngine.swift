@@ -371,8 +371,11 @@ public struct DockerEngine: ContainerEngine {
 
     // MARK: Transport
 
+    /// Lecture JSON (liste, inspection) : jamais plus de 30 s. Une inspection peut rester sans
+    /// réponse quand le démon est occupé (conteneur qui démarre sous charge) ; sans échéance,
+    /// l'appelant attendait le délai du transport (5 min).
     private func get<T: Decodable>(_ type: T.Type, _ path: String) async throws -> T {
-        let data = try await call("GET", path)
+        let data = try await call("GET", path, deadline: Date().addingTimeInterval(30))
         do {
             return try JSONDecoder.engine.decode(type, from: data)
         } catch {
@@ -385,8 +388,10 @@ public struct DockerEngine: ContainerEngine {
     }
 
     @discardableResult
-    private func call(_ method: String, _ path: String, body: JSONValue? = nil) async throws -> Data {
-        let response = try await transport.send(EngineRequest(method, path, body: try body.map { try CanonicalJSON.encode($0) }))
+    private func call(_ method: String, _ path: String, body: JSONValue? = nil, deadline: Date? = nil) async throws -> Data {
+        var request = EngineRequest(method, path, body: try body.map { try CanonicalJSON.encode($0) })
+        request.deadline = deadline
+        let response = try await transport.send(request)
         // 304 : conteneur déjà dans l'état demandé.
         guard (200..<300).contains(response.status) || response.status == 304 else {
             let message = (try? JSONDecoder().decode(MessageDTO.self, from: response.body))?.message
@@ -413,6 +418,18 @@ public enum EngineLocator {
     /// Socket du moteur Origami.
     public static var socketPath: String {
         FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".origami/run/docker.sock").path
+    }
+
+    /// Dossiers du Mac partagés avec la VM (`shares` de `~/.origami/engine.json`), chemins réels ;
+    /// nil si la configuration est absente ou illisible (aucune vérification possible).
+    public static func sharedFolders(home: URL = FileManager.default.homeDirectoryForCurrentUser) -> [String]? {
+        struct Configuration: Decodable {
+            struct Share: Decodable { let path: String }
+            let shares: [Share]
+        }
+        guard let data = FileManager.default.contents(atPath: home.appendingPathComponent(".origami/engine.json").path),
+              let configuration = try? JSONDecoder().decode(Configuration.self, from: data) else { return nil }
+        return configuration.shares.map { URL(fileURLWithPath: $0.path).resolvingSymlinksInPath().path }
     }
 
     public static func candidates() -> [Candidate] {

@@ -735,3 +735,43 @@ final class FakeDesk: WorkshopDesk, @unchecked Sendable {
     let big = await SchemaDiagrammer(engine: engine).diagram(sheetID: sheet, services: [service], source: feature, target: main)
     #expect(big.entries.first?.comparison == .notCompared("pg_dump interrompu (schéma trop volumineux, trop lent, ou moteur injoignable)"))
 }
+
+@Test func dependentsStartAfterTheInstanceTheyUse() throws {
+    // feature diverge par l'API : la base (avec état) est dupliquée, chaque API dépend de la sienne.
+    let plan = try PressPlan.make(project: "shop", sheetID: sheet, flaps: flaps, active: main,
+                                  patterns: [main: pattern(api: "api:1"), feature: pattern(api: "api:2")], secrets: secrets)
+    for apiContainer in plan.containers where apiContainer.facetName == "api" {
+        let ownDB = try #require(plan.containers.first { $0.facetName == "db" && $0.flaps == apiContainer.flaps })
+        #expect(apiContainer.dependsOn == [ownDB.name])
+    }
+    // Branches identiques : l'API commune dépend de la base commune.
+    let same = try PressPlan.make(project: "shop", sheetID: sheet, flaps: flaps, active: main,
+                                  patterns: [main: pattern(api: "api:1"), feature: pattern(api: "api:1")], secrets: secrets)
+    let sharedDB = try #require(same.containers.first { $0.facetName == "db" })
+    #expect(same.containers.first { $0.facetName == "api" }?.dependsOn == [sharedDB.name])
+    // Ordre de démarrage : les bases d'abord, quel que soit l'ordre du plan.
+    let order = Press.startOrder(plan.containers.reversed()).map(\.facetName)
+    #expect(order.prefix(2) == ["db", "db"])
+}
+
+@Test func hostMountsOutsideSharedFoldersAreRefused() throws {
+    let home = FileManager.default.temporaryDirectory.appendingPathComponent("partage-\(UUID().uuidString)")
+    try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: home) }
+    func project(_ host: String) -> CreasePattern {
+        CreasePattern(kind: .full, facets: [Facet(id: db, kind: .container, name: "cache", spec: .object([
+            "image": .string("valkey:7"), "mounts": .object(["/etc/valkey.conf": .string("bind:\(host)")]),
+        ]))])
+    }
+    let shared = [home.resolvingSymlinksInPath().path]
+    #expect(throws: OrigamiError.self) {
+        try PressPlan.make(project: "shop", sheetID: sheet, flaps: [main: "main"], active: main,
+                           patterns: [main: project("/opt/ailleurs/valkey.conf")], secrets: secrets, sharedFolders: shared)
+    }
+    // Dans un dossier partagé (même désigné par un lien, /var → /private/var) : accepté.
+    _ = try PressPlan.make(project: "shop", sheetID: sheet, flaps: [main: "main"], active: main,
+                           patterns: [main: project(home.appendingPathComponent("valkey.conf").path)], secrets: secrets,
+                           sharedFolders: shared)
+    #expect(PressPlan.isShared("/Users/moi/projet", in: ["/Users/moi"]))
+    #expect(!PressPlan.isShared("/Users/moitie/projet", in: ["/Users/moi"]))
+}

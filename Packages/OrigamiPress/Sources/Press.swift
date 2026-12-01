@@ -26,6 +26,8 @@ public struct PressReport: Sendable, Equatable {
 public struct Press: Sendable {
     let engine: any ContainerEngine
     let desk: (any WorkshopDesk)?
+    /// Attente maximale d'une dépendance dotée d'un healthcheck avant de démarrer ses dépendants.
+    var healthTimeout: Duration
     /// Image utilisée pour copier les données d'un volume vers un autre.
     public static let copyImage = "alpine:3.22"
     /// Étiquette d'un volume porté par un sous-volume btrfs (valeur : nom du sous-volume).
@@ -33,9 +35,10 @@ public struct Press: Sendable {
 
     /// - Parameter desk: agent invité (sous-volumes btrfs) ; sans lui, les volumes sont des volumes
     ///   Docker ordinaires et le branchement recopie les données.
-    public init(engine: any ContainerEngine, desk: (any WorkshopDesk)? = nil) {
+    public init(engine: any ContainerEngine, desk: (any WorkshopDesk)? = nil, healthTimeout: Duration = .seconds(120)) {
         self.engine = engine
         self.desk = desk
+        self.healthTimeout = healthTimeout
     }
 
     /// Branches en marche pour une feuille, d'après les étiquettes des conteneurs.
@@ -164,8 +167,13 @@ public struct Press: Sendable {
             report.built.append(build.tag)
         }
 
-        // 5. Conteneurs manquants : création, rattachement aux réseaux de chaque branche servie, démarrage.
-        for container in plan.containers where !present.contains(container.name) {
+        // 5. Conteneurs manquants : création, rattachement aux réseaux de chaque branche servie, démarrage
+        //    dans l'ordre des dépendances ; une dépendance qui déclare un healthcheck est attendue
+        //    « healthy » (une base prête avant le service qui s'y connecte, comme Compose).
+        for container in Self.startOrder(plan.containers.filter { !present.contains($0.name) }) {
+            for dependency in container.dependsOn {
+                if let note = await waitUntilHealthy(dependency) { report.notes.append(note) }
+            }
             let id = try await engine.createContainer(name: container.name, body: container.body)
             for network in container.extraNetworks {
                 try await engine.connect(network: network, container: id, aliases: [container.facetName])
@@ -174,6 +182,37 @@ public struct Press: Sendable {
             report.created.append(container.name)
         }
         return report
+    }
+
+    /// Ordre de démarrage : chaque conteneur après ses dépendances (ordre du plan sinon ; un cycle
+    /// est démarré tel quel).
+    static func startOrder(_ containers: [PressPlan.Container]) -> [PressPlan.Container] {
+        let names = Set(containers.map(\.name))
+        var started = Set<String>(), ordered: [PressPlan.Container] = [], pending = containers
+        while !pending.isEmpty {
+            let ready = pending.filter { $0.dependsOn.allSatisfy { !names.contains($0) || started.contains($0) } }
+            let batch = ready.isEmpty ? [pending[0]] : ready
+            for container in batch {
+                ordered.append(container)
+                started.insert(container.name)
+            }
+            pending.removeAll { started.contains($0.name) }
+        }
+        return ordered
+    }
+
+    /// Attend qu'un conteneur doté d'un healthcheck soit « healthy » (sans healthcheck : rien à attendre).
+    /// Au-delà de `healthTimeout`, la presse continue et le signale.
+    private func waitUntilHealthy(_ name: String) async -> String? {
+        let deadline = ContinuousClock.now + healthTimeout
+        while true {
+            guard let state = (try? await engine.inspect(container: name))?.objectValue?["State"]?.objectValue,
+                  let health = state["Health"]?.objectValue?["Status"]?.stringValue else { return nil }
+            if health == "healthy" { return nil }
+            if state["Running"] == .bool(false) { return "\(name) arrêté : ses dépendants démarrent sans l'attendre" }
+            if ContinuousClock.now >= deadline { return "\(name) pas encore « healthy » : ses dépendants démarrent quand même" }
+            try? await Task.sleep(for: .milliseconds(500))
+        }
     }
 
     /// Volumes d'une branche en marche (face → volume), propres ou partagés avec d'autres branches.

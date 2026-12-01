@@ -37,7 +37,8 @@ struct Pressroom {
         for (id, name) in flaps { patterns[id] = try origamist.pattern(at: name, in: sheet) }
         let active = try origamist.activeFlap(of: sheet).id
         return try PressPlan.make(project: sheet.name, sheetID: sheet.id, flaps: flaps, active: active, patterns: patterns,
-                                  secrets: secrets, sources: sources, pinned: pinned)
+                                  secrets: secrets, sources: sources, pinned: pinned,
+                                  sharedFolders: EngineLocator.sharedFolders())
     }
 
     func ids(_ branches: [String]) throws -> Set<UUID> {

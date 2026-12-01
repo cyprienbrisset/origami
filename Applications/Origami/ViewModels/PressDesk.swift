@@ -54,7 +54,8 @@ final class PressDesk {
                 let plan = try PressPlan.make(
                     project: sheet.name, sheetID: sheet.id, flaps: names,
                     active: sheet.activeFlapID, patterns: patterns, secrets: secrets,
-                    pinned: try await press.pinned(sheetID: sheet.id)
+                    pinned: try await press.pinned(sheetID: sheet.id),
+                    sharedFolders: EngineLocator.sharedFolders()
                 )
                 try await press.apply(plan)
             }

@@ -36,6 +36,9 @@ public struct PressPlan: Sendable {
         /// Réseaux supplémentaires auxquels rattacher le conteneur (un par branche servie).
         public let extraNetworks: [String]
         public let fingerprint: String
+        /// Conteneurs dont il dépend (noms) : démarrés avant lui, et attendus « healthy » s'ils
+        /// déclarent un healthcheck (comme `depends_on: condition: service_healthy`).
+        public var dependsOn: [String] = []
     }
 
     /// Image à construire avant de créer les conteneurs qui l'utilisent.
@@ -90,6 +93,12 @@ public struct PressPlan: Sendable {
         case ephemeral
     }
 
+    /// Un chemin du Mac est-il dans un dossier partagé avec la VM (chemins réels comparés) ?
+    static func isShared(_ path: String, in folders: [String]) -> Bool {
+        let real = URL(fileURLWithPath: path).resolvingSymlinksInPath().path
+        return folders.contains { real == $0 || real.hasPrefix($0.hasSuffix("/") ? $0 : $0 + "/") }
+    }
+
     public static func make(
         project: String,
         sheetID: UUID,
@@ -100,7 +109,8 @@ public struct PressPlan: Sendable {
         ports policy: PortPolicy = .canonical,
         labels extraLabels: [String: String] = [:],
         sources: (any SourceDesk)? = nil,
-        pinned: [UUID: Set<UUID>] = [:]
+        pinned: [UUID: Set<UUID>] = [:],
+        sharedFolders: [String]? = nil
     ) throws -> PressPlan {
         let running = patterns.filter { flaps[$0.key] != nil }
         let plan = PlyPlanner.plan(running, pinned: pinned)
@@ -211,6 +221,13 @@ public struct PressPlan: Sendable {
                     else { continue }
                     binds.append(.string("\(instance.name):\(destination)"))
                 case .bind(let path, let readOnly):
+                    // Hors des dossiers partagés avec la VM, Docker créerait un dossier vide à la place.
+                    if let sharedFolders, !Self.isShared(path, in: sharedFolders) {
+                        throw OrigamiError.invalidManifest(
+                            "\(facet.name) monte \(path), hors des dossiers du Mac partagés avec la VM "
+                                + "(\(sharedFolders.joined(separator: ", "))) : déplacez le projet dans l'un d'eux, "
+                                + "ou ajoutez un partage dans ~/.origami/engine.json.")
+                    }
                     binds.append(.string("\(path):\(destination)\(readOnly ? ":ro" : "")"))
                 case nil:
                     continue
@@ -237,6 +254,13 @@ public struct PressPlan: Sendable {
             labels[fingerprintLabel] = fingerprint
             body["Labels"] = .object(labels.mapValues(JSONValue.string))
 
+            // Dépendances conteneur : l'instance qui sert ces mêmes branches (pli commun ou propre).
+            let dependencies = facet.dependencies.compactMap { id -> String? in
+                guard let dependency = pattern.facet(id), dependency.kind == .container,
+                      let served = plan.plies.first(where: { $0.facetID == id && Set(ply.flaps).isSubset(of: $0.flaps) })
+                else { return nil }
+                return "\(base)-\(plyKey(served.flaps))-\(dns(dependency.name))"
+            }
             containers.append(Container(
                 name: name,
                 facetID: facet.id,
@@ -244,7 +268,8 @@ public struct PressPlan: Sendable {
                 flaps: ply.flaps,
                 body: .object(body),
                 extraNetworks: Array(memberNetworks.dropFirst()),
-                fingerprint: fingerprint
+                fingerprint: fingerprint,
+                dependsOn: dependencies.sorted()
             ))
         }
 
