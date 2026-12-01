@@ -11,13 +11,13 @@ Ces commandes enregistrent et consultent les versions de la configuration. Elles
 Enregistre une nouvelle version **complète** de la configuration d'une branche. Le fichier remplace toute la configuration précédente : partez de `origami show`.
 
 ```text
-USAGE: origami commit [--portfolio <portfolio>] [--project <project>] --file <file> --message <message> [--branch <branch>]
+USAGE: origami commit [--portfolio <portfolio>] [--project <project>] --file <file> [--message <message>] [--branch <branch>]
 ```
 
 | Option | Rôle | Défaut |
 |---|---|---|
 | `-f, --file <file>` | Fichier JSON de la configuration, au format de `origami show` : `{ "facets": [ { "kind", "name", "spec", "dependsOn" } ] }` | obligatoire |
-| `-m, --message <message>` | Message du commit | obligatoire |
+| `-m, --message <message>` | Message du commit | un résumé de ce qui change |
 | `-b, --branch <branch>` | Branche | la branche active |
 
 ```bash
@@ -32,11 +32,21 @@ origami commit -f stack.json -m "Stack initiale"
 + volume/pgdata
 ```
 
+Sans `-m`, le message est proposé à partir de ce qui change, en français et en 72 caractères au plus : `api : image api:1.4 → api:1.5`, `Ajout de redis`, `db renommé en postgres ; retrait de worker`. Une valeur de secret n'y apparaît jamais. L'éditeur de version de l'app affiche la même proposition dans le champ « Ce qui change » (bouton **Reprendre**).
+
+```bash
+origami commit -f stack.json
+```
+
+```text
+[main 4f3af043] api : image api:1.4 → api:1.5
+```
+
 La sortie liste les changements par rapport à la version précédente : `+` ajout, `-` suppression, `~` modification avec chaque champ (`spec.image: "…" → "…"`, `∅` pour une valeur absente).
 
 | Erreur | Cause |
 |---|---|
-| `Aucune modification à commiter` | La configuration est identique à la tête de la branche |
+| `Aucune modification à commiter` | La configuration est identique à la tête de la branche (sans `-m` : `Rien ne change par rapport à main : aucun commit créé.`) |
 | `La branche « main » est protégée` | Commit direct sur une branche protégée |
 | `Manifest invalide : …` | Nom dupliqué ou invalide, dépendance inconnue, ambiguë ou circulaire, valeur secrète dans une `secretReference` |
 

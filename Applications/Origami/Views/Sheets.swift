@@ -97,8 +97,17 @@ struct CreaseEditorSheet: View {
                     .frame(minHeight: 320)
             }
             Field(label: "Ce qui change") {
-                TextField("", text: $message, prompt: Text("Passage à Postgres 17"))
-                    .textFieldStyle(PaperFieldStyle())
+                let suggestion = table.suggestedMessage(text, on: flap)
+                HStack(spacing: 8) {
+                    TextField("", text: $message, prompt: Text(suggestion ?? "Passage à Postgres 17"))
+                        .textFieldStyle(PaperFieldStyle())
+                    if let suggestion, message.isEmpty {
+                        Button("Reprendre") { message = suggestion }
+                            .buttonStyle(PaperButtonStyle())
+                            .fixedSize()
+                            .help("Message proposé à partir de ce qui change dans la configuration")
+                    }
+                }
             }
             if let error {
                 Label(error, systemImage: "exclamationmark.triangle.fill")

@@ -57,3 +57,40 @@ private func api(image: String, memory: String = "512Mi", name: String = "api") 
 @Test func dottedKeysAreQuotedInPaths() {
     #expect(FieldPath("spec", "labels", "app.kubernetes.io/name").description == #"spec.labels["app.kubernetes.io/name"]"#)
 }
+
+// MARK: Message proposé
+
+@Test func suggestedMessageDescribesASingleChange() {
+    let before = CreasePattern(kind: .full, facets: [api(image: "api:1.4")])
+    let after = CreasePattern(kind: .full, facets: [api(image: "api:1.5")])
+    #expect(Diagrammer.diagram(from: before, to: after).suggestedMessage() == "api : image api:1.4 → api:1.5")
+}
+
+@Test func suggestedMessageListsAddedRemovedAndRenamed() {
+    let db = Facet(id: dbID, kind: .container, name: "db", spec: .object(["image": .string("postgres:17")]))
+    let before = CreasePattern(kind: .full, facets: [api(image: "api:1"), db])
+    let redis = Facet(id: UUID(), kind: .container, name: "redis", spec: .object(["image": .string("redis:7")]))
+    let after = CreasePattern(kind: .full, facets: [api(image: "api:1", name: "gateway"), redis])
+    let message = Diagrammer.diagram(from: before, to: after).suggestedMessage()
+    #expect(message == "api renommé en gateway ; ajout de redis ; retrait de db")
+    #expect(Diagrammer.diagram(from: before, to: before).suggestedMessage() == nil)
+}
+
+@Test func suggestedMessageNeverShowsSecretValuesAndStaysShort() {
+    let before = CreasePattern(kind: .full, facets: [Facet(id: apiID, kind: .container, name: "api", spec: .object([
+        "image": .string("api:1"), "env": .object(["TOKEN": .string("secret:api-token")]),
+    ]))])
+    let after = CreasePattern(kind: .full, facets: [Facet(id: apiID, kind: .container, name: "api", spec: .object([
+        "image": .string("api:1"), "env": .object(["TOKEN": .string("secret:other-token")]),
+    ]))])
+    let message = Diagrammer.diagram(from: before, to: after).suggestedMessage() ?? ""
+    #expect(!message.contains("api-token") && !message.contains("other-token"))
+    #expect(Diagrammer.diagram(from: before, to: after).suggestedMessage(limit: 10)?.count ?? 0 <= 10)
+}
+
+@Test func suggestedMessageCapitalizesOnlyAPhrase() {
+    let before = CreasePattern(kind: .full, facets: [api(image: "api:1")])
+    let redis = Facet(id: UUID(), kind: .container, name: "redis", spec: .object(["image": .string("redis:7")]))
+    let after = CreasePattern(kind: .full, facets: [api(image: "api:1"), redis])
+    #expect(Diagrammer.diagram(from: before, to: after).suggestedMessage() == "Ajout de redis")
+}

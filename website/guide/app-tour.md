@@ -85,7 +85,7 @@ Le clic droit sur un commit propose :
 - Restaurer cette version sur « branche » ([restore](/collaboration/history))
 - Copier l'identifiant
 
-La barre d'outils offre « Nouvelle version » (éditer la configuration et commiter), un menu Branches (nouvelle branche, nouvelle demande de fusion, fusionner directement, comparer) et l'inspecteur.
+La barre d'outils offre « Nouvelle version » (éditer la configuration et commiter ; le champ « Ce qui change » propose un message résumant la modification, repris d'un clic sur **Reprendre**), un menu Branches (nouvelle branche, nouvelle demande de fusion, fusionner directement, comparer) et l'inspecteur.
 
 Si une branche démarrée référence un secret absent du trousseau, une feuille « Secrets de « projet » » demande les valeurs. Elles sont enregistrées dans le trousseau du Mac, jamais dans l'historique.
 

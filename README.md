@@ -38,7 +38,7 @@ Docker Desktop et OrbStack font tourner des conteneurs. Origami fait la même ch
 | | |
 |---|---|
 | **Moteur autonome** | VM Alpine via Virtualization.framework, Docker 28 dans l'invité, API Docker sur `~/.origami/run/docker.sock` (compatible `docker` et Compose), ports relayés sur `localhost`, dossier personnel partagé en virtiofs (montage hors partage refusé avec un message clair), démarrage dans l'ordre des dépendances avec attente des healthchecks |
-| **Versionnement** | Projets, branches, commits immuables, tags, diff champ par champ, fusion à trois voies avec résolution des conflits, `revert` et `restore`, audit chaîné SHA-256 |
+| **Versionnement** | Projets, branches, commits immuables (message proposé à partir du diff), tags, diff champ par champ, fusion à trois voies avec résolution des conflits, `revert` et `restore`, audit chaîné SHA-256 |
 | **Lien Git** | `origami.json` dans le dépôt de code : chaque `git commit` ou `git checkout` est suivi par Origami grâce aux hooks |
 | **Pliage profond** | Hibernation des branches inactives (conteneurs gelés, mémoire dans zram) et réveil à la première connexion sur un port publié, poids CPU (branche active 1000, fond 100), mémoire juste suffisante (`memory.high` guidé par la PSI), KSM guidé, ballon mémoire rendu à macOS, coût marginal de chaque branche (`origami cost`, outil MCP `branch_cost`) |
 | **Données par branche** | Volumes copie-à-l'écriture (sous-volumes btrfs), instantanés liés aux commits (`origami snapshot`, ou « Figer les données » et l'onglet Données dans l'app), `restore --with-data`, `checkout -b … --with-data`, volumes épinglés à leur branche, essais et bacs à sable sur les données réelles, diff de schéma Postgres dans les demandes de fusion |

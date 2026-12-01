@@ -275,7 +275,7 @@ struct CommitCommand: ParsableCommand {
     )
     @OptionGroup var workspace: Workspace
     @Option(name: .shortAndLong, help: "Fichier JSON de la configuration.") var file: String
-    @Option(name: .shortAndLong, help: "Message du commit.") var message: String
+    @Option(name: .shortAndLong, help: "Message du commit (par défaut : un résumé de ce qui change).") var message: String?
     @Option(name: .shortAndLong, help: "Branche (par défaut : la branche active).") var branch: String?
 
     func run() throws {
@@ -283,6 +283,10 @@ struct CommitCommand: ParsableCommand {
         let sketch = try CanonicalJSON.decode(Sketch.self, from: Data(contentsOf: URL(fileURLWithPath: file)))
         let flapName = try targetFlap(branch, origamist, sheet)
         let before = try origamist.pattern(at: flapName, in: sheet)
+        let proposed = try sketch.crease(kind: sheet.kind, previous: before)
+        guard let message = message ?? Diagrammer.diagram(from: before, to: proposed).suggestedMessage() else {
+            throw ValidationError("Rien ne change par rapport à \(flapName) : aucun commit créé.")
+        }
         let crease = try origamist.crease(sketch, on: flapName, in: sheet, message: message)
         print("[\(flapName) \(Style.yellow(crease.shortID))] \(message)")
         Output.print(Diagrammer.diagram(from: before, to: try origamist.pattern(at: crease.shortID, in: sheet)))

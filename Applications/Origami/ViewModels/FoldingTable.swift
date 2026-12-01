@@ -453,6 +453,16 @@ final class FoldingTable {
         perform("Suppression impossible") { try $0.deleteFlap(flap.name, in: sheet, confirmed: true) }
     }
 
+    /// Message proposé pour la configuration éditée (résumé de ce qui change), nil si rien ne change
+    /// ou si le texte n'est pas encore valide.
+    func suggestedMessage(_ text: String, on flap: Flap) -> String? {
+        guard let origamist, let sheet = sheets.first(where: { $0.id == flap.sheetID }),
+              let sketch = try? CanonicalJSON.decode(Sketch.self, from: Data(text.utf8)),
+              let head = try? origamist.pattern(at: flap.name, in: sheet),
+              let pattern = try? sketch.crease(kind: sheet.kind, previous: head) else { return nil }
+        return Diagrammer.diagram(from: head, to: pattern).suggestedMessage()
+    }
+
     /// Enregistre une nouvelle version. Retourne le message d'erreur à afficher dans l'éditeur, s'il y en a un.
     func commit(_ text: String, message: String, on flap: Flap) -> String? {
         guard let origamist, let sheet = selectedSheet else { return nil }
