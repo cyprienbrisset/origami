@@ -44,6 +44,7 @@ struct OrigamiApp: App {
                     case "networks": table.place = .networks
                     case "sandboxes": table.place = .sandboxes
                     case "requests": table.place = .requests
+                    case "activity": table.place = .activity
                     case "graph": table.place = .graph
                     default: break
                     }

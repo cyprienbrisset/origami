@@ -129,6 +129,19 @@ final class FoldingTable {
         return flaps[selection.sheetID]?.first { $0.id == selection.flapID }
     }
 
+    /// Journal d'audit du projet sélectionné.
+    var auditEvents: [AuditEvent] {
+        _ = revision
+        guard let origamist, let sheet = selectedSheet else { return [] }
+        return (try? origamist.portfolio.auditEvents(sheetID: sheet.id)) ?? []
+    }
+
+    /// Intégrité de la chaîne d'audit (nil si elle n'a pas pu être lue).
+    var auditChainIntact: Bool? {
+        _ = revision
+        return try? origamist?.verifyAuditChain()
+    }
+
     /// Instantanés de données du projet sélectionné, les plus récents d'abord.
     var imprints: [Imprint] {
         _ = revision

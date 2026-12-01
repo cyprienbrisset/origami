@@ -78,6 +78,11 @@ struct ContentView: View {
                             .help("Nouvelle demande de fusion (⇧⌘M)")
                         }
                     }
+            case .activity:
+                ActivityView()
+                    .toolbar { ToolbarItem(placement: .principal) { ProjectModePicker() } }
+                    .navigationTitle(table.selectedSheet?.name ?? "Origami")
+                    .navigationSubtitle("Activité")
             case .containers, .images, .volumes, .networks, .sandboxes:
                 EnginePlace(place: table.place)
                     .navigationTitle(table.place.title)
@@ -265,6 +270,7 @@ private struct ProjectModePicker: View {
             Text("Historique").tag(Place.project)
             Text("Schéma").tag(Place.graph)
             Text("Demandes").tag(Place.requests)
+            Text("Activité").tag(Place.activity)
         }
         .pickerStyle(.segmented)
         .fixedSize()
@@ -322,6 +328,7 @@ extension Place {
         case .project: "Projet"
         case .graph: "Schéma"
         case .requests: "Demandes de fusion"
+        case .activity: "Activité"
         case .sandboxes: "Bacs à sable"
         }
     }
@@ -335,6 +342,7 @@ extension Place {
         case .project: "arrow.triangle.branch"
         case .graph: "point.3.filled.connected.trianglepath.dotted"
         case .requests: "arrow.triangle.pull"
+        case .activity: "list.bullet.rectangle"
         case .sandboxes: "testtube.2"
         }
     }
@@ -373,7 +381,7 @@ private struct EnginePlace: View {
             case .volumes: VolumesView()
             case .networks: NetworksView()
             case .sandboxes: SandboxesView()
-            case .project, .graph, .requests: EmptyView()
+            case .project, .graph, .requests, .activity: EmptyView()
             }
         }
     }

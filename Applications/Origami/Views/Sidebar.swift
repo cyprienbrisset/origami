@@ -90,6 +90,7 @@ struct Sidebar: View {
             switch table.place {
             case .project, .graph: table.selection.map { .flap(sheet: $0.sheetID, flap: $0.flapID) }
             case .requests: table.selectedSheet.map { .requests(sheet: $0.id) }
+            case .activity: table.selection.map { .flap(sheet: $0.sheetID, flap: $0.flapID) }
             default: .place(table.place)
             }
         } set: { item in

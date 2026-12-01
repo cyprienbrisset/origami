@@ -14,6 +14,8 @@ enum Place: Hashable {
     /// Schéma de connexion des services du projet (onglet « Schéma »).
     case graph
     case requests
+    /// Journal d'audit du projet (onglet « Activité »).
+    case activity
     /// Bacs à sable en marche (sessions e2e des agents IA).
     case sandboxes
 }

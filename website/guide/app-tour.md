@@ -50,7 +50,7 @@ Les vues Images, Volumes et Réseaux listent les ressources correspondantes ; on
 
 ## Historique d'une branche
 
-Sélectionner une branche affiche son graphe de commits, dessiné en notation de pliage. Le sélecteur de la barre d'outils passe d'une vue du projet à l'autre : **Historique**, **Schéma** et **Demandes**.
+Sélectionner une branche affiche son graphe de commits, dessiné en notation de pliage. Le sélecteur de la barre d'outils passe d'une vue du projet à l'autre : **Historique**, **Schéma**, **Demandes** et **Activité**.
 
 En tête, un bandeau montre l'état de la branche : « Démarrer la branche » quand elle est arrêtée ; **Figer les données**, **Endormir** et « Arrêter la branche » quand elle tourne ; **Réveiller** et « Arrêter la branche » quand elle dort.
 
@@ -120,6 +120,14 @@ La liste filtre les demandes « Ouvertes » ou « Toutes ». Le détail d'une de
 ![Demande de fusion avec la vérification Schéma des bases](/assets/requests-schema-dark.png)
 
 Voir [Demandes de fusion](/collaboration/requests).
+
+## Activité
+
+La vue **Activité** montre le journal d'audit du projet, le plus récent d'abord et regroupé par jour : commits, branches, tags, demandes de fusion, instantanés de données, exports, avec l'heure, l'auteur et le détail (noms de branche, commits, volumes). Les actions d'un agent IA portent un badge à son nom (`agent:<nom>`, signé par le serveur MCP). On filtre par **Tout**, **Agents IA** ou **Personnes**, et on cherche par action, auteur ou branche.
+
+![Vue Activité](/assets/activity-dark.png)
+
+En haut à droite, **Chaîne d'audit intègre** confirme qu'aucune entrée n'a été modifiée ni retirée : chaque évènement scelle le précédent par SHA-256 (comme `origami audit --verify`).
 
 ## Bacs à sable
 
