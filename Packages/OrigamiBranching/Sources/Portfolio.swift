@@ -55,6 +55,12 @@ public protocol Portfolio: AnyObject {
     /// Remplace la liste des dépôts d'un projet.
     func setReams(_ reams: [Ream], sheetID: UUID) throws
     func reams(sheetID: UUID) throws -> [Ream]
+
+    // Empreintes : instantanés de données rattachés aux commits.
+    func insertImprint(_ imprint: Imprint) throws
+    func deleteImprint(id: UUID) throws
+    /// Empreintes d'un projet, de la plus récente à la plus ancienne.
+    func imprints(sheetID: UUID) throws -> [Imprint]
 }
 
 /// Portfolio en mémoire, utilisé par les tests.
@@ -72,6 +78,7 @@ public final class InMemoryPortfolio: Portfolio {
         var inspections: [Inspection] = []
         var gitLinks: [UUID: GitLink] = [:]
         var reams: [UUID: [Ream]] = [:]
+        var imprints: [UUID: Imprint] = [:]
     }
 
     private var state = State()
@@ -141,4 +148,9 @@ public final class InMemoryPortfolio: Portfolio {
     public func gitLink(sheetID: UUID) throws -> GitLink? { state.gitLinks[sheetID] }
     public func setReams(_ reams: [Ream], sheetID: UUID) throws { state.reams[sheetID] = reams.sorted { $0.name < $1.name } }
     public func reams(sheetID: UUID) throws -> [Ream] { state.reams[sheetID] ?? [] }
+    public func insertImprint(_ imprint: Imprint) throws { state.imprints[imprint.id] = imprint }
+    public func deleteImprint(id: UUID) throws { state.imprints[id] = nil }
+    public func imprints(sheetID: UUID) throws -> [Imprint] {
+        state.imprints.values.filter { $0.sheetID == sheetID }.sorted { $0.createdAt > $1.createdAt }
+    }
 }

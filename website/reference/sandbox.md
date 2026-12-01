@@ -21,12 +21,13 @@ USAGE: origami sandbox <subcommand>
 Démarre un bac à sable et attend que tous ses services tournent (240 secondes au plus).
 
 ```text
-USAGE: origami sandbox up [--portfolio <portfolio>] [--project <project>] [<reference>] [--json]
+USAGE: origami sandbox up [--portfolio <portfolio>] [--project <project>] [<reference>] [--with-data <branch>] [--json]
 ```
 
 | Argument ou option | Rôle | Défaut |
 |---|---|---|
 | `<reference>` | Branche, tag ou commit | la branche active |
+| `--with-data <branch>` | Partir d'un instantané des volumes de cette branche en marche ; refusé si la configuration du bac à sable diffère de la sienne | volumes neufs |
 | `--portfolio <portfolio>` | Catalogue SQLite (ou `ORIGAMI_PORTFOLIO`) | catalogue par défaut |
 | `-p, --project <project>` | Projet (ou `ORIGAMI_PROJECT`) | le projet unique |
 | `--json` | Sortie JSON | non |

@@ -7,6 +7,8 @@ import OrigamiMerge
 public struct RequestCheck: Hashable, Sendable, Identifiable {
     public enum Status: String, Sendable {
         case passed, failed, pending
+        /// Information qui ne bloque pas la fusion (diff de schéma des bases).
+        case info
     }
 
     public let id: String

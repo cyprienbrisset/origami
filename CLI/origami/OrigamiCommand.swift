@@ -23,6 +23,7 @@ struct OrigamiCommand: AsyncParsableCommand {
             RevertCommand.self,
             RestoreCommand.self,
             TagCommand.self,
+            SnapshotCommand.self,
             AuditCommand.self,
             UpCommand.self,
             DownCommand.self,

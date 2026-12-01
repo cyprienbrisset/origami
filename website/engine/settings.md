@@ -52,6 +52,8 @@ L'onboarding de l'app propose aussi de régler CPU, mémoire et mémoire dense (
 | `memoryMiB` | `4096` | mémoire de la VM, en Mio |
 | `dataDiskGiB` | `64` | taille maximale du disque de données, en Gio |
 | `dataDiskPath` | `~/.origami/data/disk.img` | disque de données (images, conteneurs, volumes) |
+| `volumesDiskGiB` | `64` | taille maximale du disque des volumes, en Gio (4 à 2048) |
+| `volumesDiskPath` | `~/.origami/data/volumes.img` | disque des volumes d'Origami (btrfs : un sous-volume par volume, instantanés) |
 | `denseMemory` | `true` | [mémoire dense](/concepts/dense-memory) |
 | `shares` | `[{"tag": "home", "path": "$HOME"}]` | dossiers partagés en virtiofs ([Partage de fichiers](/engine/file-sharing)) |
 | `kernelPath` | `~/.origami/guest/vmlinuz` | noyau de l'invité |
@@ -102,8 +104,10 @@ ls -lh ~/.origami/data/disk.img     # taille déclarée
 
 Le disque et ses dossiers ne sont accessibles qu'à vous (fichier 600, dossiers 700).
 
+Un second disque creux, `~/.origami/data/volumes.img`, porte les volumes des branches. Il est créé au démarrage s'il manque (y compris avec un `engine.json` plus ancien), puis formaté en **btrfs** par la VM s'il est vierge. Les volumes existants restent sur le premier disque et restent lisibles ; seuls les nouveaux volumes d'Origami vont sur le second, où brancher une base se fait par instantané.
+
 ::: danger
-Supprimer `~/.origami/data/disk.img` efface toutes les images, tous les conteneurs et tous les volumes du moteur. Le catalogue Origami (projets, branches, historique) n'est pas touché : il est ailleurs.
+Supprimer `~/.origami/data/disk.img` efface toutes les images, tous les conteneurs et tous les volumes du moteur ; supprimer `volumes.img` efface les données des volumes d'Origami et leurs instantanés. Le catalogue Origami (projets, branches, historique) n'est pas touché : il est ailleurs.
 :::
 
 ## Réinitialiser

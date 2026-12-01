@@ -57,16 +57,17 @@ struct RequestCommand: AsyncParsableCommand {
         }
     }
 
-    struct Show: ParsableCommand {
+    struct Show: AsyncParsableCommand {
         static let configuration = CommandConfiguration(abstract: "Afficher une demande : changements, vérifications, discussion.")
         @OptionGroup var workspace: Workspace
         @Argument var number: Int
         @Flag(help: "Sortie JSON.") var json = false
 
-        func run() throws {
+        func run() async throws {
             let (origamist, sheet) = try workspace.open()
-            if json { return try JSONView.print(JSONView.requestDetail(origamist, sheet, number: number)) }
             let request = try origamist.request(number, in: sheet)
+            let schema = await SchemaCheck.diagram(origamist, sheet, request)
+            if json { return try JSONView.print(SchemaCheck.decorate(JSONView.requestDetail(origamist, sheet, number: number), with: schema)) }
             let (source, target) = try origamist.flaps(of: request)
             print(Style.bold("#\(request.number) \(Style.cleanLine(request.title))") + "  " + label(request.status))
             print(Style.dim("\(Style.cleanLine(request.author)) veut fusionner \(source?.name ?? "?") dans \(target?.name ?? "?")"))
@@ -76,12 +77,26 @@ struct RequestCommand: AsyncParsableCommand {
                 Output.print(Diagrammer.diagram(from: try origamist.pattern(at: target.name, in: sheet), to: plan.result.pattern))
                 if !plan.result.tears.isEmpty { Output.print(plan.result.tears) }
             }
-            let checks = origamist.checks(for: request, in: sheet)
+            let checks = origamist.checks(for: request, in: sheet) + (schema.map { [SchemaCheck.check($0)] } ?? [])
             if !checks.isEmpty {
                 print("\n" + Style.bold("Vérifications"))
                 for check in checks {
-                    let mark = check.status == .passed ? Style.green("✓") : (check.status == .failed ? Style.red("✗") : "…")
-                    print("\(mark) \(check.title) — \(Style.dim(check.detail))")
+                    let mark = switch check.status {
+                    case .passed: Style.green("✓")
+                    case .failed: Style.red("✗")
+                    case .info: Style.yellow("ℹ")
+                    case .pending: "…"
+                    }
+                    print("\(mark) \(check.title) — \(Style.dim(Style.cleanLine(check.detail)))")
+                }
+            }
+            if let schema, schema.entries.contains(where: \.differs) {
+                print("\n" + Style.bold("Schéma des bases") + Style.dim(" (cible → source)"))
+                for entry in schema.entries {
+                    guard case .compared(let added, let removed) = entry.comparison, !(added.isEmpty && removed.isEmpty) else { continue }
+                    print("  \(Style.bold(Style.cleanLine(entry.service)))")
+                    for line in removed { print(Style.red("  - \(Style.cleanLine(line))")) }
+                    for line in added { print(Style.green("  + \(Style.cleanLine(line))")) }
                 }
             }
             let timeline: [(Date, String)] =
@@ -104,6 +119,8 @@ struct RequestCommand: AsyncParsableCommand {
         )
         @OptionGroup var workspace: Workspace
         @Argument var number: Int
+        @Flag(name: .customLong("with-data"), help: "Essayer sur un instantané des données de la branche cible en marche (copie à l'écriture).")
+        var withData = false
 
         func run() async throws {
             let (origamist, sheet) = try workspace.open()
@@ -118,11 +135,12 @@ struct RequestCommand: AsyncParsableCommand {
                 Output.print(plan.result.tears)
                 throw ExitCode.failure
             }
-            print("Essai de la demande #\(number) (\(source.name) → \(target.name))…")
-            let outcome = await Trial(engine: DockerEngine(socketPath: EngineLocator.socketPath))
+            let seeds = withData ? try await seedVolumes(origamist, sheet, branch: target.name) : [:]
+            print("Essai de la demande #\(number) (\(source.name) → \(target.name))\(withData ? " sur les données de \(target.name)" : "")…")
+            let outcome = await Trial(engine: DockerEngine(socketPath: EngineLocator.socketPath), desk: SocketWorkshopDesk.standard())
                 .run(project: sheet.name, id: UUID(), pattern: plan.result.pattern,
                      baseline: try origamist.pattern(at: target.name, in: sheet), secrets: KeychainSecretStore(),
-                     sources: try ReamDesk.forProject(origamist, sheet))
+                     sources: try ReamDesk.forProject(origamist, sheet), seeds: seeds)
             try origamist.recordInspection(number, in: sheet, passed: outcome.passed, detail: outcome.detail,
                                            source: source.headCreaseID, target: target.headCreaseID)
             print((outcome.passed ? Style.green("✓ réussi") : Style.red("✗ échoué")) + " — " + Style.cleanLine(outcome.detail))

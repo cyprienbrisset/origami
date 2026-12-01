@@ -2,6 +2,7 @@ import ArgumentParser
 import Foundation
 import OrigamiBranching
 import OrigamiCore
+import OrigamiDomain
 import OrigamiEngine
 import OrigamiGit
 import OrigamiPress
@@ -16,6 +17,23 @@ func origamiEngine() throws -> DockerEngine {
         throw ValidationError("Le moteur Origami n'est pas démarré (origami-engine run, ou l'application).")
     }
     return DockerEngine(socketPath: EngineLocator.socketPath)
+}
+
+/// Bacs à sable avec l'agent invité (volumes copie-à-l'écriture), s'il est joignable.
+func origamiSandboxes() throws -> Sandboxes {
+    Sandboxes(engine: try origamiEngine(), desk: SocketWorkshopDesk.standard())
+}
+
+/// Volumes d'une branche en marche, pour partir d'un instantané de ses données (`--with-data`).
+func seedVolumes(_ origamist: Origamist, _ sheet: Sheet, branch: String) async throws -> [UUID: OrigamiEngine.Volume] {
+    let press = Press(engine: try origamiEngine(), desk: SocketWorkshopDesk.standard())
+    guard await press.supportsSnapshots() else {
+        throw ValidationError("--with-data demande les volumes copie-à-l'écriture (moteur à jour, disque des volumes en btrfs).")
+    }
+    let flap = try origamist.flap(branch, in: sheet)
+    let seeds = try await press.volumes(sheetID: sheet.id, flapID: flap.id)
+    guard !seeds.isEmpty else { throw ValidationError("La branche \(branch) n'est pas en marche ou n'a pas de volume : rien à reprendre.") }
+    return seeds
 }
 
 struct SandboxCommand: AsyncParsableCommand {
@@ -38,15 +56,20 @@ struct SandboxCommand: AsyncParsableCommand {
         static let configuration = CommandConfiguration(abstract: "Démarrer un bac à sable à partir d'une branche, d'un tag ou d'un commit.")
         @OptionGroup var workspace: Workspace
         @Argument(help: "Référence (par défaut : la branche active).") var reference: String?
+        @Option(name: .customLong("with-data"), help: "Partir d'un instantané des volumes de cette branche en marche (copie à l'écriture).")
+        var withData: String?
         @Flag(help: "Sortie JSON.") var json = false
 
         func run() async throws {
             let (origamist, sheet) = try workspace.open()
             let ref = try targetFlap(reference, origamist, sheet)
             let pattern = try origamist.pattern(at: ref, in: sheet)
-            let info = try await Sandboxes(engine: try origamiEngine())
+            var seeds: [UUID: OrigamiEngine.Volume] = [:]
+            if let withData { seeds = try await seedVolumes(origamist, sheet, branch: withData) }
+            let info = try await origamiSandboxes()
                 .create(project: sheet.name, ref: ref, pattern: pattern, secrets: KeychainSecretStore(),
-                        sources: try ReamDesk.forProject(origamist, sheet))
+                        sources: try ReamDesk.forProject(origamist, sheet), seeds: seeds,
+                        admitted: try withData.map { try origamist.pattern(at: $0, in: sheet) })
             if json { try printJSON(info) } else { describe(info) }
         }
     }
@@ -56,7 +79,7 @@ struct SandboxCommand: AsyncParsableCommand {
         @Flag(help: "Sortie JSON.") var json = false
 
         func run() async throws {
-            let sandboxes = try await Sandboxes(engine: try origamiEngine()).list()
+            let sandboxes = try await origamiSandboxes().list()
             if json { try printJSON(sandboxes); return }
             if sandboxes.isEmpty { print("Aucun bac à sable.") }
             sandboxes.forEach(describe)
@@ -69,7 +92,7 @@ struct SandboxCommand: AsyncParsableCommand {
         @Flag(help: "Supprimer tous les bacs à sable.") var all = false
 
         func run() async throws {
-            let sandboxes = Sandboxes(engine: try origamiEngine())
+            let sandboxes = try origamiSandboxes()
             let ids = all ? try await sandboxes.list().map(\.id) : [id].compactMap { $0 }
             guard !ids.isEmpty else { throw ValidationError("Indiquez un identifiant, ou --all.") }
             for id in ids { await sandboxes.destroy(id) }

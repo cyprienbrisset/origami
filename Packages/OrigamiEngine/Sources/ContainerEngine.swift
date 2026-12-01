@@ -47,10 +47,29 @@ public protocol ContainerEngine: Sendable {
     /// Construit une image depuis un dossier de contexte ; renvoie le journal de construction.
     func build(_ request: BuildRequest) async throws -> [String]
 
+    /// Crée un volume avec des options de pilote (`local` : `type`, `o`, `device`).
+    func createVolume(name: String, labels: [String: String], options: [String: String]) async throws
+    /// Exécute une commande dans un conteneur en marche (sans shell : `command` est passé tel quel).
+    /// La lecture de la sortie s'arrête en erreur au-delà de `maxOutput` octets ou de `timeout`.
+    func exec(container id: String, command: [String], user: String?, maxOutput: Int, timeout: TimeInterval) async throws -> ExecOutcome
+
     // Pliage profond (PRD §23.3) : gel d'un conteneur par le freezer des cgroups, compteurs cumulés.
     func pause(container id: String) async throws
     func unpause(container id: String) async throws
     func counters(container id: String) async throws -> ContainerCounters
+}
+
+/// Résultat d'une commande exécutée dans un conteneur.
+public struct ExecOutcome: Sendable, Equatable {
+    public let exitCode: Int
+    public let stdout: String
+    public let stderr: String
+
+    public init(exitCode: Int, stdout: String, stderr: String) {
+        self.exitCode = exitCode
+        self.stdout = stdout
+        self.stderr = stderr
+    }
 }
 
 extension ContainerEngine {
@@ -68,6 +87,20 @@ extension ContainerEngine {
 
     public func build(_ request: BuildRequest) async throws -> [String] {
         throw EngineError.api(501, "ce moteur ne sait pas construire d'image")
+    }
+
+    public func createVolume(name: String, labels: [String: String], options: [String: String]) async throws {
+        guard options.isEmpty else { throw EngineError.api(501, "ce moteur ne prend pas d'options de volume") }
+        try await createVolume(name: name, labels: labels)
+    }
+
+    public func exec(container id: String, command: [String], user: String?, maxOutput: Int, timeout: TimeInterval) async throws -> ExecOutcome {
+        throw EngineError.api(501, "ce moteur ne sait pas exécuter de commande dans un conteneur")
+    }
+
+    /// Exécution bornée par défaut : 1 Mio de sortie, 60 s.
+    public func exec(container id: String, command: [String], user: String?) async throws -> ExecOutcome {
+        try await exec(container: id, command: command, user: user, maxOutput: 1 << 20, timeout: 60)
     }
 }
 
@@ -218,10 +251,53 @@ public struct DockerEngine: ContainerEngine {
     }
 
     public func createVolume(name: String, labels: [String: String]) async throws {
-        try await call("POST", "/volumes/create", body: .object([
+        try await createVolume(name: name, labels: labels, options: [:])
+    }
+
+    public func createVolume(name: String, labels: [String: String], options: [String: String]) async throws {
+        var body: [String: JSONValue] = [
             "Name": .string(name),
             "Labels": .object(labels.mapValues(JSONValue.string)),
-        ]))
+        ]
+        if !options.isEmpty {
+            body["Driver"] = .string("local")
+            body["DriverOpts"] = .object(options.mapValues(JSONValue.string))
+        }
+        try await call("POST", "/volumes/create", body: .object(body))
+    }
+
+    // MARK: Exécution
+
+    public func exec(container id: String, command: [String], user: String?, maxOutput: Int, timeout: TimeInterval) async throws -> ExecOutcome {
+        var create: [String: JSONValue] = [
+            "AttachStdout": .bool(true),
+            "AttachStderr": .bool(true),
+            "Tty": .bool(false),
+            "Cmd": .array(command.map(JSONValue.string)),
+        ]
+        if let user { create["User"] = .string(user) }
+        let data = try await call("POST", "/containers/\(Self.escape(id))/exec", body: .object(create))
+        guard let execID = (try? JSONDecoder().decode(CreatedDTO.self, from: data))?.Id else {
+            throw EngineError.api(500, "identifiant de l'exécution absent de la réponse")
+        }
+        // Le flux de sortie est multiplexé (pas de TTY) ; le moteur ferme la connexion à la fin.
+        var start = EngineRequest("POST", "/exec/\(execID)/start",
+                                  body: try CanonicalJSON.encode(JSONValue.object(["Detach": .bool(false), "Tty": .bool(false)])))
+        // Sortie bornée (en-têtes de trame compris) et délai total : la lecture s'arrête dès le dépassement.
+        start.maxResponseBytes = maxOutput + maxOutput / 8 + 4096
+        start.deadline = Date().addingTimeInterval(timeout)
+        let response = try await transport.send(start)
+        guard (200..<300).contains(response.status) else {
+            throw EngineError.api(response.status, "exécution refusée par le moteur")
+        }
+        let output = response.body
+        let lines = LogDemultiplexer.lines(from: output)
+        let inspection = try await get(JSONValue.self, "/exec/\(execID)/json")
+        let code: Int = if case .number(let value)? = inspection.objectValue?["ExitCode"] { Int(value) } else { -1 }
+        func text(_ stream: LogLine.Stream) -> String {
+            lines.filter { $0.stream == stream }.map(\.text).joined(separator: "\n")
+        }
+        return ExecOutcome(exitCode: code, stdout: text(.stdout), stderr: text(.stderr))
     }
 
     public func createContainer(name: String, body: JSONValue) async throws -> String {

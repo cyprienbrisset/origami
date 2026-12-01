@@ -17,6 +17,7 @@ enum Paths {
     static let root = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".origami")
     static let configuration = root.appendingPathComponent("engine.json")
     static let socket = root.appendingPathComponent("run/docker.sock").path
+    /// Agent invité (origami-guestd), relayé comme l'API Docker : droits 600, utilisateur seul.
     static let guestSocket = root.appendingPathComponent("run/guestd.sock").path
     static let pid = root.appendingPathComponent("run/engine.pid").path
 }
@@ -47,7 +48,7 @@ struct Run: AsyncParsableCommand {
             FileHandle.standardError.write(Data("atelier : \(state.rawValue)\(message.map { " (\($0))" } ?? "")\n".utf8))
         }
 
-        print("Démarrage de l'atelier : \(configuration.cpus) CPU, \(configuration.memoryMiB) Mio, disque \(configuration.dataDiskGiB) Gio")
+        print("Démarrage de l'atelier : \(configuration.cpus) CPU, \(configuration.memoryMiB) Mio, disque \(configuration.dataDiskGiB) Gio, volumes \(configuration.volumesDiskGiB) Gio")
         try await workshop.start()
 
         let relay = SocketRelay(socketPath: Paths.socket) {

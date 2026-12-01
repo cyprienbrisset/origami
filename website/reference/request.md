@@ -102,15 +102,27 @@ Discussion
       OK pour moi
 ```
 
-Les vérifications (`✓` réussie, `✗` échouée, `…` en attente) sont recalculées à chaque lecture. Voir [Vérifications et essais d'exécution](/collaboration/checks).
+Les vérifications (`✓` réussie, `✗` échouée, `…` en attente, `ℹ` information) sont recalculées à chaque lecture.
+
+Quand la configuration a une base Postgres et que les deux branches tournent, la vérification informative **Schéma des bases** compare leurs schémas (`pg_dump --schema-only` dans chaque base, normalisé) et liste les instructions ajoutées et retirées. Elle ne bloque jamais la fusion ; les données ne sont ni lues ni fusionnées. Si une des branches est arrêtée, le service est « non comparé ».
+
+```text
+ℹ Schéma des bases — db : +1 / −0 instruction(s)
+
+Schéma des bases (cible → source)
+  db
+  + CREATE TABLE public.sessions ( id integer, token text );
+``` Voir [Vérifications et essais d'exécution](/collaboration/checks).
 
 ## origami request test
 
 Essai d'exécution : démarre l'environnement fusionné à part, vérifie qu'il est stable, puis le supprime.
 
 ```text
-USAGE: origami request test [--portfolio <portfolio>] [--project <project>] <number>
+USAGE: origami request test [--portfolio <portfolio>] [--project <project>] <number> [--with-data]
 ```
+
+Avec `--with-data`, l'essai part d'un instantané des données de la branche cible en marche (copie à l'écriture, sans toucher à ses données). Cette copie n'est accordée que si la configuration essayée est identique à celle de la cible : sinon, un service ou un réseau nouveau pourrait lire les données réelles, et l'essai se fait sur des volumes neufs (le résultat le précise).
 
 ```bash
 origami request test 1

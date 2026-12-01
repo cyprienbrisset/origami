@@ -27,14 +27,22 @@ public struct Sandboxes: Sendable {
     static let refLabel = "dev.origami.sandbox.ref"
 
     let engine: any ContainerEngine
+    let desk: (any WorkshopDesk)?
 
-    public init(engine: any ContainerEngine) {
+    public init(engine: any ContainerEngine, desk: (any WorkshopDesk)? = nil) {
         self.engine = engine
+        self.desk = desk
     }
 
     /// Démarre un bac à sable et attend que tous ses services tournent (`timeout` au plus).
     public func create(project: String, ref: String, pattern: CreasePattern, secrets: SecretStore,
-                       timeout: Duration = .seconds(240), sources: (any SourceDesk)? = nil) async throws -> SandboxInfo {
+                       timeout: Duration = .seconds(240), sources: (any SourceDesk)? = nil,
+                       seeds: [UUID: Volume] = [:], admitted: CreasePattern? = nil) async throws -> SandboxInfo {
+        // Copie des données réelles (`seeds`) : seulement pour la configuration même de la branche
+        // dont elles viennent (`admitted`), sans quoi un service nouveau ou modifié pourrait les lire.
+        if !seeds.isEmpty, let refusal = Trial.dataCopyRefusal(pattern, admitted: admitted) {
+            throw EngineError.api(403, refusal.replacingOccurrences(of: " ; essai sur des volumes neufs.", with: "."))
+        }
         let id = UUID()
         let flap = UUID()
         let plan = try PressPlan.make(
@@ -44,7 +52,8 @@ public struct Sandboxes: Sendable {
             sources: sources
         )
         do {
-            try await Press(engine: engine).apply(plan)
+            // Avec `seeds` : volumes instantanés depuis une branche en marche (copie à l'écriture).
+            try await Press(engine: engine, desk: desk).apply(plan, seeds: seeds)
             let clock = ContinuousClock()
             let deadline = clock.now.advanced(by: timeout)
             while clock.now < deadline {
@@ -91,6 +100,6 @@ public struct Sandboxes: Sendable {
     /// Supprime le bac à sable : conteneurs, réseau et volumes.
     public func destroy(_ id: String) async {
         guard let uuid = UUID(uuidString: id) else { return }
-        await Trial(engine: engine).cleanUp(uuid)
+        await Trial(engine: engine, desk: desk).cleanUp(uuid)
     }
 }

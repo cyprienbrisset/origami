@@ -192,6 +192,8 @@ final class MCPServer {
              properties: ["project": project, "all": .object(["type": "boolean", "description": "Inclure fusionnées et fermées"])], required: ["project"]),
         Tool(name: "request_show", description: "Détail d'une demande : changements, conflits, vérifications, discussion.",
              properties: ["project": project, "number": integer("Numéro")], required: ["project", "number"]),
+        Tool(name: "request_schema", description: "Diff de schéma des bases Postgres d'une demande (lecture seule) : pg_dump --schema-only normalisé dans les deux branches en marche ; « compared: false » si une branche n'est pas en marche. Les données ne sont jamais lues.",
+             properties: ["project": project, "number": integer("Numéro")], required: ["project", "number"]),
         Tool(name: "request_test", description: "Essai d'exécution d'une demande : démarre l'environnement fusionné à part et vérifie sa stabilité.",
              properties: ["project": project, "number": integer("Numéro")], required: ["project", "number"]),
         Tool(name: "request_comment", description: "Commenter une demande.",
@@ -363,7 +365,7 @@ final class MCPServer {
 
         case "start_branches", "stop_branches":
             let sheet = try sheet(arguments)
-            let press = Press(engine: try engine())
+            let press = Press(engine: try engine(), desk: SocketWorkshopDesk.standard())
             let named = Set(try arguments.strings("branches").map { try origamist.flap($0, in: sheet).id })
             let current = try await press.runningFlaps(sheetID: sheet.id)
             let running = name == "start_branches" ? current.union(named) : (named.isEmpty ? [] : current.subtracting(named))
@@ -396,16 +398,16 @@ final class MCPServer {
         case "sandbox_create":
             let sheet = try sheet(arguments)
             let ref = try arguments.optionalString("ref") ?? origamist.activeFlap(of: sheet).name
-            let info = try await Sandboxes(engine: try engine())
+            let info = try await Sandboxes(engine: try engine(), desk: SocketWorkshopDesk.standard())
                 .create(project: sheet.name, ref: ref, pattern: try origamist.pattern(at: ref, in: sheet), secrets: KeychainSecretStore(),
                         sources: try ReamDesk.forProject(origamist, sheet))
             return try json(info)
 
         case "sandbox_list":
-            return try json(try await Sandboxes(engine: try engine()).list())
+            return try json(try await Sandboxes(engine: try engine(), desk: SocketWorkshopDesk.standard()).list())
 
         case "sandbox_destroy":
-            await Sandboxes(engine: try engine()).destroy(try arguments.string("id"))
+            await Sandboxes(engine: try engine(), desk: SocketWorkshopDesk.standard()).destroy(try arguments.string("id"))
             return .object(["destroyed": .string(try arguments.string("id"))])
 
         case "containers":
@@ -445,10 +447,12 @@ final class MCPServer {
         case "request_show":
             let sheet = try sheet(arguments)
             let request = try origamist.request(try arguments.integer("number"), in: sheet)
+            // Vérification informative du schéma des bases (voir request_schema pour le détail).
+            let schema = await SchemaCheck.diagram(origamist, sheet, request).map { [SchemaCheck.check($0)] } ?? []
             var result: [String: JSONValue] = [
                 "number": .number(Double(request.number)), "title": .string(request.title), "body": .string(request.body),
                 "status": .string(request.status.rawValue),
-                "checks": .array(origamist.checks(for: request, in: sheet).map {
+                "checks": .array((origamist.checks(for: request, in: sheet) + schema).map {
                     .object(["check": .string($0.title), "status": .string($0.status.rawValue), "detail": .string($0.detail)])
                 }),
                 "notes": .array(try origamist.portfolio.notes(requestID: request.id).map { .object(["author": .string($0.author), "body": .string($0.body)]) }),
@@ -465,6 +469,15 @@ final class MCPServer {
             }
             return .object(result)
 
+        case "request_schema":
+            let sheet = try sheet(arguments)
+            let request = try origamist.request(try arguments.integer("number"), in: sheet)
+            guard let diagram = await SchemaCheck.diagram(origamist, sheet, request) else {
+                return .object(["services": .array([]), "detail": .string("Aucune base Postgres, ou demande fermée.")])
+            }
+            return .object(["services": SchemaCheck.json(diagram), "check": .string(SchemaCheck.check(diagram).status.rawValue),
+                            "detail": .string(diagram.summary)])
+
         case "request_test":
             let sheet = try sheet(arguments)
             let number = try arguments.integer("number")
@@ -473,7 +486,7 @@ final class MCPServer {
             guard let source, let target else { throw ToolError("une branche de la demande a été supprimée") }
             let plan = try origamist.plan(of: request, in: sheet)
             guard plan.result.isClean else { throw ToolError("la demande a des conflits : résolvez-les avant l'essai") }
-            let outcome = await Trial(engine: try engine()).run(project: sheet.name, id: UUID(), pattern: plan.result.pattern,
+            let outcome = await Trial(engine: try engine(), desk: SocketWorkshopDesk.standard()).run(project: sheet.name, id: UUID(), pattern: plan.result.pattern,
                                                                baseline: try origamist.pattern(at: target.name, in: sheet), secrets: KeychainSecretStore(),
                                                                sources: try ReamDesk.forProject(origamist, sheet))
             try origamist.recordInspection(number, in: sheet, passed: outcome.passed, detail: outcome.detail,

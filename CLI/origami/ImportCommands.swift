@@ -162,7 +162,9 @@ struct ImportCommand: AsyncParsableCommand {
         let cache = ProcessInfo.processInfo.environment["ORIGAMI_SOURCE_CACHE"] ?? ReamDesk.defaultCache
         let engine = up ? await EngineLocator.locate() : nil
         if up && engine == nil && !quiet { print(Style.yellow("Le moteur Origami n'est pas démarré : import sans démarrage.")) }
-        let outcome = try await Prefolder(origamist: origamist, sourceCache: cache).apply(
+        var prefolder = Prefolder(origamist: origamist, sourceCache: cache)
+        prefolder.desk = SocketWorkshopDesk.standard()
+        let outcome = try await prefolder.apply(
             result, stocks: stocks, edits: result.defaultEdits(profiles: Set(profile)), project: project,
             secretStore: KeychainSecretStore(), start: up && engine != nil,
             allowHostMounts: allowHostMounts, engine: engine

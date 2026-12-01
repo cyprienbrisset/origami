@@ -49,6 +49,8 @@ public struct Prefolder {
     public let origamist: Origamist
     /// Dossier des copies de commit pour les constructions.
     public var sourceCache: String
+    /// Agent invité : volumes créés en sous-volumes btrfs (copie à l'écriture) quand il est joignable.
+    public var desk: (any WorkshopDesk)?
 
     public init(origamist: Origamist, sourceCache: String = ReamDesk.defaultCache) {
         self.origamist = origamist
@@ -186,7 +188,7 @@ public struct Prefolder {
         }
         guard outcome.buildErrors.isEmpty else { return outcome }
         progress(.starting(project: sheet.name))
-        _ = try await Press(engine: engine).apply(plan)
+        _ = try await Press(engine: engine, desk: self.desk).apply(plan)
         outcome.started = true
         return outcome
     }

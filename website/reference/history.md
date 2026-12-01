@@ -99,20 +99,42 @@ Si des changements ultérieurs touchent les mêmes champs, `revert` affiche les 
 Remet la configuration d'un commit antérieur (ou de n'importe quelle référence) sur une branche, par un nouveau commit.
 
 ```text
-USAGE: origami restore [--portfolio <portfolio>] [--project <project>] <reference> [--branch <branch>] [--yes]
+USAGE: origami restore [--portfolio <portfolio>] [--project <project>] <reference> [--branch <branch>] [--with-data] [--yes]
 ```
 
 | Argument ou option | Rôle | Défaut |
 |---|---|---|
 | `<reference>` | Version à restaurer : branche, tag ou commit | obligatoire |
 | `-b, --branch <branch>` | Branche à modifier | la branche active |
+| `--with-data` | Restaurer aussi les données figées de ce commit ([`origami snapshot`](#origami-snapshot)) | non |
 | `-y, --yes` | Confirmer sans saisie pour une branche protégée (pas de texte d'aide dans `--help`) | non |
 
 ```bash
 origami restore v1.0
 ```
 
-Le nouveau commit porte le message `Restore de <commit> « <message> »`. Si la branche a déjà cette configuration, la commande échoue avec `Déjà à jour`. Seule la configuration est restaurée, pas les données des volumes.
+Le nouveau commit porte le message `Restore de <commit> « <message> »`. Si la branche a déjà cette configuration, la commande échoue avec `Déjà à jour`. Sans `--with-data`, seule la configuration est restaurée, pas les données des volumes. Avec `--with-data`, la configuration est restaurée (ou laissée telle quelle si elle est déjà identique), puis chaque volume propre à la branche repart de l'instantané du commit ; les services qui le montent sont recréés. Un volume partagé avec une autre branche n'est jamais touché, et c'est signalé.
+
+## origami snapshot
+
+Fige les données (volumes) d'une branche en marche, rattachées à son commit courant.
+
+```text
+USAGE: origami snapshot [create] [<branch>] [--message <message>] [--json]
+       origami snapshot list [--json]
+       origami snapshot delete <reference>
+```
+
+```bash
+origami snapshot main -m "jeu de données de recette"
+origami tag recette-1 main
+origami snapshot list
+# 3f9a1c2e  a1b2c3d4  main  pgdata  12 Mo propres  jeu de données de recette
+origami restore recette-1 --with-data            # configuration et données
+origami checkout -b essai recette-1 --with-data  # nouvelle branche sur ces données
+```
+
+Chaque volume est figé par un instantané btrfs en lecture seule, en moins d'une seconde ; une base Postgres en marche reçoit d'abord un `CHECKPOINT`. La taille affichée est ce que l'instantané occupe **en propre** (blocs qui ne sont plus partagés avec la branche). `snapshot delete` accepte l'identifiant de l'instantané ou une référence de son commit. Il faut le moteur à jour : sans disque des volumes, la commande l'indique.
 
 ## origami tag
 

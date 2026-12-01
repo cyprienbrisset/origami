@@ -66,8 +66,31 @@ mkdir -p /var/lib/origami/docker /var/lib/origami/apk-cache /var/lib/docker
 mount --bind /var/lib/origami/docker /var/lib/docker
 rm -rf /etc/apk/cache && ln -s /var/lib/origami/apk-cache /etc/apk/cache
 
+# Second disque : volumes copie-à-l'écriture d'Origami (sous-volumes btrfs, PRD §23.2).
+# Formaté seulement s'il est vierge : un disque qui porte déjà un autre système n'est jamais effacé.
+# Sans ce disque (moteur ancien), les volumes restent sur le disque principal, en ext4.
+log "disque des volumes"
+mkdir -p /var/lib/origami/volumes
+if [ -b /dev/vdb ]; then
+    modprobe btrfs 2>/dev/null || log "module btrfs indisponible"
+    if ! command -v mkfs.btrfs >/dev/null; then
+        apk add --quiet --no-progress --no-network btrfs-progs 2>/dev/null || apk add --quiet --no-progress btrfs-progs \
+            || log "installation de btrfs-progs impossible"
+    fi
+    if ! blkid /dev/vdb 2>/dev/null | grep -q ' TYPE='; then
+        log "premier démarrage : formatage du disque des volumes en btrfs"
+        mkfs.btrfs -q -L origami-volumes /dev/vdb || log "formatage btrfs impossible"
+    fi
+    if blkid /dev/vdb 2>/dev/null | grep -q 'TYPE="btrfs"'; then
+        mount -t btrfs -o noatime /dev/vdb /var/lib/origami/volumes || log "montage du disque des volumes impossible"
+        chmod 700 /var/lib/origami/volumes
+    else
+        log "disque des volumes ignoré : il n'est pas en btrfs"
+    fi
+fi
+
 log "paquets"
-PACKAGES="docker socat e2fsprogs iptables ip6tables ca-certificates"
+PACKAGES="docker socat e2fsprogs btrfs-progs iptables ip6tables ca-certificates"
 apk add --quiet --no-progress --no-network $PACKAGES 2>/dev/null || apk add --quiet --no-progress $PACKAGES || log "installation des paquets impossible"
 
 HOME_PATH="$(param origami.home)"

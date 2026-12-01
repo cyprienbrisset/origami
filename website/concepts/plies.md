@@ -75,7 +75,17 @@ Un pli commun n'est démarré qu'une fois, mais seule la **branche active** publ
 
 ## Volumes dupliqués
 
-Quand un service avec état doit être dupliqué, son volume l'est aussi. Si un volume de la même ressource existe déjà (celui d'une branche qui tournait avant), ses données sont **copiées** dans le nouveau, comme dans l'exemple plus haut :
+Quand un service avec état doit être dupliqué, son volume l'est aussi. Si un volume de la même ressource existe déjà (celui d'une branche qui tournait avant), la nouvelle branche repart de ses données.
+
+Avec un moteur à jour, chaque volume d'Origami est un **sous-volume btrfs** du disque des volumes de la VM, et dupliquer un volume, c'est en faire un **instantané** : l'opération prend moins d'une seconde quelle que soit la taille de la base, et le disque ne paie ensuite que les blocs modifiés par chaque branche.
+
+```text
+  données branchées par instantané : origami-shop-main-pgdata → origami-shop-feature-cache-pgdata
+```
+
+Si une base Postgres de la branche source tourne, Origami y lance d'abord un `CHECKPOINT`. Pour MySQL, MariaDB et les autres services, l'instantané est cohérent comme après un arrêt brutal : la base rejoue son journal au démarrage.
+
+Sans disque des volumes (moteur ancien), ou pour un volume créé avant, les données sont **copiées** par un conteneur éphémère `alpine:3.22` (`cp -a`) :
 
 ```text
   données copiées : origami-shop-main-pgdata → origami-shop-feature-cache-pgdata
@@ -83,11 +93,13 @@ Quand un service avec état doit être dupliqué, son volume l'est aussi. Si un 
 
 Si les deux branches démarrent en même temps, sans volume préexistant, chacune part d'un volume vide.
 
-La copie passe par un conteneur éphémère `alpine:3.22` (`cp -a`). Le clonage en copie à l'écriture, qui ne consommerait de disque que pour les écritures, est prévu.
-
 ::: warning
-La copie se fait une fois, à la création du volume. Les écritures suivantes de chaque branche restent séparées.
+L'instantané ou la copie se fait une fois, à la création du volume. Les écritures suivantes de chaque branche restent séparées.
 :::
+
+### Instantanés de données liés aux commits
+
+`origami snapshot [<branche>] -m …` fige les volumes d'une branche en marche (instantanés en lecture seule) et les rattache à son commit courant ; `origami snapshot list` montre ce que chacun occupe en propre. `origami restore <réf> --with-data` remet la configuration **et** les données d'un commit, et `origami checkout -b <branche> <tag> --with-data` démarre une nouvelle branche sur les données d'un tag. Voir [restore et snapshot](/reference/history#origami-snapshot).
 
 ## Nommage dans Docker
 
@@ -132,7 +144,7 @@ L'opération est idempotente : relancer `origami up` sans changement ne recrée 
 | Images | couches OCI partagées par toutes les branches | natif dans Docker |
 | Fichiers des couches | lus une seule fois par le noyau, quel que soit le nombre de conteneurs | natif |
 | Pages mémoire identiques | KSM et [mémoire dense](/concepts/dense-memory) | livré, activé par défaut |
-| Volumes | clones copie à l'écriture | prévu |
+| Volumes | instantanés copie à l'écriture (sous-volumes btrfs) | livré |
 
 ## Pour aller plus loin
 

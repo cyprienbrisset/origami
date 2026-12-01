@@ -9,6 +9,10 @@ public struct EngineRequest: Sendable, Equatable {
     /// Corps envoyé en flux depuis un fichier (contexte tar d'une construction), à la place de `body`.
     public var upload: URL?
     public var contentType: String?
+    /// Taille maximale de la réponse : au-delà, la lecture s'arrête en erreur (nil : sans limite).
+    public var maxResponseBytes: Int?
+    /// Échéance de la lecture de la réponse (nil : délai du transport par lecture seulement).
+    public var deadline: Date?
 
     public init(_ method: String = "GET", _ path: String, body: Data? = nil, upload: URL? = nil, contentType: String? = nil) {
         self.method = method
@@ -60,7 +64,9 @@ public struct UnixSocketTransport: EngineTransport {
         guard fd >= 0 else { throw OrigamiError.storage("socket() : \(String(cString: strerror(errno)))") }
         defer { close(fd) }
 
-        var tv = timeval(tv_sec: Int(timeout), tv_usec: 0)
+        // Avec une échéance, aucune lecture ne bloque au-delà.
+        let perRead = request.deadline.map { max(1, min(timeout, $0.timeIntervalSinceNow)) } ?? timeout
+        var tv = timeval(tv_sec: Int(perRead), tv_usec: 0)
         setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, socklen_t(MemoryLayout<timeval>.size))
         setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, socklen_t(MemoryLayout<timeval>.size))
         var noSigPipe: Int32 = 1
@@ -112,6 +118,12 @@ public struct UnixSocketTransport: EngineTransport {
             let count = read(fd, &buffer, buffer.count)
             if count > 0 {
                 raw.append(buffer, count: count)
+                if let limit = request.maxResponseBytes, raw.count > limit {
+                    throw OrigamiError.storage("réponse du moteur trop volumineuse (plus de \(limit) octets)")
+                }
+                if let deadline = request.deadline, Date() > deadline {
+                    throw OrigamiError.storage("réponse du moteur trop lente")
+                }
             } else if count == 0 {
                 break
             } else {
