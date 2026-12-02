@@ -119,3 +119,30 @@ extension Press {
         }
     }
 }
+
+// MARK: - Nettoyage
+
+extension Press {
+    /// Sous-volumes que plus aucun volume Docker ne référence (`dev.origami.subvolume`) : laissés par
+    /// un `docker volume rm` fait à la main, ou par un arrêt brutal entre deux étapes. Les instantanés
+    /// de données (`imprint-…`) ne sont jamais concernés : ils appartiennent au catalogue.
+    public func orphanSubvolumes() async throws -> [String] {
+        guard let store = await subvolumeStore() else { throw ImprintError.unsupported }
+        // Les volumes sont lus après les sous-volumes : un volume créé entre les deux protège le sien.
+        let referenced = Set(try await engine.volumes().compactMap { $0.labels[Self.subvolumeLabel] })
+        return store.existing.filter { !referenced.contains($0) && !$0.hasPrefix("imprint-") }.sorted()
+    }
+
+    /// Supprime les sous-volumes orphelins (à lancer quand aucune branche n'est en train de démarrer).
+    /// Retourne les noms supprimés et l'espace qu'ils occupaient en propre (s'il a pu être lu).
+    public func pruneSubvolumes(dryRun: Bool = false) async throws -> (names: [String], exclusiveBytes: Int64) {
+        guard let store = await subvolumeStore() else { throw ImprintError.unsupported }
+        let orphans = try await orphanSubvolumes()
+        var bytes: Int64 = 0
+        for name in orphans {
+            bytes += (try? await store.desk.subvolumeUsage(name).exclusive) ?? 0
+            if !dryRun { try await store.desk.deleteSubvolume(name) }
+        }
+        return (orphans, bytes)
+    }
+}

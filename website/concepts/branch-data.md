@@ -81,6 +81,10 @@ Schéma des bases (cible → source)
 
 Un agent IA lit le même diff avec l'outil MCP [`request_schema`](/ai/tools#request-schema). Voir [Demandes de fusion](/collaboration/requests).
 
+## Espace disque
+
+Supprimer un volume avec `docker volume rm` laisse son sous-volume btrfs dans la VM. `origami prune` (avec `--dry-run` pour voir d'abord) libère ces données orphelines, sans jamais toucher aux instantanés. Voir [origami prune](/reference/history#origami-prune).
+
 ## Pour aller plus loin
 
 - [Pliage profond](/concepts/deep-folding) : la même idée côté mémoire et CPU.

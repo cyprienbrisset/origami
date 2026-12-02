@@ -785,3 +785,16 @@ final class FakeDesk: WorkshopDesk, @unchecked Sendable {
     #expect(PressPlan.displayLabel("main, feature/auth") == "main, feature/auth")
     #expect(PressPlan.displayLabel(String(repeating: "x", count: 200)).count == 64)
 }
+
+@Test func orphanSubvolumesSpareReferencedOnesAndImprints() async throws {
+    let engine = FakeEngine()
+    let desk = FakeDesk()
+    desk.subvolumes = ["origami-shop-main-pgdata", "origami-shop-old-pgdata", "imprint-1234-pgdata"]
+    try await engine.createVolume(name: "origami-shop-main-pgdata", labels: [Press.subvolumeLabel: "origami-shop-main-pgdata"])
+    let press = Press(engine: engine, desk: desk)
+    #expect(try await press.orphanSubvolumes() == ["origami-shop-old-pgdata"])
+    let dry = try await press.pruneSubvolumes(dryRun: true)
+    #expect(dry.names == ["origami-shop-old-pgdata"] && desk.subvolumes.count == 3)
+    _ = try await press.pruneSubvolumes()
+    #expect(desk.subvolumes == ["origami-shop-main-pgdata", "imprint-1234-pgdata"])
+}

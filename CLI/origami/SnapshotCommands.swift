@@ -146,3 +146,30 @@ extension Pressroom {
         return outcome
     }
 }
+
+/// `origami prune` : supprime les sous-volumes de données que plus aucun volume ne référence.
+struct PruneCommand: AsyncParsableCommand {
+    static let configuration = CommandConfiguration(
+        commandName: "prune",
+        abstract: "Libérer l'espace des données orphelines (sous-volumes qu'aucun volume ne référence).",
+        discussion: """
+        Un `docker volume rm` fait à la main, ou un arrêt brutal, laisse le sous-volume btrfs du volume dans
+        la VM. Les instantanés de données (origami snapshot) ne sont jamais supprimés par cette commande.
+        À lancer quand aucune branche n'est en train de démarrer.
+        """
+    )
+    @Flag(name: .customLong("dry-run"), help: "Lister sans rien supprimer.") var dryRun = false
+
+    func run() async throws {
+        guard FileManager.default.fileExists(atPath: EngineLocator.socketPath) else {
+            throw ValidationError("Le moteur Origami n'est pas démarré (origami-engine run).")
+        }
+        let press = Press(engine: DockerEngine(socketPath: EngineLocator.socketPath), desk: SocketWorkshopDesk.standard())
+        let (names, bytes) = try await press.pruneSubvolumes(dryRun: dryRun)
+        guard !names.isEmpty else { return print("Aucune donnée orpheline.") }
+        for name in names { print(Style.dim("  \(dryRun ? "·" : "-") \(name)")) }
+        let size = ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
+        print(dryRun ? "\(names.count) sous-volume(s) orphelin(s), \(size) à libérer (origami prune pour supprimer)."
+                     : "\(names.count) sous-volume(s) supprimé(s), \(size) libérés.")
+    }
+}

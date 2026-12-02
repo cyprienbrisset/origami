@@ -136,6 +136,21 @@ origami checkout -b essai recette-1 --with-data  # nouvelle branche sur ces donn
 
 Chaque volume est figé par un instantané btrfs en lecture seule, en moins d'une seconde ; une base Postgres en marche reçoit d'abord un `CHECKPOINT`. La taille affichée est ce que l'instantané occupe **en propre** (blocs qui ne sont plus partagés avec la branche). `snapshot delete` accepte l'identifiant de l'instantané ou une référence de son commit. Il faut le moteur à jour : sans disque des volumes, la commande l'indique.
 
+## origami prune
+
+Libère l'espace des **données orphelines** : les sous-volumes btrfs que plus aucun volume ne référence. Un `docker volume rm` fait à la main, ou un arrêt brutal entre deux étapes, laisse le sous-volume du volume dans la VM. Les instantanés de données (`origami snapshot`) ne sont **jamais** concernés.
+
+```bash
+origami prune --dry-run    # liste et taille, sans rien supprimer
+origami prune
+```
+
+```text
+58 sous-volume(s) supprimé(s), 5,36 GB libérés.
+```
+
+À lancer quand aucune branche n'est en train de démarrer. La commande n'est pas exposée aux agents IA (MCP) : elle détruit des données.
+
 ## origami tag
 
 Sans argument, liste les tags ; avec un nom, marque un commit comme version stable.
