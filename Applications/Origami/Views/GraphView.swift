@@ -740,6 +740,51 @@ struct GraphView: View {
     }
 }
 
+/// Liste des branches, tags et commits proposés sous le champ de la référence : un clic (ou Entrée)
+/// remplit le champ.
+private struct ReferenceList: View {
+    let references: [GitReference]
+    let highlighted: Int
+    let choose: (GitReference) -> Void
+
+    var body: some View {
+        ScrollViewReader { proxy in
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 0) {
+                    ForEach(Array(references.enumerated()), id: \.element.id) { index, reference in
+                        Button { choose(reference) } label: {
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text(reference.name)
+                                    .font(Kami.mono(12))
+                                    .foregroundStyle(Kami.ink)
+                                    .lineLimit(1)
+                                    .truncationMode(.middle)
+                                Text(reference.detail.isEmpty ? reference.kind.title : "\(reference.kind.title) · \(reference.detail)")
+                                    .font(.system(size: 10.5))
+                                    .foregroundStyle(Kami.inkFaint)
+                                    .lineLimit(1)
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 5)
+                            .background(index == highlighted ? Kami.kin.opacity(0.22) : .clear, in: RoundedRectangle(cornerRadius: 5))
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .id(index)
+                    }
+                }
+                .padding(4)
+            }
+            .frame(height: min(CGFloat(references.count) * 40 + 8, 280))
+            .onChange(of: highlighted) { _, index in proxy.scrollTo(index) }
+        }
+        .background(Kami.sheet, in: RoundedRectangle(cornerRadius: 8))
+        .overlay(RoundedRectangle(cornerRadius: 8).stroke(Kami.board, lineWidth: 1))
+        .shadow(color: .black.opacity(0.35), radius: 12, y: 6)
+    }
+}
+
 /// Cadre d'un dépôt GitHub autour de ses services.
 private struct RepositoryFrame: View {
     struct Group {
@@ -932,6 +977,18 @@ private struct ServicePanel: View {
     @State private var ref = ""
     /// Branches, tags et commits du dépôt du service, proposés pendant la saisie de la référence.
     @State private var references: [GitReference] = []
+    @State private var showReferences = false
+    @State private var highlighted = 0
+    @FocusState private var refFocused: Bool
+
+    /// Suggestions affichées : celles qui correspondent à la saisie, 40 au plus.
+    private var shownReferences: [GitReference] { Array(references.filter { $0.matches(ref) }.prefix(40)) }
+
+    private func choose(_ reference: GitReference) {
+        ref = reference.name
+        showReferences = false
+        highlighted = 0
+    }
     @State private var memory = ""
     @State private var cpu = ""
     @State private var error: String?
@@ -961,18 +1018,34 @@ private struct ServicePanel: View {
                         HStack(spacing: 8) {
                             TextField("", text: $ref, prompt: Text("branche, tag ou commit"))
                                 .textFieldStyle(PaperFieldStyle())
-                                .textInputSuggestions {
-                                    ForEach(references.filter { $0.matches(ref) }.prefix(40)) { reference in
-                                        HStack(spacing: 8) {
-                                            Text(reference.name).font(Kami.mono(12))
-                                            Text(reference.kind.title).font(.system(size: 10.5)).foregroundStyle(Kami.inkFaint)
-                                            if !reference.detail.isEmpty {
-                                                Text(reference.detail).font(.system(size: 11)).foregroundStyle(Kami.inkSoft).lineLimit(1)
-                                            }
-                                        }
-                                        .textInputCompletion(reference.name)
+                                .focused($refFocused)
+                                .onChange(of: ref) { _, _ in
+                                    if refFocused { showReferences = true; highlighted = 0 }
+                                }
+                                .onChange(of: refFocused) { _, focused in showReferences = focused }
+                                .onKeyPress(.downArrow) {
+                                    guard showReferences else { return .ignored }
+                                    highlighted = min(highlighted + 1, max(shownReferences.count - 1, 0)); return .handled
+                                }
+                                .onKeyPress(.upArrow) {
+                                    guard showReferences else { return .ignored }
+                                    highlighted = max(highlighted - 1, 0); return .handled
+                                }
+                                .onKeyPress(.return) {
+                                    guard showReferences, shownReferences.indices.contains(highlighted) else { return .ignored }
+                                    choose(shownReferences[highlighted]); return .handled
+                                }
+                                .onKeyPress(.escape) {
+                                    guard showReferences else { return .ignored }
+                                    showReferences = false; return .handled
+                                }
+                                .overlay(alignment: .topLeading) {
+                                    if showReferences, !shownReferences.isEmpty {
+                                        ReferenceList(references: shownReferences, highlighted: highlighted, choose: choose)
+                                            .offset(y: 34)
                                     }
                                 }
+                                .zIndex(10)
                                 .task(id: build.repository) { await loadReferences(repository: build.repository) }
                             Button("Déployer") { deployRef() }
                                 .buttonStyle(PaperButtonStyle(prominence: .filled(Kami.kinPaper)))
@@ -981,6 +1054,8 @@ private struct ServicePanel: View {
                         }
                         Text("Vide : le dossier de travail du dépôt.").font(.system(size: 11)).foregroundStyle(Kami.inkFaint)
                     }
+                    // La liste des références passe au-dessus des sections suivantes.
+                    .zIndex(showReferences ? 1 : 0)
                 } else if let image = node.image {
                     section("Image") { Text(image).font(Kami.mono(12)).foregroundStyle(Kami.inkSoft) }
                 }
