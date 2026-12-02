@@ -96,7 +96,8 @@ enum Kit: String, CaseIterable, Comparable, Codable, Sendable {
         case .kafka: ["apache/kafka", "bitnami/kafka", "confluentinc/cp-kafka", "redpandadata/redpanda"]
         case .elasticsearch: ["elasticsearch", "docker.elastic.co/elasticsearch/elasticsearch", "bitnami/elasticsearch"]
         case .opensearch: ["opensearchproject/opensearch", "bitnami/opensearch"]
-        case .minio: ["minio/minio", "quay.io/minio/minio", "bitnami/minio"]
+        // Stockages compatibles S3 : un service RustFS ou Garage déjà là est réutilisé.
+        case .minio: ["minio/minio", "quay.io/minio/minio", "bitnami/minio", "rustfs/rustfs", "dxflrs/garage"]
         }
     }
 

@@ -53,13 +53,14 @@ Avant l'envoi, Origami ajoute à chaque `RUN` qui appelle un gestionnaire de paq
 Par exemple, la ligne `RUN pnpm install --frozen-lockfile` est envoyée sous la forme :
 
 ```dockerfile
-RUN --mount=type=cache,id=origami-wakastart-pnpm,target=/root/.local/share/pnpm/store,sharing=shared pnpm install --frozen-lockfile
+RUN --mount=type=cache,id=origami-3f9a…-pnpm,target=/root/.local/share/pnpm/store,sharing=shared pnpm install --frozen-lockfile
 ```
 
 Un paquet n'est donc téléchargé qu'une fois pour tous les services et toutes les branches du projet. Les règles :
 
 - seule la copie envoyée au moteur change, **jamais le Dockerfile de votre dépôt** ;
 - un cache ne change pas le résultat, donc l'image et son empreinte restent celles du Dockerfile d'origine ;
+- l'identifiant du cache est tiré du projet et d'une clé secrète propre à votre Mac (`~/.origami/build-cache.key`, HMAC-SHA256) : un Dockerfile ne peut pas le deviner pour monter le cache d'un autre projet ;
 - un cache n'est jamais partagé entre projets : une construction peut écrire dans le cache (un module Go, un jar Maven ou une roue pip y sont ensuite réutilisés sans vérification), et un dépôt tiers ne doit pas pouvoir piéger les constructions d'un autre projet ;
 - une instruction qui monte déjà un cache, ou qui tourne sous un autre utilisateur que root (après `USER`), est laissée telle quelle.
 

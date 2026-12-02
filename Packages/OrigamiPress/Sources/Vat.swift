@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import OrigamiEngine
 
@@ -23,9 +24,44 @@ public actor Vat {
     private var running = 0
     private var queue: [CheckedContinuation<Void, Never>] = []
 
-    public init(limit: Int = Vat.defaultLimit, lockDirectory: URL? = Vat.defaultLockDirectory) {
+    /// Clé secrète de ce Mac : l'identifiant des caches d'un projet en est tiré (HMAC), pour qu'un
+    /// Dockerfile d'un autre projet ne puisse pas le deviner et monter ce cache lui-même.
+    private let cacheKey: SymmetricKey
+
+    public init(limit: Int = Vat.defaultLimit, lockDirectory: URL? = Vat.defaultLockDirectory,
+                cacheKeyFile: URL? = Vat.defaultCacheKeyFile) {
         self.limit = max(1, limit)
         self.lockDirectory = lockDirectory
+        self.cacheKey = Self.loadKey(cacheKeyFile)
+    }
+
+    public static var defaultCacheKeyFile: URL? {
+        FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".origami/build-cache.key")
+    }
+
+    /// Identifiant des caches de construction d'un projet : HMAC-SHA256 de son nom, non devinable.
+    public nonisolated func cacheScope(of project: String) -> String {
+        HMAC<SHA256>.authenticationCode(for: Data(project.utf8), using: cacheKey).prefix(16)
+            .map { String(format: "%02x", $0) }.joined()
+    }
+
+    /// Clé lue dans son fichier (créé au besoin, droits 600) ; sans fichier, clé de ce processus.
+    static func loadKey(_ url: URL?) -> SymmetricKey {
+        if let url, let data = try? Data(contentsOf: url), data.count == 32 { return SymmetricKey(data: data) }
+        let key = SymmetricKey(size: .bits256)
+        if let url {
+            let data = key.withUnsafeBytes { Data($0) }
+            try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true,
+                                                     attributes: [.posixPermissions: 0o700])
+            // Création exclusive : deux processus qui démarrent ensemble gardent la même clé.
+            if FileManager.default.createFile(atPath: url.path, contents: nil, attributes: [.posixPermissions: 0o600]),
+               let handle = try? FileHandle(forWritingTo: url) {
+                try? handle.write(contentsOf: data)
+                try? handle.close()
+            }
+            if let stored = try? Data(contentsOf: url), stored.count == 32 { return SymmetricKey(data: stored) }
+        }
+        return key
     }
 
     /// Moitié des cœurs du Mac, entre 2 et 6 : une construction occupe déjà plusieurs cœurs de la VM.
@@ -70,7 +106,7 @@ public actor Vat {
         labels[PressPlan.fingerprintBuildLabel] = build.fingerprint
         _ = try await engine.build(BuildRequest(context: build.context, dockerfile: build.dockerfile, tag: build.canonical,
                                                 args: build.args, target: build.target, labels: labels,
-                                                dockerfileInline: build.dockerfileInline, cacheScope: build.project))
+                                                dockerfileInline: build.dockerfileInline, cacheScope: cacheScope(of: build.project)))
         return true
     }
 

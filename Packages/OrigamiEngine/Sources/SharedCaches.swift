@@ -34,7 +34,7 @@ public enum SharedCaches {
     ]
 
     /// Dockerfile enrichi, ou nil s'il n'y a rien à ajouter.
-    /// - Parameter scope: domaine de confiance du cache (le projet), dans son identifiant.
+    /// - Parameter scope: identifiant non devinable du domaine de confiance (le projet), voir `Vat`.
     public static func enrich(_ dockerfile: String, scope: String) -> String? {
         let scope = String(scope.lowercased().map { $0.isLetter || $0.isNumber ? $0 : "-" }.prefix(48))
         var changed = false

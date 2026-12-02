@@ -774,6 +774,10 @@ extension JSONValue: ExpressibleByStringLiteral, ExpressibleByBooleanLiteral {
     let build = try #require(token.spec?.objectValue?["build"]?.objectValue)
     #expect(build["source"]?.objectValue?["repo"] == .string("ws-serv-token"))
     #expect(build["context"] == nil || build["context"] == .string("."))
+    // Le Dockerfile du dépôt voisin n'en fait pas un second service ; sa pile reste décrite.
+    #expect(analysis.sketch.facets.filter { $0.kind == .container }.map(\.name).sorted() == ["token"])
+    #expect(analysis.report.stacks.contains { $0.service == "token" && $0.framework == "NestJS" })
+    #expect(analysis.report.ignored.contains { $0.reason == "déjà construit par le Compose d'un dépôt voisin" })
     // Un contexte qui remonte plus haut que les dépôts voisins reste refusé.
     #expect(ComposeReader.sibling("../../hors", from: ".") == nil)
     #expect(ComposeReader.sibling("../ws-serv-token/api", from: ".")! == ("ws-serv-token", "api"))
@@ -792,4 +796,23 @@ extension JSONValue: ExpressibleByStringLiteral, ExpressibleByBooleanLiteral {
     #expect(Set(both.sketch.facets.filter { $0.kind == .container }.map(\.name)) == ["db", "web"])
     #expect(throws: (any Error).self) { try Precreaser.analyze([stock], composeFiles: ["tools": ["../secret.yaml"]]) }
     #expect(throws: (any Error).self) { try Precreaser.analyze([stock], composeFiles: ["autre": ["a.yaml"]]) }
+}
+
+@Test func anExistingRustFSServesAsTheS3Storage() throws {
+    let base = FileManager.default.temporaryDirectory.appendingPathComponent("origami-s3-\(UUID().uuidString)").path
+    defer { try? FileManager.default.removeItem(atPath: base) }
+    try FileManager.default.createDirectory(atPath: base + "/api", withIntermediateDirectories: true)
+    try """
+    services:
+      rustfs:
+        image: rustfs/rustfs:latest
+        ports: ["9000:9000"]
+      api:
+        build: ./api
+        environment:
+          S3_ENDPOINT: http://rustfs:9000
+    """.write(toFile: base + "/compose.yaml", atomically: true, encoding: .utf8)
+    try "FROM node:22-alpine\n".write(toFile: base + "/api/Dockerfile", atomically: true, encoding: .utf8)
+    let analysis = try Precreaser.analyze([PaperStock(name: "shop", root: base)])
+    #expect(!analysis.sketch.facets.contains { $0.spec?.objectValue?["image"]?.stringValue?.hasPrefix("minio/") == true })
 }

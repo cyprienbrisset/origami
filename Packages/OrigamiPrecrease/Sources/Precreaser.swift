@@ -19,6 +19,7 @@ public enum Precreaser {
         var sets: [BlankSet] = []
 
         var seenNames = Set<String>()
+        var surveys: [String: FiberSurvey] = [:]
         for stock in stocks {
             var isDirectory: ObjCBool = false
             guard FileManager.default.fileExists(atPath: stock.root, isDirectory: &isDirectory), isDirectory.boolValue else {
@@ -40,6 +41,7 @@ public enum Precreaser {
             // Manifestes : piles, monorepo, librairies. Ils expliquent l'architecture dans tous les cas,
             // et donnent un Dockerfile généré aux applications qui n'en ont pas.
             let survey = FiberReader(stock: stock).survey()
+            surveys[stock.name] = survey
             entry.manifests = survey.manifests
             entry.layout = survey.layout
             report.libraries += survey.libraries.map {
@@ -93,6 +95,28 @@ public enum Precreaser {
                 blank.command = blank.command?.map { ledger.scrub($0, variable: "\(blank.name)_COMMAND", owner: blank.name, usage: "\(blank.name).command") }
                 blank.entrypoint = blank.entrypoint?.map { ledger.scrub($0, variable: "\(blank.name)_ENTRYPOINT", owner: blank.name, usage: "\(blank.name).entrypoint") }
                 sets[index].blanks[position] = blank
+            }
+        }
+        // Un Dockerfile déjà construit par le Compose d'un dépôt voisin (`build: ../ws-serv-token`) n'est pas
+        // un service de plus : seul le service du Compose, avec son environnement et ses ports, est gardé.
+        let builtByNeighbours = Set(sets.flatMap(\.blanks).compactMap { blank -> String? in
+            guard let build = blank.build, let repository = build.repository else { return nil }
+            return repository + "\u{0}" + build.context.joined(build.dockerfile)
+        })
+        for index in sets.indices {
+            // Pile d'un service construit dans un dépôt voisin : lue dans les manifestes de ce dépôt.
+            for position in sets[index].blanks.indices where sets[index].blanks[position].fiber == nil {
+                guard let build = sets[index].blanks[position].build, let repository = build.repository,
+                      let survey = surveys[repository] else { continue }
+                sets[index].blanks[position].fiber = survey.fiber(at: build.context)
+                    ?? survey.fiber(at: build.context.joined(build.dockerfile).folder)
+            }
+            sets[index].blanks.removeAll { blank in
+                guard let build = blank.build, build.repository == nil, blank.source == build.context.joined(build.dockerfile),
+                      builtByNeighbours.contains(blank.repository + "\u{0}" + blank.source) else { return false }
+                report.ignored.append(.init(file: "\(blank.repository)/\(blank.source)", key: "*",
+                                            reason: "déjà construit par le Compose d'un dépôt voisin"))
+                return true
             }
         }
         guard sets.contains(where: { !$0.blanks.isEmpty }) else {
@@ -339,7 +363,8 @@ struct Assembly {
 
             var build: String?
             if let value = blank.build {
-                build = value.inline == nil ? "\(blank.repository):\(value.context)/\(value.dockerfile)" : "\(blank.repository):\(value.context) (Dockerfile généré)"
+                let repository = value.repository ?? blank.repository
+                build = value.inline == nil ? "\(repository):\(value.context)/\(value.dockerfile)" : "\(repository):\(value.context) (Dockerfile généré)"
             }
             report.services.append(.init(
                 name: name, repository: blank.inferred ? nil : blank.repository, source: blank.inferred ? "déduit" : blank.source,

@@ -202,13 +202,17 @@ private let secrets = MemorySecretStore(["shop/npm-token": "npm-xyz"])
     let twins = CreasePattern(kind: .full, facets: [Facet(id: UUID(), kind: .container, name: "api", spec: spec()),
                                                     Facet(id: UUID(), kind: .container, name: "worker", spec: spec())])
     let engine = FakeEngine()
-    let press = Press(engine: engine, vat: Vat(limit: 2, lockDirectory: nil))
+    let vat = Vat(limit: 2, lockDirectory: nil, cacheKeyFile: nil)
+    let press = Press(engine: engine, vat: vat)
     let shop = try PressPlan.make(project: "shop", sheetID: UUID(), flaps: [flap: "main"], active: flap,
                                   patterns: [flap: twins], secrets: secrets, sources: desk)
     #expect(shop.builds.count == 2 && shop.builds[0].canonical == shop.builds[1].canonical)
     let report = try await press.apply(shop)
     #expect(engine.builds.count == 1 && engine.builds[0].tag == shop.builds[0].canonical)
-    #expect(engine.builds[0].cacheScope == "shop")
+    // Identifiant de cache tiré d'une clé secrète : ni le nom du projet, ni celui d'un autre projet.
+    let scope = try #require(engine.builds[0].cacheScope)
+    #expect(scope == vat.cacheScope(of: "shop") && scope.count == 32 && !scope.contains("shop"))
+    #expect(vat.cacheScope(of: "blog") != scope)
     #expect(!report.built.isEmpty)
     // Chaque service trouve l'image sous son propre nom.
     for build in shop.builds { #expect(engine.aliases[build.tag] == build.canonical) }
