@@ -816,3 +816,15 @@ extension JSONValue: ExpressibleByStringLiteral, ExpressibleByBooleanLiteral {
     let analysis = try Precreaser.analyze([PaperStock(name: "shop", root: base)])
     #expect(!analysis.sketch.facets.contains { $0.spec?.objectValue?["image"]?.stringValue?.hasPrefix("minio/") == true })
 }
+
+@Test func anEmptySensitiveValueInComposeStaysEmpty() throws {
+    let base = FileManager.default.temporaryDirectory.appendingPathComponent("origami-empty-\(UUID().uuidString)").path
+    defer { try? FileManager.default.removeItem(atPath: base) }
+    try FileManager.default.createDirectory(atPath: base, withIntermediateDirectories: true)
+    try "services:\n  web:\n    image: nginx\n    environment:\n      - KEYCLOAK_CLIENT_SECRET=\n      - JWT_SECRET=abc\n"
+        .write(toFile: base + "/compose.yaml", atomically: true, encoding: .utf8)
+    let env = try Precreaser.analyze([PaperStock(name: "shop", root: base)]).sketch.facets
+        .first { $0.name == "web" }?.spec?.objectValue?["env"]?.objectValue
+    #expect(env?["KEYCLOAK_CLIENT_SECRET"] == .string(""))
+    #expect(env?["JWT_SECRET"] == .string("secret:jwt-secret"))
+}

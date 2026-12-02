@@ -180,7 +180,7 @@ Quand des variables (`DATABASE_URL`…) pourraient désigner plusieurs bases can
 
 ## Secrets
 
-Une valeur sensible — variable dont le nom contient PASSWORD, SECRET, TOKEN, KEY…, mot de passe dans une URL, ou recopie d'une telle valeur — n'est jamais copiée : elle devient `secret:<nom>` et le rapport la liste avec ses usages.
+Une valeur sensible — variable dont le nom contient PASSWORD, SECRET, TOKEN, KEY…, mot de passe dans une URL, ou recopie d'une telle valeur — n'est jamais copiée : elle devient `secret:<nom>` et le rapport la liste avec ses usages. Une variable sensible déclarée vide dans un Compose (`KEYCLOAK_CLIENT_SECRET=`) reste vide : il n'y a rien à cacher. Dans un `.env.example`, au contraire, une valeur vide veut dire « à renseigner » et devient un secret.
 
 ```text
 Secrets à renseigner

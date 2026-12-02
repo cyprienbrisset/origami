@@ -225,6 +225,9 @@ struct ComposeReader {
             let usage = "\(name).env.\(key)"
             if let value, value.hasPrefix("secret:") {
                 env[key] = value
+            } else if value == "" {
+                // Vide dans le Compose (`KEYCLOAK_CLIENT_SECRET=`) : rien à cacher, la variable reste vide.
+                env[key] = ""
             } else if Watermark.isSecret(key, value: value) {
                 // Valeur sensible : jamais copiée, remplacée par une référence au coffre.
                 let secret = ledger.register(variable: key, value: value, owner: name, usage: usage)
