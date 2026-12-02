@@ -33,6 +33,24 @@ public enum SharedCaches {
         Manager(id: "cargo", pattern: try! Regex(#"(^|[\s;&|(])cargo\s+(build|fetch|install)\b"#), target: "/usr/local/cargo/registry"),
     ]
 
+    /// Images de base d'un Dockerfile (`FROM image [AS nom]`), sans les étapes internes, `scratch`
+    /// ni les références qui dépendent d'un argument (`FROM node:${VERSION}`).
+    public static func baseImages(_ dockerfile: String) -> [String] {
+        var stages = Set<String>()
+        var images: [String] = []
+        for line in dockerfile.components(separatedBy: "\n") {
+            let words = line.split(whereSeparator: \.isWhitespace).map(String.init)
+            guard words.first?.uppercased() == "FROM" else { continue }
+            let rest = words.dropFirst().filter { !$0.hasPrefix("--") }
+            guard let image = rest.first else { continue }
+            if rest.count >= 3, rest[rest.startIndex + 1].uppercased() == "AS" { stages.insert(rest[rest.startIndex + 2].lowercased()) }
+            let lower = image.lowercased()
+            guard lower != "scratch", !image.contains("$"), !stages.contains(lower), !images.contains(image) else { continue }
+            images.append(image)
+        }
+        return images
+    }
+
     /// Dockerfile enrichi, ou nil s'il n'y a rien à ajouter.
     /// - Parameter scope: identifiant non devinable du domaine de confiance (le projet), voir `Vat`.
     public static func enrich(_ dockerfile: String, scope: String) -> String? {

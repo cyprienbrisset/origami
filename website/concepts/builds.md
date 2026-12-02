@@ -64,4 +64,9 @@ Un paquet n'est donc téléchargé qu'une fois pour tous les services et toutes 
 - un cache n'est jamais partagé entre projets : une construction peut écrire dans le cache (un module Go, un jar Maven ou une roue pip y sont ensuite réutilisés sans vérification), et un dépôt tiers ne doit pas pouvoir piéger les constructions d'un autre projet ;
 - une instruction qui monte déjà un cache, ou qui tourne sous un autre utilisateur que root (après `USER`), est laissée telle quelle.
 
+## Images de base et réseau
+
+- Une image de base absente (`FROM node:22-trixie-slim`) est téléchargée par l'API Docker avant la construction : sans session, BuildKit ne sait pas la télécharger lui-même.
+- Une construction qui échoue sur une erreur de réseau (`FetchError`, connexion coupée, nom introuvable…) est relancée jusqu'à deux fois, après 5 puis 10 s. Elle repart des paquets déjà dans le cache partagé : un registre qui coupe des connexions quand vingt services installent leurs dépendances en même temps ne fait plus échouer le démarrage.
+
 Le journal de construction (panneau du service dans l'app, `origami up`) suit le format de `docker build --progress=plain` : numéro d'étape, `CACHED`, sortie des commandes.

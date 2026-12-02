@@ -104,10 +104,33 @@ public actor Vat {
         if (try? await engine.inspect(image: build.canonical)) != nil { return false }
         var labels = labels
         labels[PressPlan.fingerprintBuildLabel] = build.fingerprint
-        _ = try await engine.build(BuildRequest(context: build.context, dockerfile: build.dockerfile, tag: build.canonical,
-                                                args: build.args, target: build.target, labels: labels,
-                                                dockerfileInline: build.dockerfileInline, cacheScope: cacheScope(of: build.project)))
-        return true
+        let request = BuildRequest(context: build.context, dockerfile: build.dockerfile, tag: build.canonical,
+                                   args: build.args, target: build.target, labels: labels,
+                                   dockerfileInline: build.dockerfileInline, cacheScope: cacheScope(of: build.project))
+        // Un registre qui coupe des connexions (beaucoup de téléchargements simultanés) fait échouer une
+        // construction sans qu'elle soit fautive : nouvel essai, qui repart des paquets déjà en cache.
+        var attempt = 1
+        while true {
+            do {
+                _ = try await engine.build(request)
+                return true
+            } catch where attempt < Self.attempts && Self.isTransient(error) {
+                try await Task.sleep(for: .seconds(5 * attempt))
+                attempt += 1
+            }
+        }
+    }
+
+    /// Essais d'une construction qui échoue sur une erreur de réseau.
+    static let attempts = 3
+
+    /// Erreur de réseau passagère (téléchargement d'un paquet, d'une image), d'après le journal.
+    static func isTransient(_ error: Error) -> Bool {
+        let text = String(describing: error) + " " + error.localizedDescription
+        let markers = ["FetchError", "ECONNRESET", "ETIMEDOUT", "EAI_AGAIN", "ECONNREFUSED", "socket hang up",
+                       "TLS handshake", "connection reset", "i/o timeout", "TLSSocket", "Temporary failure in name resolution",
+                       "ReadTimeoutError", "Could not resolve host", "unexpected EOF"]
+        return markers.contains { text.localizedCaseInsensitiveContains($0) }
     }
 
     private func acquireSlot() async {

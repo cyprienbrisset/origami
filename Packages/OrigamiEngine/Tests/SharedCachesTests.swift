@@ -31,3 +31,15 @@ import Testing
     #expect(enriched.contains("RUN --mount=type=cache,target=/root/.npm npm ci"))
     #expect(SharedCaches.enrich("FROM alpine\nRUN echo bonjour\n", scope: "shop") == nil)
 }
+
+@Test func baseImagesSkipStagesScratchAndArguments() {
+    let dockerfile = """
+    FROM node:22-alpine AS builder
+    FROM --platform=linux/amd64 node:22-trixie-slim AS production
+    FROM builder AS tests
+    FROM scratch
+    FROM node:${VERSION}
+    FROM node:22-alpine
+    """
+    #expect(SharedCaches.baseImages(dockerfile) == ["node:22-alpine", "node:22-trixie-slim"])
+}

@@ -246,3 +246,9 @@ private let secrets = MemorySecretStore(["shop/npm-token": "npm-xyz"])
     #expect(PressPlan.eagerStart([:])["StartPeriod"] == .number(90e9))
     #expect(PressPlan.eagerStart(["Interval": .number(120e9), "Retries": .number(10)])["StartPeriod"] == .number(300e9))
 }
+
+@Test func networkFailuresAreTransientButBuildErrorsAreNot() {
+    #expect(Vat.isTransient(EngineError.api(500, "construction : FetchError: request to https://registry.npmjs.org/x failed, reason: ")))
+    #expect(Vat.isTransient(EngineError.api(500, "read: connection reset by peer")))
+    #expect(!Vat.isTransient(EngineError.api(500, "RUN npm ci : exit 1 (missing script: build)")))
+}

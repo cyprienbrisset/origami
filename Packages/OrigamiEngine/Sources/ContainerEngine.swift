@@ -346,9 +346,16 @@ public struct DockerEngine: ContainerEngine {
         // étapes identiques de constructions simultanées calculées une fois, caches partagés.
         let buildKit = await builderVersion() == "2"
         var replacing: [String: Data] = [:]
-        if buildKit, let scope = request.cacheScope,
-           let original = request.dockerfileInline
-            ?? (try? String(contentsOfFile: context.root + "/" + request.dockerfile, encoding: .utf8)),
+        let original = request.dockerfileInline
+            ?? (try? String(contentsOfFile: context.root + "/" + request.dockerfile, encoding: .utf8))
+        if buildKit, let original {
+            // Sans session, BuildKit ne sait pas télécharger une image de base absente (« no active
+            // sessions ») : l'API Docker la télécharge d'abord, BuildKit la trouve alors sur place.
+            for image in SharedCaches.baseImages(original) where (try? await inspect(image: image)) == nil {
+                try await pull(image)
+            }
+        }
+        if buildKit, let scope = request.cacheScope, let original,
            let enriched = SharedCaches.enrich(original, scope: scope) {
             let path = context.inlinePath
                 ?? (request.dockerfile.hasPrefix("./") ? String(request.dockerfile.dropFirst(2)) : request.dockerfile)
