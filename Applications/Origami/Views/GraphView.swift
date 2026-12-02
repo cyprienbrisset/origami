@@ -147,7 +147,9 @@ struct GraphView: View {
                     .frame(width: 9)
                     .contentShape(Rectangle())
                     .onHover { inside in if inside { NSCursor.resizeLeftRight.push() } else { NSCursor.pop() } }
-                    .gesture(DragGesture(minimumDistance: 1)
+                    // Déplacement mesuré dans la fenêtre : la poignée bouge avec le bord, mesuré par rapport
+                    // à elle, il revenait à zéro au relâchement et le panneau reprenait sa largeur.
+                    .gesture(DragGesture(minimumDistance: 1, coordinateSpace: .global)
                         .onChanged { value in
                             let start = panelDragStart ?? panelWidth
                             panelDragStart = start
