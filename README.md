@@ -165,7 +165,7 @@ origami sandbox http F32C… api GET /internal/health --internal
 origami sandbox down F32C…
 ```
 
-`--dev-secrets` génère les secrets absents du trousseau, propres au bac à sable ; `--service` construit un service depuis un dossier ou une branche locale non poussée ; `--only` se limite à quelques services et à leurs dépendances. Un échec sort avec un code non nul et les commandes qui le règlent (`{"ok": false, "error": {…}}` avec `--json`).
+`--dev-secrets` génère les secrets absents du trousseau, propres au bac à sable ; `--service` construit un service depuis un dossier ou une branche locale non poussée ; `--only` se limite à quelques services, à leurs `depends_on` et aux bases ou à l'infrastructure qu'ils utilisent (pas aux autres services qu'ils citent). Un échec sort avec un code non nul et les commandes qui le règlent (`{"ok": false, "error": {…}}` avec `--json`).
 
 Garde-fous : un agent ne fusionne jamais dans une branche protégée et ne peut pas ajouter de montage du Mac ni de référence de secret ; `sandbox_exec` et `sandbox_http` n'agissent que dans un bac à sable et leurs sorties sont expurgées des secrets. Tout ce qu'il fait est signé `agent:<nom>` dans l'historique et l'audit. Voir [Serveur MCP](https://cyprienbrisset.github.io/origami/ai/mcp), [Outils MCP](https://cyprienbrisset.github.io/origami/ai/tools), [Tests e2e](https://cyprienbrisset.github.io/origami/ai/e2e) et [Garde-fous](https://cyprienbrisset.github.io/origami/ai/guardrails) ; un index pour les LLM est disponible dans [llms.txt](https://cyprienbrisset.github.io/origami/llms.txt).
 

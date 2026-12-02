@@ -106,7 +106,9 @@ origami sandbox up feature/x --only api           # api et ce dont il dépend
 origami sandbox up feature/x --only api,worker
 ```
 
-Seuls ces services démarrent, avec ce dont ils dépendent, transitivement : leurs `dependsOn` et les services qu'ils joignent d'après leur environnement (`DATABASE_URL=postgres://db:5432` → `db`, les arêtes `network` du [schéma de connexion](/reference/import#origami-graph)), ainsi que les volumes qu'ils montent. Seuls leurs secrets sont alors requis.
+Seuls ces services démarrent, avec ce dont ils dépendent, transitivement : leurs `dependsOn`, les bases et services d'infrastructure (Postgres, Valkey, S3, Keycloak…) que leur environnement désigne (`DATABASE_URL=postgres://db:5432` → `db`), et les tâches d'initialisation (`restart: no`, comme `keycloak-init`) de ce qui est gardé, ainsi que les volumes qu'ils montent. Seuls leurs secrets sont alors requis.
+
+Un autre service applicatif cité dans l'environnement (`TOKEN_SERVICE_URL=http://token:3001`, une URL vue par le navigateur) n'est **pas** entraîné : sinon un service qui connaît tous les autres ramènerait toute la pile. S'il en a besoin, déclarez-le en `dependsOn` ou ajoutez-le à `--only`. Sur une pile de 15 services, `--only` sur un service de configuration en démarre 9 (lui, ses bases, Keycloak et son realm, le service de traces qu'il déclare) au lieu de 15.
 
 ## Secrets de développement
 

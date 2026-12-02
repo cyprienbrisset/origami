@@ -32,7 +32,7 @@ USAGE: origami sandbox up [--portfolio <portfolio>] [--project <project>] [<refe
 |---|---|---|
 | `<reference>` | Branche, tag ou commit | la branche active |
 | `--service <service>=<source>` | Construire ce service depuis un dossier (sous le dossier personnel, jamais modifié) ou une référence Git locale non poussée (résolue sans `fetch`). Répétable | la source déclarée |
-| `--only <service>` | Seulement ces services et leurs dépendances (`dependsOn`, connexions déduites de l'environnement), transitivement. Répétable ou séparés par des virgules | tous |
+| `--only <service>` | Seulement ces services et, transitivement, leurs `dependsOn`, les bases ou l'infrastructure que leur environnement désigne et les tâches d'initialisation (`restart: no`) de ce qui est gardé ; pas les autres services applicatifs qu'ils citent. Répétable ou séparés par des virgules | tous |
 | `--dev-secrets` | Générer les secrets **absents** du trousseau (ceux du trousseau sont gardés), propres au bac à sable et détruits avec lui | non |
 | `--secrets-from <fichier>` | Reprendre les secrets d'un fichier `.env` ordinaire (nom du secret en majuscules, lu sans suivre de lien), pour ce bac à sable seulement ; prioritaires sur le trousseau. Réservé à la CLI : refusé à un agent | non |
 | `--with-data <branch>` | Partir d'un instantané des volumes de cette branche en marche ; refusé si la configuration du bac à sable diffère de la sienne | volumes neufs |

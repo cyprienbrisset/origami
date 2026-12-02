@@ -458,7 +458,7 @@ Démarre une copie isolée d'une référence : réseau propre, volumes neufs, po
 | `project` | chaîne | oui | — | Projet |
 | `ref` | chaîne | non | branche active | Branche, tag ou commit |
 | `services` | objet | non | — | Service construit → source : chemin **absolu** d'un worktree du dépôt de ce service, ou référence Git **locale** (branche non poussée, tag, SHA), résolue sans `fetch`. Le dossier n'est jamais modifié |
-| `only` | liste | non | tous | Seulement ces services et leurs dépendances (`dependsOn` et services joints par leur environnement, transitivement) : seuls leurs secrets sont requis |
+| `only` | liste | non | tous | Seulement ces services, leurs `dependsOn`, les bases ou l'infrastructure qu'ils utilisent et leurs tâches d'initialisation, transitivement (pas les autres services applicatifs qu'ils citent) : seuls leurs secrets sont requis |
 | `devSecrets` | booléen | non | `false` | Générer **tous** les secrets, propres au bac à sable et détruits avec lui ; le trousseau n'est jamais lu. Le bac à sable est **isolé** : seul ce cas admet `sandbox_exec` et `sandbox_http` |
 | `secretsFrom` | chaîne | non | — | **Refusé pour un agent** (`accessDenied`) : un humain peut lancer `origami sandbox up … --secrets-from <.env>` |
 

@@ -219,9 +219,25 @@ private struct DeniedStore: SecretStore {
 // MARK: 3. Bac à sable partiel
 
 @Test func onlyKeepsTheServicesAndWhatTheyNeed() throws {
-    let narrowed = try Sandboxes.narrow(pattern(), to: ["web"])
-    // web → api (environnement) → db (dependsOn) → pgdata ; worker écarté.
-    #expect(Set(narrowed.facets.map(\.name)) == ["web", "api", "db", "pgdata"])
+    // api → db (dependsOn) → pgdata ; web et worker écartés.
+    #expect(Set(try Sandboxes.narrow(pattern(), to: ["api"]).facets.map(\.name)) == ["api", "db", "pgdata"])
+    // web cite api dans son environnement (API_URL) : un autre service applicatif n'est pas entraîné.
+    #expect(try Sandboxes.narrow(pattern(), to: ["web"]).facets.map(\.name) == ["web"])
+    // Une base désignée par une variable, elle, l'est.
+    let withDatabase = CreasePattern(kind: .full, facets: pattern().facets.map { facet in
+        guard facet.name == "worker" else { return facet }
+        return Facet(id: worker, kind: .container, name: "worker", spec: .object([
+            "image": .string("worker:1"), "env": .object(["DATABASE_URL": .string("postgres://db:5432/app")]),
+        ]))
+    })
+    #expect(Set(try Sandboxes.narrow(withDatabase, to: ["worker"]).facets.map(\.name)) == ["worker", "db", "pgdata"])
+    // Tâche d'initialisation d'un service gardé : suit ; celle d'un service écarté : non.
+    let withTask = CreasePattern(kind: .full, facets: pattern().facets + [
+        Facet(id: initTask, kind: .container, name: "db-init", spec: .object(["image": .string("curl:1"), "restart": .string("no")]),
+              dependencies: [db]),
+    ])
+    #expect(Set(try Sandboxes.narrow(withTask, to: ["api"]).facets.map(\.name)) == ["api", "db", "db-init", "pgdata"])
+    #expect(try Sandboxes.narrow(withTask, to: ["web"]).facets.map(\.name) == ["web"])
     let alone = try Sandboxes.narrow(pattern(), to: ["worker"])
     #expect(alone.facets.map(\.name) == ["worker"])
     #expect(Trial.secretNames(alone) == ["worker-key"])

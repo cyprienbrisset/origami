@@ -286,9 +286,10 @@ public struct Sandboxes: Sendable {
     // MARK: Bac à sable partiel
 
     /// Configuration réduite à `services` et à ce dont ils dépendent, transitivement : `dependsOn`, et
-    /// services joints par une connexion déduite de l'environnement (`DATABASE_URL=postgres://db…`,
-    /// arêtes `network` de la carte de pliage). Les volumes montés et les autres ressources dont ils
-    /// dépendent suivent ; les volumes de services écartés sont retirés. Vide : tout.
+    /// bases ou infrastructure (Postgres, Valkey, S3, Keycloak…) qu'une variable désigne
+    /// (`DATABASE_URL=postgres://db…`, arêtes `network` de la carte de pliage vers un nœud `datastore`),
+    /// plus les tâches d'initialisation (`restart: no`) de ce qui est gardé. Les volumes montés et les
+    /// autres ressources dont ils dépendent suivent ; les volumes de services écartés sont retirés. Vide : tout.
     public static func narrow(_ pattern: CreasePattern, to services: [String]) throws -> CreasePattern {
         let wanted = services.flatMap { $0.split(separator: ",") }.map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
         guard !wanted.isEmpty else { return pattern }
@@ -300,8 +301,14 @@ public struct Sandboxes: Sendable {
                                  details: containers.map(\.name).sorted(),
                                  fix: ["--only parmi : \(containers.map(\.name).sorted().joined(separator: ", "))"])
         }
+        // Dépendances à démarrer : celles déclarées (depends_on), et les bases ou services d'infrastructure
+        // (Postgres, Valkey, S3, Keycloak…) qu'une variable désigne. Une variable qui désigne un autre
+        // service applicatif (URL d'API, adresse vue par le navigateur) n'en fait pas une dépendance :
+        // sinon un service qui cite tous les autres ramène toute la pile.
+        let map = FoldMap.make(pattern)
+        let datastores = Set(map.nodes.filter { $0.kind == .datastore }.map(\.id))
         var links: [String: Set<String>] = [:]
-        for edge in FoldMap.make(pattern).edges where edge.kind == .network || edge.kind == .dependsOn {
+        for edge in map.edges where edge.kind == .dependsOn || (edge.kind == .network && datastores.contains(edge.to)) {
             guard edge.from.hasPrefix("container/"), edge.to.hasPrefix("container/") else { continue }
             links[String(edge.from.dropFirst("container/".count)), default: []].insert(String(edge.to.dropFirst("container/".count)))
         }
@@ -310,6 +317,12 @@ public struct Sandboxes: Sendable {
         while let name = pending.popLast() {
             guard kept.insert(name).inserted else { continue }
             pending += links[name, default: []].filter { !kept.contains($0) }
+        }
+        // Tâches d'initialisation (`restart: no`, comme `keycloak-init`) des services gardés : sans elles,
+        // Keycloak démarre sans son realm. Gardées si toutes leurs dépendances conteneurs le sont.
+        for facet in containers where !kept.contains(facet.name) && facet.spec.objectValue?["restart"]?.stringValue == "no" {
+            let needs = facet.dependencies.compactMap { id in containers.first { $0.id == id }?.name }
+            if !needs.isEmpty && needs.allSatisfy(kept.contains) { kept.insert(facet.name) }
         }
         let keptFacets = containers.filter { kept.contains($0.name) }
         // Ressources non conteneurs : celles dont dépend un service gardé, et les volumes qu'il monte.
