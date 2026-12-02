@@ -254,6 +254,7 @@ Agent Go (`Guest/guestd/`), sur vsock 2380, relayé sur `~/.origami/run/guestd.s
 | `cpu stat <id>` | `{usageUsec, userUsec, systemUsec, throttledUsec, weight, frozen}` |
 | `ksm tune <pages_to_scan> <sleep_ms>` | 16 à 8000 pages, 10 à 2000 ms |
 | `ksm stat` | `{run, pagesShared, pagesSharing, pagesUnshared, pagesVolatile, pagesScanned, fullScans, pagesToScan, sleepMillisecs, generalProfit}` |
+| `traffic flows` | connexions TCP de la VM (`conntrack -L`, comptage des octets activé par `boot.sh`) : `[{src, dst, sport, dport, bytes, state}]`, 2 000 au plus ; l'app (`TrafficWatch`, `TrafficMeter`) en tire le débit de chaque liaison entre services |
 | `zram stat` | `{enabled, disksize, algorithm, origDataSize, comprDataSize, memUsedTotal}` |
 | `subvolume create <nom>` | `btrfs subvolume create` → `{name, path}` |
 | `subvolume snapshot <source> <dest> [readonly]` | `btrfs subvolume snapshot [-r]` ; la destination ne doit pas exister → `{name, path, readonly}` |

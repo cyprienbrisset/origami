@@ -124,6 +124,9 @@ fi
 
 
 wait $DOCKER_MODULES $NETWORK 2>/dev/null
+# Comptage des octets par connexion : l'agent invité en tire les appels en direct entre services
+# (traffic flows), que le schéma de l'app anime.
+sysctl -q -w net.netfilter.nf_conntrack_acct=1 2>/dev/null || log "comptage des connexions indisponible"
 log "prêt"
 
 # Image du système pour les démarrages suivants, en fond et à basse priorité : Docker démarre sans

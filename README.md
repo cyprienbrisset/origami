@@ -11,7 +11,7 @@ Une branche de plus ne coûte presque rien : ni en mémoire, ni en disque.
 [![Intel & Apple Silicon](https://img.shields.io/badge/Intel%20%26%20Apple%20Silicon-oui-2C8FC9?style=flat-square)](#installation)
 [![Docker API](https://img.shields.io/badge/Docker%20API-1.51-2A4D9E?style=flat-square&logo=docker&logoColor=white)](https://cyprienbrisset.github.io/origami/engine/docker)
 [![MCP](https://img.shields.io/badge/MCP-32%20outils-7A4E9E?style=flat-square)](https://cyprienbrisset.github.io/origami/ai/tools)
-[![Tests](https://img.shields.io/badge/tests-345%20réussis-3F8F4E?style=flat-square)](scripts/test.sh)
+[![Tests](https://img.shields.io/badge/tests-347%20réussis-3F8F4E?style=flat-square)](scripts/test.sh)
 [![Statut](https://img.shields.io/badge/statut-alpha-D39A12?style=flat-square)](https://cyprienbrisset.github.io/origami/help/roadmap)
 
 [Documentation](https://cyprienbrisset.github.io/origami/) · [Prise en main](https://cyprienbrisset.github.io/origami/guide/quick-start) · [Pliage profond](https://cyprienbrisset.github.io/origami/concepts/deep-folding) · [Données par branche](https://cyprienbrisset.github.io/origami/concepts/branch-data) · [Référence](https://cyprienbrisset.github.io/origami/reference/cli) · [Tests e2e](https://cyprienbrisset.github.io/origami/ai/e2e) · [Pour les IA](https://cyprienbrisset.github.io/origami/ai/overview) · [Architecture](https://cyprienbrisset.github.io/origami/help/architecture) · [PRD](docs/PRD.md)
@@ -180,7 +180,7 @@ Douze modules Swift, chacun avec ses tests. Le détail est dans [Architecture](h
 ## Développement
 
 ```bash
-./scripts/test.sh                                   # 345 tests (Swift Testing)
+./scripts/test.sh                                   # 347 tests (Swift Testing)
 ./scripts/demo.sh /tmp/demo.sqlite                  # catalogue de démonstration
 open -n --env ORIGAMI_PORTFOLIO=/tmp/demo.sqlite build/Origami.app
 ```

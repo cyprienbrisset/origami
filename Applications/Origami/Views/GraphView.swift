@@ -25,6 +25,8 @@ struct GraphView: View {
     /// Largeur du panneau du service, réglée en tirant son bord gauche (gardée d'une session à l'autre).
     @AppStorage("schema.panelWidth") private var panelWidth: Double = 310
     @State private var panelDragStart: Double?
+    /// Appels en direct entre services (connexions réelles relevées dans la VM).
+    @State private var traffic = TrafficWatch()
 
     /// Marge autour de la grille du noyau.
     static let inset = CGPoint(x: 40, y: 56)
@@ -57,6 +59,7 @@ struct GraphView: View {
                 HStack(spacing: 0) {
                     canvas(map, pattern: pattern, sheet: sheet, current: current, board: board, layout: layout,
                            shape: shape, chosen: arranged.1, free: free)
+                        .task(id: "\(sheet.id)-\(head.id)") { await traffic.run(desk: desk, sheet: sheet, pattern: pattern) }
                     if proxy.size.width >= 700, let node = map.nodes.first(where: { $0.id == current }),
                        node.kind == .service || node.kind == .datastore {
                         panelHandle(maximum: proxy.size.width - 320)
@@ -87,7 +90,7 @@ struct GraphView: View {
             let scale = zoom ?? fit
             ScrollView([.horizontal, .vertical]) {
                 mapContent(map, pattern: pattern, sheet: sheet, current: current, size: size, groups: groups, board: board,
-                           layout: layout, free: free)
+                           layout: layout, free: free, traffic: traffic.activity)
                     .scaleEffect(scale, anchor: .topLeading)
                     .frame(width: size.width * scale, height: size.height * scale, alignment: .topLeading)
                     .frame(minWidth: proxy.size.width, minHeight: proxy.size.height, alignment: .topLeading)
@@ -189,7 +192,8 @@ struct GraphView: View {
     }
 
     private func mapContent(_ map: FoldMap, pattern: CreasePattern, sheet: Sheet, current: String?, size: CGSize,
-                            groups: [RepositoryFrame.Group], board: Board?, layout: [String: LayoutPoint], free: Bool) -> some View {
+                            groups: [RepositoryFrame.Group], board: Board?, layout: [String: LayoutPoint], free: Bool,
+                            traffic: [TrafficMeter.Link: TrafficMeter.Activity]) -> some View {
         Group {
             ZStack(alignment: .topLeading) {
                 // Bandes des familles (plan des grands projets).
@@ -209,43 +213,54 @@ struct GraphView: View {
                         if crowded, edge.kind == .http, !touches { continue }
                         guard let from = map.nodes.first(where: { $0.id == edge.from }),
                               let to = map.nodes.first(where: { $0.id == edge.to }) else { continue }
-                        var path = Path()
-                        if free {
-                            // Étoile, cercle, constellation : trait droit d'un bord de carte à l'autre.
-                            let (start, end) = borders(from, to)
-                            path.move(to: start)
-                            path.addLine(to: end)
-                        } else if board != nil, abs(from.y - to.y) > 60 {
-                            // Plan en bandes : d'une bande à l'autre, le fil part du bas et arrive en haut.
-                            let (upper, lower) = from.y < to.y ? (from, to) : (to, from)
-                            let top = center(upper), bottom = center(lower)
-                            let start = CGPoint(x: top.x, y: top.y + Self.cardSize(upper).height / 2)
-                            let end = CGPoint(x: bottom.x, y: bottom.y - Self.cardSize(lower).height / 2)
-                            let middle = (start.y + end.y) / 2
-                            path.move(to: start)
-                            path.addCurve(to: end, control1: CGPoint(x: start.x, y: middle), control2: CGPoint(x: end.x, y: middle))
-                        } else if board != nil, abs(from.x - to.x) > 300 {
-                            // Même rangée, cartes non voisines : arc au-dessus de la rangée plutôt qu'à
-                            // travers les cartes intermédiaires.
-                            let a = center(from), b = center(to)
-                            let start = CGPoint(x: a.x, y: a.y - Self.cardSize(from).height / 2)
-                            let end = CGPoint(x: b.x, y: b.y - Self.cardSize(to).height / 2)
-                            let lift = min(60, 18 + abs(b.x - a.x) / 20)
-                            path.move(to: start)
-                            path.addCurve(to: end, control1: CGPoint(x: start.x, y: start.y - lift),
-                                          control2: CGPoint(x: end.x, y: end.y - lift))
-                        } else {
-                            let start = anchor(from, right: true), end = anchor(to, right: false)
-                            path.move(to: start)
-                            let middle = (start.x + end.x) / 2
-                            path.addCurve(to: end, control1: CGPoint(x: middle, y: start.y), control2: CGPoint(x: middle, y: end.y))
-                        }
+                        let path = edgePath(from, to, board: board, free: free)
                         let faded = board != nil ? 0.07 : 0.16
                         context.stroke(path, with: .color(Self.color(edge.kind).opacity(crowded && !touches ? faded : 1)),
                                        style: StrokeStyle(lineWidth: touches && crowded ? 2 : 1.6, dash: Self.dash(edge.kind)))
                     }
                 }
                 .frame(width: size.width, height: size.height)
+                // Appels en direct : points qui circulent de l'appelant vers l'appelé, plus nombreux quand
+                // le débit monte ; un appel réel absent de la configuration est tracé en pointillés.
+                let live = traffic.filter { $0.value.bytesPerSecond > 0 || $0.value.opened > 0 }
+                if !live.isEmpty {
+                    TimelineView(.animation(minimumInterval: 1.0 / 30)) { timeline in
+                        Canvas { context, _ in
+                            let time = timeline.date.timeIntervalSinceReferenceDate
+                            for (link, activity) in live {
+                                guard let from = map.nodes.first(where: { $0.id == link.from }),
+                                      let to = map.nodes.first(where: { $0.id == link.to }) else { continue }
+                                let path = edgePath(from, to, board: board, free: free)
+                                let declared = map.edges.contains { ($0.from == link.from && $0.to == link.to) || ($0.from == link.to && $0.to == link.from) }
+                                if !declared {
+                                    context.stroke(path, with: .color(Kami.kin.opacity(0.55)), style: StrokeStyle(lineWidth: 1.4, dash: [3, 4]))
+                                }
+                                let count = min(5, max(1, Int(log10(max(activity.bytesPerSecond, 10))) - 1))
+                                for index in 0..<count {
+                                    let progress = (time * 0.5 + Double(index) / Double(count)).truncatingRemainder(dividingBy: 1)
+                                    guard let point = path.trimmedPath(from: 0, to: max(progress, 0.001)).currentPoint else { continue }
+                                    let dot = CGRect(x: point.x - 3.5, y: point.y - 3.5, width: 7, height: 7)
+                                    context.fill(Path(ellipseIn: dot.insetBy(dx: -3, dy: -3)), with: .color(Kami.kin.opacity(0.18)))
+                                    context.fill(Path(ellipseIn: dot), with: .color(Kami.kin))
+                                }
+                            }
+                        }
+                    }
+                    .frame(width: size.width, height: size.height)
+                    .allowsHitTesting(false)
+                    // Débit des liaisons du service sélectionné.
+                    ForEach(live.filter { $0.key.from == current || $0.key.to == current }.map(\.key), id: \.self) { link in
+                        if let from = map.nodes.first(where: { $0.id == link.from }), let to = map.nodes.first(where: { $0.id == link.to }),
+                           let activity = live[link] {
+                            Text(Self.rate(activity))
+                                .font(Kami.mono(10))
+                                .foregroundStyle(Kami.kin)
+                                .padding(.horizontal, 4)
+                                .background(Kami.board)
+                                .position(Self.middle(borders(from, to)).applying(CGAffineTransform(translationX: 0, y: 18)))
+                        }
+                    }
+                }
                 ForEach(map.edges.filter { Self.label($0) != nil && (!crowded || $0.from == current || $0.to == current) }) { edge in
                     if let from = map.nodes.first(where: { $0.id == edge.from }), let to = map.nodes.first(where: { $0.id == edge.to }) {
                         Text(Self.label(edge) ?? "")
@@ -508,6 +523,48 @@ struct GraphView: View {
         return CGPoint(x: (start.x + end.x) / 2, y: (start.y + end.y) / 2 - 9)
     }
 
+    /// Tracé d'un lien entre deux cartes, selon la forme du schéma (le même pour le lien et pour
+    /// les points qui y circulent).
+    private func edgePath(_ from: FoldMap.Node, _ to: FoldMap.Node, board: Board?, free: Bool) -> Path {
+        var path = Path()
+        if free {
+            // Étoile, cercle, constellation : trait droit d'un bord de carte à l'autre.
+            let (start, end) = borders(from, to)
+            path.move(to: start)
+            path.addLine(to: end)
+        } else if board != nil, abs(from.y - to.y) > 60 {
+            // Plan en bandes : d'une bande à l'autre, le fil part du bas et arrive en haut.
+            let (upper, lower) = from.y < to.y ? (from, to) : (to, from)
+            let top = center(upper), bottom = center(lower)
+            let start = CGPoint(x: top.x, y: top.y + Self.cardSize(upper).height / 2)
+            let end = CGPoint(x: bottom.x, y: bottom.y - Self.cardSize(lower).height / 2)
+            let middle = (start.y + end.y) / 2
+            path.move(to: start)
+            path.addCurve(to: end, control1: CGPoint(x: start.x, y: middle), control2: CGPoint(x: end.x, y: middle))
+        } else if board != nil, abs(from.x - to.x) > 300 {
+            // Même rangée, cartes non voisines : arc au-dessus de la rangée plutôt qu'à
+            // travers les cartes intermédiaires.
+            let a = center(from), b = center(to)
+            let start = CGPoint(x: a.x, y: a.y - Self.cardSize(from).height / 2)
+            let end = CGPoint(x: b.x, y: b.y - Self.cardSize(to).height / 2)
+            let lift = min(60, 18 + abs(b.x - a.x) / 20)
+            path.move(to: start)
+            path.addCurve(to: end, control1: CGPoint(x: start.x, y: start.y - lift), control2: CGPoint(x: end.x, y: end.y - lift))
+        } else if from.x > to.x {
+            // Appel vers une carte placée à gauche : du bord gauche de l'appelant au bord droit de l'appelé.
+            let start = anchor(from, right: false), end = anchor(to, right: true)
+            path.move(to: start)
+            let middle = (start.x + end.x) / 2
+            path.addCurve(to: end, control1: CGPoint(x: middle, y: start.y), control2: CGPoint(x: middle, y: end.y))
+        } else {
+            let start = anchor(from, right: true), end = anchor(to, right: false)
+            path.move(to: start)
+            let middle = (start.x + end.x) / 2
+            path.addCurve(to: end, control1: CGPoint(x: middle, y: start.y), control2: CGPoint(x: middle, y: end.y))
+        }
+        return path
+    }
+
     /// Points où le trait entre deux cartes quitte la première et touche la seconde.
     private func borders(_ from: FoldMap.Node, _ to: FoldMap.Node) -> (CGPoint, CGPoint) {
         let a = center(from), b = center(to)
@@ -519,6 +576,14 @@ struct GraphView: View {
             return CGPoint(x: origin.x + sign * dx * scale, y: origin.y + sign * dy * scale)
         }
         return (exit(from, sign: 1), exit(to, sign: -1))
+    }
+
+    /// Débit lisible d'une liaison : « 12 Ko/s · 3 conn. ».
+    static func rate(_ activity: TrafficMeter.Activity) -> String {
+        let bytes = activity.bytesPerSecond
+        let text = bytes >= 1_048_576 ? String(format: "%.1f Mo/s", bytes / 1_048_576)
+            : bytes >= 1024 ? String(format: "%.0f Ko/s", bytes / 1024) : String(format: "%.0f o/s", bytes)
+        return text.replacingOccurrences(of: ".", with: ",") + (activity.connections > 0 ? " · \(activity.connections) conn." : "")
     }
 
     static func middle(_ points: (CGPoint, CGPoint)) -> CGPoint {
@@ -559,6 +624,10 @@ struct GraphView: View {
             legendItem("connexion déduite de l'environnement", .network)
             legendItem("pli vallée : dépend de", .dependsOn)
             legendItem("volume", .volume)
+            HStack(spacing: 6) {
+                Circle().fill(Kami.kin).frame(width: 7, height: 7)
+                Text("appel en direct")
+            }
         }
         .fixedSize()
         }
