@@ -157,4 +157,4 @@ Secret « db-password » enregistré dans le Keychain.
 printf '%s\n' "$DB_PASSWORD" | origami secret set db-password -p shop
 ```
 
-Une valeur vide est refusée. La valeur est rangée sous le service `dev.origami.secrets.<projet>`, compte `<nom>` ; elle n'apparaît jamais dans le catalogue, les diffs ni l'audit. Voir [Secrets](/concepts/secrets).
+Une valeur vide est refusée. La valeur est rangée dans l'élément du trousseau du projet (service `dev.origami.vault`, compte `<projet>`) ; elle n'apparaît jamais dans le catalogue, les diffs ni l'audit. Voir [Secrets](/concepts/secrets).

@@ -109,6 +109,9 @@ public struct FoldMap: Codable, Hashable, Sendable {
         "clickhouse/clickhouse-server", "minio/minio", "cassandra", "neo4j", "nats", "bitnami/kafka", "apache/kafka",
         "confluentinc/cp-kafka", "zookeeper", "influxdb", "couchdb", "bitnami/postgresql", "bitnami/redis", "bitnami/mongodb",
         "bitnami/mysql", "quay.io/coreos/etcd", "bitnami/etcd",
+        // Infrastructure dont dépendent les services : stockage S3, identité. Rangée avec les bases,
+        // à droite, plutôt qu'au milieu des services où tous les liens la traverseraient.
+        "rustfs/rustfs", "dxflrs/garage", "quay.io/keycloak/keycloak", "keycloak/keycloak", "bitnami/keycloak",
     ]
 
     static let defaultPorts: [String: Int] = [
@@ -288,6 +291,32 @@ public struct FoldMap: Codable, Hashable, Sendable {
 
     // MARK: Disposition
 
+    /// Croisements entre liens, chaque lien vu comme un segment entre les (colonne, rang) de ses
+    /// extrémités : deux liens se croisent si leurs portées en colonnes se recouvrent et que l'ordre
+    /// de leurs rangs s'inverse sur ce recouvrement.
+    static func crossings(_ edges: [Edge], nodes: [String: Node], rows: [String: Int]) -> Int {
+        struct Segment { let x0: Double, y0: Double, x1: Double, y1: Double, ends: Set<String> }
+        let segments: [Segment] = edges.compactMap { edge in
+            guard edge.from != edge.to, let a = nodes[edge.from], let b = nodes[edge.to],
+                  let ra = rows[edge.from], let rb = rows[edge.to], a.column != b.column else { return nil }
+            let (l, r, rl, rr) = a.column < b.column ? (a, b, ra, rb) : (b, a, rb, ra)
+            return Segment(x0: Double(l.column), y0: Double(rl), x1: Double(r.column), y1: Double(rr), ends: [edge.from, edge.to])
+        }
+        func y(_ s: Segment, at x: Double) -> Double { s.y0 + (s.y1 - s.y0) * (x - s.x0) / (s.x1 - s.x0) }
+        var count = 0
+        for i in segments.indices {
+            for j in segments.indices where j > i {
+                let a = segments[i], b = segments[j]
+                guard a.ends.isDisjoint(with: b.ends) else { continue } // liens qui partagent une carte
+                let from = max(a.x0, b.x0), to = min(a.x1, b.x1)
+                guard from < to else { continue }
+                let start = y(a, at: from) - y(b, at: from), end = y(a, at: to) - y(b, at: to)
+                if start * end < 0 { count += 1 }
+            }
+        }
+        return count
+    }
+
     /// Colonnes : le Mac (0), puis les services rangés par profondeur d'appel (un service appelé
     /// par un autre est à sa droite), puis les bases, puis volumes et secrets. Dans une colonne,
     /// les nœuds suivent la position moyenne de leurs voisins de gauche, puis leur nom.
@@ -323,27 +352,68 @@ public struct FoldMap: Codable, Hashable, Sendable {
             }
         }
 
-        // Rangs : barycentre des voisins des colonnes précédentes.
+        // Rangs : le moins de croisements possible (méthode de Sugiyama). Ordre de départ : barycentre
+        // des voisins de gauche ; puis des passes aller-retour (voisins de gauche, puis de droite) et des
+        // échanges de cartes voisines ; on garde l'ordre qui croise le moins.
         var neighbours: [String: [String]] = [:]
-        for edge in edges {
+        for edge in edges where nodes[edge.from] != nil && nodes[edge.to] != nil && edge.from != edge.to {
             neighbours[edge.from, default: []].append(edge.to)
             neighbours[edge.to, default: []].append(edge.from)
         }
         let columnCount = (nodes.values.map(\.column).max() ?? -1) + 1
-        for column in 0..<columnCount {
-            let members = nodes.values.filter { $0.column == column }
-            func key(_ node: Node) -> (Double, Int, String) {
-                let left = (neighbours[node.id] ?? []).compactMap { nodes[$0] }.filter { $0.column < column }
-                let center = left.isEmpty ? Double.infinity : Double(left.map(\.row).reduce(0, +)) / Double(left.count)
+        var order: [[String]] = (0..<columnCount).map { column in
+            nodes.values.filter { $0.column == column }.map(\.id).sorted()
+        }
+        func rows() -> [String: Int] {
+            var rows: [String: Int] = [:]
+            for column in order { for (row, id) in column.enumerated() { rows[id] = row } }
+            return rows
+        }
+        func sweep(_ column: Int, towardsLeft: Bool) {
+            let positions = rows()
+            func key(_ id: String) -> (Double, Int, String) {
+                let side = (neighbours[id] ?? []).filter { other in
+                    let c = nodes[other]!.column
+                    return towardsLeft ? c < column : c > column
+                }
+                let center = side.isEmpty ? Double(positions[id] ?? 0) : Double(side.map { positions[$0]! }.reduce(0, +)) / Double(side.count)
                 // Volumes avant secrets dans la dernière colonne, à barycentre égal.
-                let order = node.kind == .secret ? 1 : 0
-                return (center, order, node.name)
+                return (center, nodes[id]!.kind == .secret ? 1 : 0, nodes[id]!.name)
             }
-            let sorted = members.sorted { key($0) < key($1) }
-            for (row, node) in sorted.enumerated() {
-                nodes[node.id]!.row = row
-                nodes[node.id]!.x = Double(column) * Self.columnWidth
-                nodes[node.id]!.y = Double(row) * Self.rowHeight
+            order[column].sort { key($0) < key($1) }
+        }
+        // Ordre initial : barycentre des voisins de gauche, colonne par colonne.
+        for column in 0..<columnCount {
+            let positions = rows()
+            func key(_ id: String) -> (Double, Int, String) {
+                let left = (neighbours[id] ?? []).filter { nodes[$0]!.column < column }
+                let center = left.isEmpty ? Double.infinity : Double(left.map { positions[$0]! }.reduce(0, +)) / Double(left.count)
+                return (center, nodes[id]!.kind == .secret ? 1 : 0, nodes[id]!.name)
+            }
+            order[column].sort { key($0) < key($1) }
+        }
+        var best = order
+        var fewest = Self.crossings(edges, nodes: nodes, rows: rows())
+        for _ in 0..<8 where fewest > 0 {
+            for column in 1..<max(columnCount, 1) { sweep(column, towardsLeft: true) }
+            for column in stride(from: columnCount - 2, through: 0, by: -1) { sweep(column, towardsLeft: false) }
+            // Échanges de cartes voisines, gardés s'ils réduisent les croisements.
+            var current = Self.crossings(edges, nodes: nodes, rows: rows())
+            for column in 0..<columnCount where order[column].count > 1 {
+                for index in 0..<(order[column].count - 1) {
+                    order[column].swapAt(index, index + 1)
+                    let count = Self.crossings(edges, nodes: nodes, rows: rows())
+                    if count < current { current = count } else { order[column].swapAt(index, index + 1) }
+                }
+            }
+            if current < fewest { fewest = current; best = order } else { break }
+        }
+        order = best
+        for (column, ids) in order.enumerated() {
+            for (row, id) in ids.enumerated() {
+                nodes[id]!.row = row
+                nodes[id]!.x = Double(column) * Self.columnWidth
+                nodes[id]!.y = Double(row) * Self.rowHeight
             }
         }
         self.nodes = nodes.values.sorted { ($0.column, $0.row) < ($1.column, $1.row) }

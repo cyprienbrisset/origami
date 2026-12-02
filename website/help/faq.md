@@ -47,7 +47,7 @@ Le mode `release` bloque actuellement le compilateur Swift sur Intel. Les perfor
 |---|---|
 | Projets, branches, commits, demandes, audit | `~/Library/Application Support/Origami/portfolio.sqlite` |
 | Images, conteneurs, volumes | `~/.origami/data/disk.img` (disque creux de la VM) |
-| Valeurs des secrets | Trousseau macOS, services `dev.origami.secrets.<projet>` |
+| Valeurs des secrets | Trousseau macOS, un élément par projet (service `dev.origami.vault`) |
 | Réglages du moteur | `~/.origami/engine.json` |
 
 La liste complète est dans [Fichiers et emplacements](/reference/files).

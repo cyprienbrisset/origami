@@ -8,7 +8,7 @@ public final class SQLitePortfolio: Portfolio {
     private let db: SQLiteDatabase
     private var transactionDepth = 0
 
-    public static let schemaVersion = 8
+    public static let schemaVersion = 9
 
     /// Ouvre (ou crée) le catalogue. `":memory:"` donne une base éphémère.
     public init(path: String) throws {
@@ -40,6 +40,7 @@ public final class SQLitePortfolio: Portfolio {
             if version < 6 { try migrateV6() }
             if version < 7 { try db.execute(Self.schemaV7) }
             if version < 8 { try db.execute(Self.schemaV8) }
+            if version < 9 { try db.execute(Self.schemaV9) }
             try db.execute("PRAGMA user_version = \(Self.schemaVersion)")
         }
     }
@@ -487,6 +488,23 @@ public final class SQLitePortfolio: Portfolio {
         }.first
     }
 
+    // MARK: - Disposition du schéma
+
+    public func layout(sheetID: UUID) throws -> [String: LayoutPoint] {
+        let rows = try db.query("SELECT node, x, y FROM layouts WHERE sheet_id = ?", [.text(sheetID.uuidString)]) { row in
+            (row.text(0), LayoutPoint(x: row.real(1), y: row.real(2)))
+        }
+        return Dictionary(rows, uniquingKeysWith: { _, last in last })
+    }
+
+    public func setLayout(_ point: LayoutPoint?, node: String, sheetID: UUID) throws {
+        guard let point else {
+            return try db.run("DELETE FROM layouts WHERE sheet_id = ? AND node = ?", [.text(sheetID.uuidString), .text(node)])
+        }
+        try db.run("INSERT OR REPLACE INTO layouts (sheet_id, node, x, y) VALUES (?, ?, ?, ?)",
+                   [.text(sheetID.uuidString), .text(node), .real(point.x), .real(point.y)])
+    }
+
     // MARK: - Dépôts
 
     public func setReams(_ reams: [Ream], sheetID: UUID) throws {
@@ -558,6 +576,17 @@ public final class SQLitePortfolio: Portfolio {
     }
 
     // MARK: - Schéma
+
+    /// v9 : disposition du schéma (cartes placées à la main), par projet. Rejouable sans effet.
+    private static let schemaV9 = """
+        CREATE TABLE IF NOT EXISTS layouts (
+            sheet_id TEXT NOT NULL REFERENCES sheets(id) ON DELETE CASCADE,
+            node TEXT NOT NULL,
+            x REAL NOT NULL,
+            y REAL NOT NULL,
+            PRIMARY KEY (sheet_id, node)
+        );
+        """
 
     /// v8 : empreintes (instantanés de données rattachés aux commits). Rejouable sans effet.
     private static let schemaV8 = """

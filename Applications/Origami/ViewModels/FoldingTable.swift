@@ -118,7 +118,9 @@ final class FoldingTable {
             failure = Failure(title: "Impossible d'ouvrir le catalogue", message: "\(path)\n\(error.localizedDescription)")
         }
         reload()
-        if selection == nil, let sheet = sheets.first, let active = sheet.activeFlapID {
+        // Outil de développement : ORIGAMI_PROJECT=<nom> ouvre ce projet plutôt que le premier.
+        let wanted = ProcessInfo.processInfo.environment["ORIGAMI_PROJECT"]
+        if selection == nil, let sheet = sheets.first(where: { $0.name == wanted }) ?? sheets.first, let active = sheet.activeFlapID {
             selection = FlapSelection(sheetID: sheet.id, flapID: active)
         }
     }
@@ -291,6 +293,37 @@ final class FoldingTable {
     /// Dépôts liés au projet (import GitHub), pour les cadres du schéma.
     func reams(of sheet: Sheet) -> [Ream] {
         (try? origamist?.reams(of: sheet)) ?? []
+    }
+
+    /// Cartes du schéma placées à la main dans un projet (identifiant du nœud → coin haut gauche).
+    func layout(of sheet: Sheet) -> [String: LayoutPoint] {
+        _ = revision
+        return (try? origamist?.portfolio.layout(sheetID: sheet.id)) ?? [:]
+    }
+
+    /// Clé réservée de la disposition : la forme choisie pour le projet (rang dans `Arrangement`).
+    static let arrangementKey = "@forme"
+
+    /// Forme du schéma choisie pour un projet (automatique par défaut).
+    func arrangement(of sheet: Sheet) -> FoldMap.Arrangement {
+        guard let x = layout(of: sheet)[Self.arrangementKey]?.x else { return .automatic }
+        let all = FoldMap.Arrangement.allCases
+        return all.indices.contains(Int(x)) ? all[Int(x)] : .automatic
+    }
+
+    /// Change de forme : les cartes placées à la main l'étaient pour l'ancienne, elles reprennent leur place.
+    func setArrangement(_ arrangement: FoldMap.Arrangement, in sheet: Sheet) {
+        for node in layout(of: sheet).keys { try? origamist?.portfolio.setLayout(nil, node: node, sheetID: sheet.id) }
+        if arrangement != .automatic, let index = FoldMap.Arrangement.allCases.firstIndex(of: arrangement) {
+            try? origamist?.portfolio.setLayout(LayoutPoint(x: Double(index), y: 0), node: Self.arrangementKey, sheetID: sheet.id)
+        }
+        revision += 1
+    }
+
+    /// Place une carte (nil : retour à la disposition automatique). Hors historique : pas de commit.
+    func setLayout(_ point: LayoutPoint?, node: String, in sheet: Sheet) {
+        try? origamist?.portfolio.setLayout(point, node: node, sheetID: sheet.id)
+        revision += 1
     }
 
     /// Esquisse éditable de la tête d'une branche.

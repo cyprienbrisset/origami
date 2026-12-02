@@ -128,7 +128,7 @@ Mesure : six conteneurs Python passent de 130 à 70 Mo, avec 0,2 Mo de mémoire 
 
 ### Secrets
 
-Les configurations ne contiennent que des noms (`secret:db-password`). `PressPlan` résout les valeurs au moment du démarrage depuis le trousseau macOS (service `dev.origami.secrets.<projet>`). Le démarrage échoue en listant toutes les valeurs manquantes. Les valeurs n'apparaissent jamais dans le catalogue, le diff, l'audit ni les sorties de la CLI.
+Les configurations ne contiennent que des noms (`secret:db-password`). `PressPlan` résout les valeurs au moment du démarrage depuis le trousseau macOS : un élément par projet (service `dev.origami.vault`, compte `<projet>`, contenu JSON nom → valeur), lu une fois par processus, créé avec l'app et sa CLI intégrée comme programmes autorisés (`KeychainSecretStore`) ; l'ancien format, un élément par secret, est lu puis recopié. Le démarrage échoue en listant toutes les valeurs manquantes. Les valeurs n'apparaissent jamais dans le catalogue, le diff, l'audit ni les sorties de la CLI.
 
 ### Essais d'exécution et bacs à sable
 

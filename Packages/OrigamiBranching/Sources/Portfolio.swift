@@ -61,6 +61,19 @@ public protocol Portfolio: AnyObject {
     func deleteImprint(id: UUID) throws
     /// Empreintes d'un projet, de la plus récente à la plus ancienne.
     func imprints(sheetID: UUID) throws -> [Imprint]
+
+    // Disposition du schéma : cartes placées à la main (identifiant du nœud → coin haut gauche).
+    // Présentation, pas configuration : hors de l'historique, un déplacement n'est pas un commit.
+    func layout(sheetID: UUID) throws -> [String: LayoutPoint]
+    /// Position d'un nœud (nil : retour à la disposition automatique).
+    func setLayout(_ point: LayoutPoint?, node: String, sheetID: UUID) throws
+}
+
+/// Position d'une carte du schéma, en points.
+public struct LayoutPoint: Codable, Hashable, Sendable {
+    public var x: Double
+    public var y: Double
+    public init(x: Double, y: Double) { self.x = x; self.y = y }
 }
 
 /// Portfolio en mémoire, utilisé par les tests.
@@ -78,6 +91,7 @@ public final class InMemoryPortfolio: Portfolio {
         var inspections: [Inspection] = []
         var gitLinks: [UUID: GitLink] = [:]
         var reams: [UUID: [Ream]] = [:]
+        var layouts: [UUID: [String: LayoutPoint]] = [:]
         var imprints: [UUID: Imprint] = [:]
     }
 
@@ -148,6 +162,8 @@ public final class InMemoryPortfolio: Portfolio {
     public func gitLink(sheetID: UUID) throws -> GitLink? { state.gitLinks[sheetID] }
     public func setReams(_ reams: [Ream], sheetID: UUID) throws { state.reams[sheetID] = reams.sorted { $0.name < $1.name } }
     public func reams(sheetID: UUID) throws -> [Ream] { state.reams[sheetID] ?? [] }
+    public func layout(sheetID: UUID) throws -> [String: LayoutPoint] { state.layouts[sheetID] ?? [:] }
+    public func setLayout(_ point: LayoutPoint?, node: String, sheetID: UUID) throws { state.layouts[sheetID, default: [:]][node] = point }
     public func insertImprint(_ imprint: Imprint) throws { state.imprints[imprint.id] = imprint }
     public func deleteImprint(id: UUID) throws { state.imprints[id] = nil }
     public func imprints(sheetID: UUID) throws -> [Imprint] {

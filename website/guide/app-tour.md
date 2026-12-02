@@ -95,6 +95,17 @@ La vue **Schéma** dessine la configuration de la branche sélectionnée à la m
 
 ![Schéma de connexion d'un projet importé de GitHub](/assets/graph-dark.png)
 
+- **Forme du schéma** (menu en bas à droite), au choix ou automatique :
+
+  | Forme | Pour | Algorithme |
+  |---|---|---|
+  | Colonnes | un flux d'appels : Mac, services par profondeur d'appel, bases et infrastructure (S3, Keycloak), volumes | Sugiyama : couches, puis barycentres aller-retour et échanges de cartes voisines pour limiter les croisements |
+  | Étoile | un service central entouré de ses dépendances | radiale : le nœud le plus relié au centre, ses voisins en anneau |
+  | Cercle | un petit groupe très lié | circulaire, dans l'ordre d'un parcours en largeur |
+  | Constellation | un maillage dense | Fruchterman-Reingold (forces), feuilles posées contre leur voisine, puis cartes écartées sans chevauchement |
+
+  En **automatique**, Origami calcule les quatre et garde celle dont les liens se croisent le moins et passent le moins sous des cartes, sans s'étaler plus que les colonnes ; la forme retenue est affichée (« automatique (constellation) »). La forme choisie est gardée avec le projet.
+- **Glisser une carte** la déplace : sa place est gardée avec le projet (dans le catalogue, hors historique : un déplacement n'est pas un commit), et les liens la suivent. Clic droit › « Remettre à sa place automatique » pour une carte, bouton **Disposition automatique** en bas du schéma pour toutes.
 - Au-delà de 12 services, le schéma passe en plan en **bandes par famille de dépôt** ; une base utilisée par au moins 3 services devient une **pastille** sur leurs cartes plutôt qu'un faisceau de fils.
 - Les fils de fond sont estompés ; ceux du service sélectionné ressortent, avec leur étiquette. Entre deux cartes éloignées d'une même rangée, le fil passe en arc au-dessus de la rangée.
 - Chaque carte indique la santé de son service : pastille verte (en marche, ou sain selon son healthcheck), ambre (démarrage), rouge et libellé explicite en cas d'échec (« redémarre en boucle (code 1) », « sorti en erreur (code 1) », « malade »).

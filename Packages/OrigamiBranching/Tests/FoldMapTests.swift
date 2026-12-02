@@ -170,3 +170,65 @@ private func shop() throws -> CreasePattern {
     #expect(map.text().contains("interne à la VM : 127.0.0.1:9000/tcp, 5353/udp"))
     #expect(map.text().contains("ports illisibles : pas-un-port"))
 }
+
+@Test func layoutAvoidsCrossingsThatAlphabeticalOrderWouldCreate() throws {
+    // Par ordre alphabétique : alpha → zeta-db et beta → alpha-db se croiseraient.
+    let sketch = Sketch(facets: [
+        FacetSketch(kind: .container, name: "alpha-db", spec: .object(["image": .string("postgres:17")])),
+        FacetSketch(kind: .container, name: "zeta-db", spec: .object(["image": .string("mongo:7")])),
+        FacetSketch(kind: .container, name: "alpha", spec: .object(["image": .string("acme/a:1"),
+            "env": .object(["MONGODB_URL": .string("mongodb://zeta-db:27017/app")])])),
+        FacetSketch(kind: .container, name: "beta", spec: .object(["image": .string("acme/b:1"),
+            "env": .object(["DATABASE_URL": .string("postgres://alpha-db:5432/app")])])),
+        FacetSketch(kind: .container, name: "gamma", spec: .object(["image": .string("acme/c:1"),
+            "env": .object(["MONGODB_URL": .string("mongodb://zeta-db:27017/app")])])),
+    ])
+    let map = FoldMap.make(try sketch.crease(kind: .full, previous: nil))
+    let nodes = Dictionary(uniqueKeysWithValues: map.nodes.map { ($0.id, $0) })
+    #expect(FoldMap.crossings(map.edges, nodes: nodes, rows: nodes.mapValues(\.row)) == 0)
+}
+
+@Test func crossingsAreCountedBetweenSegments() {
+    func node(_ id: String, _ column: Int) -> FoldMap.Node {
+        var node = FoldMap.Node(id: id, kind: .service, name: id)
+        node.column = column
+        return node
+    }
+    let nodes = ["a": node("a", 0), "b": node("b", 0), "c": node("c", 1), "d": node("d", 1)]
+    let edges = [FoldMap.Edge(id: "1", from: "a", to: "d", kind: .network), FoldMap.Edge(id: "2", from: "b", to: "c", kind: .network)]
+    #expect(FoldMap.crossings(edges, nodes: nodes, rows: ["a": 0, "b": 1, "c": 0, "d": 1]) == 1)
+    #expect(FoldMap.crossings(edges, nodes: nodes, rows: ["a": 0, "b": 1, "c": 1, "d": 0]) == 0)
+}
+
+private func hub(_ leaves: Int) throws -> CreasePattern {
+    // Un service central relié à toutes ses bases : une étoile se lit mieux que des colonnes.
+    var facets = (0..<leaves).map { FacetSketch(kind: .container, name: "db\($0)", spec: .object(["image": .string("postgres:17")])) }
+    let env = Dictionary(uniqueKeysWithValues: (0..<leaves).map { ("DB\($0)_URL", JSONValue.string("postgres://db\($0):5432/app")) })
+    facets.append(FacetSketch(kind: .container, name: "api", spec: .object(["image": .string("acme/api:1"), "env": .object(env)])))
+    return try Sketch(facets: facets).crease(kind: .full, previous: nil)
+}
+
+@Test func everyArrangementPlacesCardsWithoutOverlap() throws {
+    let map = FoldMap.make(try shop())
+    for arrangement in FoldMap.Arrangement.allCases {
+        let shaped = map.arranged(arrangement).map
+        #expect(shaped.nodes.count == map.nodes.count)
+        for a in shaped.nodes {
+            for b in shaped.nodes where a.id < b.id {
+                let sa = FoldMap.cardSize(a.kind), sb = FoldMap.cardSize(b.kind)
+                let apart = a.x + sa.width <= b.x || b.x + sb.width <= a.x || a.y + sa.height <= b.y || b.y + sb.height <= a.y
+                #expect(apart, "\(arrangement) : \(a.name) chevauche \(b.name)")
+            }
+            #expect(a.x >= 0 && a.y >= 0)
+        }
+    }
+}
+
+@Test func automaticArrangementKeepsTheLeastClutteredShape() throws {
+    let map = FoldMap.make(try hub(9))
+    let automatic = map.arranged(.automatic)
+    let scores = FoldMap.Arrangement.allCases.filter { $0 != .automatic }.map { map.arranged($0).map.clutter() }
+    #expect(automatic.map.clutter() <= (scores.min() ?? 0) / 0.85 + 0.001)
+    // Petit projet : colonnes.
+    #expect(FoldMap.make(try hub(2)).arranged(.automatic).chosen == .columns)
+}

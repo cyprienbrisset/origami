@@ -64,10 +64,11 @@ Supprimer `~/.origami/data/disk.img` efface toutes les images, tous les conteneu
 | Élément | Valeur |
 |---|---|
 | Type | Mot de passe générique |
-| Service | `dev.origami.secrets.<projet>` |
-| Compte | Nom du secret (`db-password`) |
-| Libellé | `Origami — <projet> — <nom>` |
-| Accessibilité | Après déverrouillage, sur cet appareil seulement |
+| Service | `dev.origami.vault` |
+| Compte | Nom du projet |
+| Libellé | `Origami — secrets de <projet>` |
+| Contenu | Tous les secrets du projet (nom → valeur) |
+| Programmes autorisés | L'app Origami et sa commande `origami` intégrée |
 
 Les valeurs s'enregistrent avec `origami secret set <nom>` et ne sont jamais écrites ailleurs. Voir [Secrets](/concepts/secrets).
 

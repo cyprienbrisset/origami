@@ -12,6 +12,9 @@ struct GraphView: View {
     @Environment(FoldingTable.self) private var table
     @Environment(EngineDesk.self) private var desk
     @State private var selected: String?
+    /// Carte en cours de déplacement et son décalage (les liens la suivent en direct).
+    @State private var dragging: String?
+    @State private var dragOffset: CGSize = .zero
 
     /// Marge autour de la grille du noyau.
     static let inset = CGPoint(x: 40, y: 56)
@@ -23,13 +26,21 @@ struct GraphView: View {
             let full = FoldMap.make(pattern, revisions: revisions(sheet))
             let visible = Self.withoutSecrets(full)
             // Grand projet : plan par familles, données partagées à part. Petit projet : colonnes.
-            let board = Self.board(visible)
-            let map = board?.map ?? Self.compact(visible)
+            // Forme du schéma : automatique (la moins encombrée de colonnes, étoile, cercle, constellation),
+            // ou choisie pour le projet. Grand projet en automatique : plan par familles.
+            let shape = table.arrangement(of: sheet)
+            let board = shape == .automatic ? Self.board(visible) : nil
+            let arranged = board.map { ($0.map, FoldMap.Arrangement.columns) } ?? visible.arranged(shape, columns: Self.compact(visible))
+            // Cartes placées à la main (gardées dans le catalogue, par projet), puis carte en cours de déplacement.
+            let layout = table.layout(of: sheet).filter { $0.key != FoldingTable.arrangementKey }
+            let map = Self.moving(Self.placed(arranged.0, layout: layout), node: dragging, by: dragOffset)
+            let free = arranged.1 != .columns
             let current = selected ?? map.nodes.first(where: { $0.kind == .service })?.id
                 ?? map.nodes.first(where: { $0.kind == .datastore })?.id
             GeometryReader { proxy in
                 HStack(spacing: 0) {
-                    canvas(map, pattern: pattern, sheet: sheet, current: current, board: board)
+                    canvas(map, pattern: pattern, sheet: sheet, current: current, board: board, layout: layout,
+                           shape: shape, chosen: arranged.1, free: free)
                     if proxy.size.width >= 700, let node = map.nodes.first(where: { $0.id == current }),
                        node.kind == .service || node.kind == .datastore {
                         Divider()
@@ -48,15 +59,17 @@ struct GraphView: View {
 
     // MARK: Carte
 
-    private func canvas(_ map: FoldMap, pattern: CreasePattern, sheet: Sheet, current: String?, board: Board?) -> some View {
+    private func canvas(_ map: FoldMap, pattern: CreasePattern, sheet: Sheet, current: String?, board: Board?,
+                        layout: [String: LayoutPoint], shape: FoldMap.Arrangement, chosen: FoldMap.Arrangement, free: Bool) -> some View {
         let size = CGSize(width: map.width + FoldMap.columnWidth + Self.inset.x * 2, height: map.height + FoldMap.rowHeight + Self.inset.y * 2)
-        let groups = board == nil ? repositoryGroups(map, sheet: sheet) : []
+        let groups = board == nil && !free ? repositoryGroups(map, sheet: sheet) : []
         // La carte s'ajuste à la largeur disponible (jamais agrandie) : tout le schéma d'un coup d'œil.
         return GeometryReader { proxy in
             // Lisible avant tout : au-dessous de 75 %, on fait défiler plutôt que de rétrécir encore.
             let scale = min(1, max(0.75, (proxy.size.width - 16) / size.width))
             ScrollView([.horizontal, .vertical]) {
-                mapContent(map, pattern: pattern, sheet: sheet, current: current, size: size, groups: groups, board: board)
+                mapContent(map, pattern: pattern, sheet: sheet, current: current, size: size, groups: groups, board: board,
+                           layout: layout, free: free)
                     .scaleEffect(scale, anchor: .topLeading)
                     .frame(width: size.width * scale, height: size.height * scale, alignment: .topLeading)
                     .frame(minWidth: proxy.size.width, minHeight: proxy.size.height, alignment: .topLeading)
@@ -64,11 +77,39 @@ struct GraphView: View {
         }
         .background { DotGrid() }
         .safeAreaInset(edge: .top, spacing: 0) { PressStrip().padding(.bottom, 10) }
-        .safeAreaInset(edge: .bottom, spacing: 0) { legend }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            HStack(spacing: 12) {
+                legend
+                Menu {
+                    ForEach(FoldMap.Arrangement.allCases, id: \.self) { option in
+                        Button {
+                            table.setArrangement(option, in: sheet)
+                        } label: {
+                            if option == shape { Label(option.title, systemImage: "checkmark") } else { Text(option.title) }
+                        }
+                    }
+                } label: {
+                    Text(shape == .automatic ? "Forme : automatique (\(chosen.title.lowercased()))" : "Forme : \(shape.title.lowercased())")
+                        .font(.system(size: 11.5))
+                }
+                .menuStyle(.borderlessButton)
+                .fixedSize()
+                .help("Colonnes pour un flux d'appels, étoile autour d'un service central, cercle, constellation pour un maillage dense. Automatique : la forme dont les liens se croisent le moins.")
+                if !layout.isEmpty {
+                    Button("Disposition automatique") {
+                        for node in layout.keys { table.setLayout(nil, node: node, in: sheet) }
+                    }
+                    .buttonStyle(.borderless)
+                    .font(.system(size: 11.5))
+                    .help("Remettre toutes les cartes déplacées à la main à leur place automatique.")
+                    .padding(.trailing, 16)
+                }
+            }
+        }
     }
 
     private func mapContent(_ map: FoldMap, pattern: CreasePattern, sheet: Sheet, current: String?, size: CGSize,
-                            groups: [RepositoryFrame.Group], board: Board?) -> some View {
+                            groups: [RepositoryFrame.Group], board: Board?, layout: [String: LayoutPoint], free: Bool) -> some View {
         Group {
             ZStack(alignment: .topLeading) {
                 // Bandes des familles (plan des grands projets).
@@ -89,7 +130,12 @@ struct GraphView: View {
                         guard let from = map.nodes.first(where: { $0.id == edge.from }),
                               let to = map.nodes.first(where: { $0.id == edge.to }) else { continue }
                         var path = Path()
-                        if board != nil, abs(from.y - to.y) > 60 {
+                        if free {
+                            // Étoile, cercle, constellation : trait droit d'un bord de carte à l'autre.
+                            let (start, end) = borders(from, to)
+                            path.move(to: start)
+                            path.addLine(to: end)
+                        } else if board != nil, abs(from.y - to.y) > 60 {
                             // Plan en bandes : d'une bande à l'autre, le fil part du bas et arrive en haut.
                             let (upper, lower) = from.y < to.y ? (from, to) : (to, from)
                             let top = center(upper), bottom = center(lower)
@@ -127,7 +173,7 @@ struct GraphView: View {
                             .foregroundStyle(Self.color(edge.kind))
                             .padding(.horizontal, 4)
                             .background(Kami.board)
-                            .position(labelPoint(from, to, board: board))
+                            .position(free ? Self.middle(borders(from, to)) : labelPoint(from, to, board: board))
                     }
                 }
                 ForEach(map.nodes) { node in
@@ -137,10 +183,60 @@ struct GraphView: View {
                         .frame(width: Self.cardSize(node).width, height: Self.cardSize(node).height)
                         .position(center(node))
                         .onTapGesture { if node.kind == .service || node.kind == .datastore { selected = node.id } }
+                        // Glisser une carte la déplace ; sa place est gardée avec le projet.
+                        .gesture(DragGesture(minimumDistance: 3, coordinateSpace: .named("carte"))
+                            .onChanged { value in
+                                dragging = node.id
+                                dragOffset = value.translation
+                            }
+                            .onEnded { value in
+                                let x = node.x - dragOffset.width + value.translation.width
+                                let y = node.y - dragOffset.height + value.translation.height
+                                table.setLayout(LayoutPoint(x: max(0, (x / 10).rounded() * 10), y: max(0, (y / 10).rounded() * 10)),
+                                                node: node.id, in: sheet)
+                                dragging = nil
+                                dragOffset = .zero
+                            })
+                        .contextMenu {
+                            if layout[node.id] != nil {
+                                Button("Remettre à sa place automatique") { table.setLayout(nil, node: node.id, in: sheet) }
+                            }
+                        }
                 }
             }
             .frame(width: size.width, height: size.height, alignment: .topLeading)
+            .coordinateSpace(name: "carte")
         }
+    }
+
+    /// Cartes placées à la main : leur position remplace la disposition automatique, et la carte
+    /// s'agrandit pour les contenir.
+    static func placed(_ map: FoldMap, layout: [String: LayoutPoint]) -> FoldMap {
+        guard !layout.isEmpty else { return map }
+        var map = map
+        for index in map.nodes.indices {
+            if let point = layout[map.nodes[index].id] {
+                map.nodes[index].x = point.x
+                map.nodes[index].y = point.y
+            }
+        }
+        return fitted(map)
+    }
+
+    /// Carte en cours de déplacement, décalée sans être enregistrée.
+    static func moving(_ map: FoldMap, node: String?, by offset: CGSize) -> FoldMap {
+        guard let node, let index = map.nodes.firstIndex(where: { $0.id == node }) else { return map }
+        var map = map
+        map.nodes[index].x = max(0, map.nodes[index].x + offset.width)
+        map.nodes[index].y = max(0, map.nodes[index].y + offset.height)
+        return fitted(map)
+    }
+
+    private static func fitted(_ map: FoldMap) -> FoldMap {
+        var map = map
+        map.width = max(map.width, map.nodes.map(\.x).max() ?? 0)
+        map.height = max(map.height, map.nodes.map(\.y).max() ?? 0)
+        return map
     }
 
     /// Le schéma montre l'architecture, pas les secrets : ni leurs cartes, ni leurs liens.
@@ -330,6 +426,23 @@ struct GraphView: View {
         }
         let start = anchor(from, right: true), end = anchor(to, right: false)
         return CGPoint(x: (start.x + end.x) / 2, y: (start.y + end.y) / 2 - 9)
+    }
+
+    /// Points où le trait entre deux cartes quitte la première et touche la seconde.
+    private func borders(_ from: FoldMap.Node, _ to: FoldMap.Node) -> (CGPoint, CGPoint) {
+        let a = center(from), b = center(to)
+        let dx = b.x - a.x, dy = b.y - a.y
+        func exit(_ node: FoldMap.Node, sign: CGFloat) -> CGPoint {
+            let size = Self.cardSize(node)
+            let scale = min(dx == 0 ? .infinity : size.width / 2 / abs(dx), dy == 0 ? .infinity : size.height / 2 / abs(dy))
+            let origin = sign > 0 ? a : b
+            return CGPoint(x: origin.x + sign * dx * scale, y: origin.y + sign * dy * scale)
+        }
+        return (exit(from, sign: 1), exit(to, sign: -1))
+    }
+
+    static func middle(_ points: (CGPoint, CGPoint)) -> CGPoint {
+        CGPoint(x: (points.0.x + points.1.x) / 2, y: (points.0.y + points.1.y) / 2 - 9)
     }
 
     private func anchor(_ node: FoldMap.Node, right: Bool) -> CGPoint {

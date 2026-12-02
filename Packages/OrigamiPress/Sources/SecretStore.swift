@@ -9,23 +9,112 @@ public protocol SecretStore: Sendable {
     func store(_ value: String, project: String, name: String) throws
 }
 
-/// Coffre adossé au Keychain de l'utilisateur (mots de passe génériques,
-/// service `dev.origami.secrets.<projet>`, compte `<nom du secret>`).
+/// Coffre adossé au Keychain de l'utilisateur : un seul élément par projet (mot de passe générique,
+/// service `dev.origami.vault`, compte `<projet>`), qui contient tous ses secrets.
+///
+/// macOS demande l'autorisation d'accès par élément et par programme. Un élément par secret, c'était
+/// une fenêtre par secret, et à chaque démarrage : l'app devenait inutilisable sur un projet à
+/// quarante secrets. Désormais :
+/// - un seul élément par projet, lu une fois par processus puis gardé en mémoire ;
+/// - à sa création, l'élément autorise d'emblée l'app Origami et sa commande `origami` intégrée,
+///   en plus du programme qui l'écrit : ni l'une ni l'autre n'a de fenêtre à afficher.
+/// Les éléments de l'ancien format (service `dev.origami.secrets.<projet>`, un par secret) sont
+/// encore lus, puis recopiés dans le coffre du projet.
 public struct KeychainSecretStore: SecretStore {
     public init() {}
 
-    private func query(project: String, name: String) -> [String: Any] {
-        [
+    static let vaultService = "dev.origami.vault"
+
+    public func value(project: String, name: String) throws -> String? {
+        if let value = try VaultCache.shared.vault(project)[name] { return value }
+        // Absent du coffre gardé en mémoire : peut-être ajouté depuis par la CLI ou l'app, on relit.
+        if let value = try VaultCache.shared.vault(project, refresh: true)[name] { return value }
+        // Ancien format : lu une fois, puis recopié dans le coffre du projet.
+        guard let legacy = try Self.legacyValue(project: project, name: name) else { return nil }
+        try? store(legacy, project: project, name: name)
+        return legacy
+    }
+
+    public func store(_ value: String, project: String, name: String) throws {
+        var vault = try VaultCache.shared.vault(project)
+        vault[name] = value
+        try Self.write(vault, project: project)
+        VaultCache.shared.set(vault, for: project)
+    }
+
+    // MARK: Keychain
+
+    static func read(project: String) throws -> [String: String] {
+        let request: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: vaultService,
+            kSecAttrAccount as String: project,
+            kSecReturnData as String: true,
+            kSecMatchLimit as String: kSecMatchLimitOne,
+        ]
+        var result: CFTypeRef?
+        let status = SecItemCopyMatching(request as CFDictionary, &result)
+        if status == errSecItemNotFound { return [:] }
+        guard status == errSecSuccess, let data = result as? Data else {
+            throw OrigamiError.storage("lecture des secrets de « \(project) » dans le Keychain impossible (\(status))")
+        }
+        return (try? JSONDecoder().decode([String: String].self, from: data)) ?? [:]
+    }
+
+    static func write(_ vault: [String: String], project: String) throws {
+        let data = try JSONEncoder().encode(vault)
+        let base: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: vaultService,
+            kSecAttrAccount as String: project,
+        ]
+        var status = SecItemUpdate(base as CFDictionary, [kSecValueData as String: data] as CFDictionary)
+        if status == errSecItemNotFound {
+            var item = base
+            item[kSecValueData as String] = data
+            item[kSecAttrLabel as String] = "Origami — secrets de \(project)"
+            if let access = trustedAccess(label: "Origami — secrets de \(project)") { item[kSecAttrAccess as String] = access }
+            status = SecItemAdd(item as CFDictionary, nil)
+        }
+        guard status == errSecSuccess else {
+            throw OrigamiError.storage("enregistrement des secrets de « \(project) » dans le Keychain impossible (\(status))")
+        }
+    }
+
+    /// Programmes autorisés d'emblée : celui qui écrit, l'app Origami et sa commande intégrée
+    /// (`Contents/MacOS/Origami`, `Contents/Helpers/origami`), retrouvés depuis le programme courant.
+    static func trustedAccess(label: String) -> SecAccess? {
+        var trusted: [SecTrustedApplication] = []
+        for path in trustedPaths() {
+            var application: SecTrustedApplication?
+            if SecTrustedApplicationCreateFromPath(path, &application) == errSecSuccess, let application {
+                trusted.append(application)
+            }
+        }
+        var access: SecAccess?
+        guard SecAccessCreate(label as CFString, trusted as CFArray, &access) == errSecSuccess else { return nil }
+        return access
+    }
+
+    static func trustedPaths() -> [String] {
+        let executable = URL(fileURLWithPath: CommandLine.arguments.first ?? "").resolvingSymlinksInPath()
+        var paths = [Bundle.main.executablePath ?? executable.path]
+        // Dans l'app (Contents/MacOS ou Contents/Helpers) : les deux programmes du paquet.
+        let contents = executable.deletingLastPathComponent().deletingLastPathComponent()
+        if contents.lastPathComponent == "Contents" {
+            paths += [contents.appendingPathComponent("MacOS/Origami").path, contents.appendingPathComponent("Helpers/origami").path]
+        }
+        return Array(Set(paths)).filter { FileManager.default.isExecutableFile(atPath: $0) }.sorted()
+    }
+
+    static func legacyValue(project: String, name: String) throws -> String? {
+        let request: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: "dev.origami.secrets.\(project)",
             kSecAttrAccount as String: name,
+            kSecReturnData as String: true,
+            kSecMatchLimit as String: kSecMatchLimitOne,
         ]
-    }
-
-    public func value(project: String, name: String) throws -> String? {
-        var request = query(project: project, name: name)
-        request[kSecReturnData as String] = true
-        request[kSecMatchLimit as String] = kSecMatchLimitOne
         var result: CFTypeRef?
         let status = SecItemCopyMatching(request as CFDictionary, &result)
         if status == errSecItemNotFound { return nil }
@@ -34,21 +123,23 @@ public struct KeychainSecretStore: SecretStore {
         }
         return String(decoding: data, as: UTF8.self)
     }
+}
 
-    public func store(_ value: String, project: String, name: String) throws {
-        let data = Data(value.utf8)
-        let base = query(project: project, name: name)
-        var status = SecItemUpdate(base as CFDictionary, [kSecValueData as String: data] as CFDictionary)
-        if status == errSecItemNotFound {
-            var item = base
-            item[kSecValueData as String] = data
-            item[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
-            item[kSecAttrLabel as String] = "Origami — \(project) — \(name)"
-            status = SecItemAdd(item as CFDictionary, nil)
-        }
-        guard status == errSecSuccess else {
-            throw OrigamiError.storage("enregistrement du secret « \(name) » dans le Keychain impossible (\(status))")
-        }
+/// Coffres déjà lus par ce processus : le Keychain n'est interrogé qu'une fois par projet.
+final class VaultCache: @unchecked Sendable {
+    static let shared = VaultCache()
+    private let lock = NSLock()
+    private var vaults: [String: [String: String]] = [:]
+
+    func vault(_ project: String, refresh: Bool = false) throws -> [String: String] {
+        if !refresh, let cached = lock.withLock({ vaults[project] }) { return cached }
+        let vault = try KeychainSecretStore.read(project: project)
+        lock.withLock { vaults[project] = vault }
+        return vault
+    }
+
+    func set(_ vault: [String: String], for project: String) {
+        lock.withLock { vaults[project] = vault }
     }
 }
 

@@ -55,19 +55,19 @@ Une valeur vide est refusée. Relancer la commande remplace la valeur.
 
 ## Où sont rangées les valeurs
 
+Tous les secrets d'un projet tiennent dans **un seul élément** du trousseau macOS :
+
 | Attribut du trousseau | Valeur |
 |---|---|
 | Type | mot de passe générique |
-| Service | `dev.origami.secrets.<projet>` |
-| Compte | nom du secret |
-| Libellé | `Origami — <projet> — <nom>` |
-| Accessibilité | seulement quand la session est déverrouillée, sur cet appareil |
+| Service | `dev.origami.vault` |
+| Compte | nom du projet |
+| Libellé | `Origami — secrets de <projet>` |
+| Contenu | les secrets du projet (nom → valeur), jamais écrits ailleurs |
 
-Les secrets sont propres à un projet, et partagés par toutes ses branches. Vous pouvez les consulter ou les supprimer dans l'app Trousseau d'accès en cherchant `dev.origami.secrets`.
+macOS demande l'autorisation d'accès par élément et par programme. Un seul élément par projet, lu une fois puis gardé en mémoire par le programme, évite une fenêtre par secret et par action. À sa création, l'élément autorise d'emblée l'app Origami et sa commande `origami` intégrée : ni l'une ni l'autre n'a de fenêtre à afficher. Un autre programme (une CLI recompilée, par exemple) le demande une fois ; « Toujours autoriser » s'en souvient.
 
-```bash
-security find-generic-password -s dev.origami.secrets.shop -a db-password -w
-```
+Les secrets sont propres à un projet, et partagés par toutes ses branches. Les secrets de l'ancien format (un élément par secret, service `dev.origami.secrets.<projet>`) sont encore lus, puis recopiés dans l'élément du projet.
 
 ## Secrets manquants
 

@@ -54,7 +54,7 @@ Un port n'est relayé que si les deux adresses de boucle locale sont libres. Un 
 ## Les secrets
 
 - Les configurations, les commits, le diff, l'audit et les sorties de la CLI ne contiennent que des **noms** : `secret:db-password`.
-- Les valeurs sont dans le **trousseau macOS** (service `dev.origami.secrets.<projet>`, compte `<nom>`), accessibles seulement quand la session est déverrouillée, et jamais synchronisées vers un autre appareil.
+- Les valeurs sont dans le **trousseau macOS** (un élément par projet : service `dev.origami.vault`, compte `<projet>`), dans le trousseau de session, jamais synchronisé vers un autre appareil. L'élément n'autorise sans demande que l'app Origami et sa commande intégrée ; tout autre programme doit être autorisé par vous.
 - Une ressource `secretReference` ne peut pas contenir de clé `value`, `data` ou `stringData`, à quelque profondeur que ce soit : la validation la refuse.
 - Les valeurs sont résolues au moment du démarrage et transmises au conteneur comme variables d'environnement ou arguments. Elles sont donc visibles par qui peut inspecter le conteneur dans la VM, c'est-à-dire vous.
 

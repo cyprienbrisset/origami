@@ -129,7 +129,7 @@ rm -rf ~/.origami                                            # VM, disque de don
 rm -f ~/Library/Application\ Support/Origami/portfolio.sqlite*   # projets, branches, commits
 ```
 
-Les secrets restent dans le trousseau, sous les services `dev.origami.secrets.<projet>` : supprimez-les avec Trousseaux d'accès si besoin. Si vous aviez créé le contexte Docker `origami`, retirez-le avec `docker context rm origami`.
+Les secrets restent dans le trousseau, sous le service `dev.origami.vault` (un élément par projet) : supprimez-les avec Trousseaux d'accès si besoin. Si vous aviez créé le contexte Docker `origami`, retirez-le avec `docker context rm origami`.
 
 ::: danger
 `~/.origami/data/disk.img` contient vos images, conteneurs et volumes. Le supprimer efface leurs données.
