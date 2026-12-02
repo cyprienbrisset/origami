@@ -294,15 +294,15 @@ struct SecretCommand: ParsableCommand {
             discussion: """
             Chaque secret référencé par la branche active (secret:<nom>) prend la valeur de son nom en \
             majuscules (db-password → DB_PASSWORD), sinon celle de la variable qui l'utilise dans la \
-            configuration : ce second cas est à confirmer (--yes, ou question dans un terminal), puisque c'est la \
-            configuration qui désigne la variable. Un secret déjà renseigné est conservé, sauf avec --overwrite. \
-            Aucune valeur n'est affichée : seulement « secret ← VARIABLE ».
+            configuration (signalée). La liste « secret ← VARIABLE » est toujours affichée et l'import entier est \
+            à confirmer (--yes, ou question dans un terminal) : c'est la configuration qui choisit les secrets. \
+            Un secret déjà renseigné est conservé, sauf avec --overwrite. Aucune valeur n'est affichée.
             """
         )
         @OptionGroup var workspace: Workspace
         @Argument(help: "Fichier .env (KEY=valeur).") var file: String
         @Flag(name: .customLong("dry-run"), help: "Lister ce qui serait renseigné, sans rien enregistrer.") var dryRun = false
-        @Flag(name: .long, help: "Accepter les variables désignées par la configuration (autres que le nom canonique).") var yes = false
+        @Flag(name: .long, help: "Enregistrer sans demander confirmation (la liste secret ← VARIABLE est toujours affichée).") var yes = false
         @Flag(name: .long, help: "Remplacer aussi les secrets déjà renseignés.") var overwrite = false
 
         func run() throws {
@@ -314,19 +314,24 @@ struct SecretCommand: ParsableCommand {
             let plan = SecretImport.plan(for: [try origamist.pattern(at: flap.name, in: sheet)], from: values)
             let store = KeychainSecretStore()
             let scope = PressPlan.dns(sheet.name)
-            var accepted = Swift.Set(plan.values.keys).subtracting(plan.unusual)
-            if !plan.unusual.isEmpty {
-                print("Variables désignées par la configuration de \(flap.name), et non par le nom du secret :")
-                for name in plan.unusual { print("  \(name) ← \(plan.sources[name] ?? "?")") }
-                if yes {
-                    accepted.formUnion(plan.unusual)
-                } else if !dryRun, isatty(STDIN_FILENO) != 0 {
-                    print("Les reprendre ? [o/N] ", terminator: "")
-                    if ["o", "oui", "y", "yes"].contains((readLine() ?? "").lowercased()) { accepted.formUnion(plan.unusual) }
-                } else if !dryRun {
-                    print(Style.dim("  (non reprises : --yes pour les accepter)"))
+            // La configuration choisit les secrets, donc les variables du fichier qui seront reprises :
+            // la liste entière est montrée, puis confirmée (question dans un terminal, ou --yes).
+            func clean(_ text: String) -> String { Style.cleanLine(String(text.prefix(80))) }
+            print("Secrets de \(clean(flap.name)) repris de \(clean((file as NSString).lastPathComponent)) :")
+            for name in plan.values.keys.sorted() {
+                let unusual = plan.unusual.contains(name)
+                print("  \(clean(name)) ← \(clean(plan.sources[name] ?? "?"))" + (unusual ? Style.yellow("  (variable désignée par la configuration)") : ""))
+            }
+            var confirmed = yes || dryRun
+            if !confirmed, !plan.values.isEmpty {
+                if isatty(STDIN_FILENO) != 0 {
+                    print("Enregistrer ces \(plan.values.count) secret(s) dans le trousseau ? [o/N] ", terminator: "")
+                    confirmed = ["o", "oui", "y", "yes"].contains((readLine() ?? "").lowercased())
+                } else {
+                    print(Style.dim("Rien d'enregistré sans confirmation : relancez avec --yes."))
                 }
             }
+            let accepted = confirmed ? Swift.Set(plan.values.keys) : []
             var written = 0, kept = 0
             for name in plan.values.keys.sorted() {
                 let source = plan.sources[name] ?? "?"
@@ -334,14 +339,14 @@ struct SecretCommand: ParsableCommand {
                 let existing = (try store.value(project: scope, name: name)).map { !$0.isEmpty } ?? false
                 if existing && !overwrite {
                     kept += 1
-                    print(Style.dim("  = \(name) ← \(source)  déjà renseigné, conservé (--overwrite pour le remplacer)"))
+                    print(Style.dim("  = \(Style.cleanLine(name)) ← \(Style.cleanLine(source))  déjà renseigné, conservé (--overwrite pour le remplacer)"))
                     continue
                 }
                 if !dryRun { try store.store(plan.values[name]!, project: scope, name: name) }
                 written += 1
-                print(Style.green(dryRun ? "  · " : existing ? "  ↻ " : "  ✓ ") + "\(name) ← \(source)" + (existing ? Style.dim("  remplacé") : ""))
+                print(Style.green(dryRun ? "  · " : existing ? "  ↻ " : "  ✓ ") + "\(Style.cleanLine(name)) ← \(Style.cleanLine(source))" + (existing ? Style.dim("  remplacé") : ""))
             }
-            for name in plan.missing { print(Style.dim("  – \(name)  absent du fichier")) }
+            for name in plan.missing { print(Style.dim("  – \(Style.cleanLine(name))  absent du fichier")) }
             print("\(written) secret(s) \(dryRun ? "à renseigner" : "renseigné(s)"), \(kept) conservé(s), \(plan.missing.count) absent(s) du fichier.")
         }
     }
