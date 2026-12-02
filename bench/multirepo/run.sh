@@ -1,15 +1,21 @@
 #!/bin/bash
-# Bench Origami contre OrbStack, piloté par l'infrastructure locale de WakaStart
-# (tools/ws-tools-local/docker-compose.yml : 2 Postgres, Mongo, Valkey, Sentinel, RustFS, Keycloak).
+# Bench Origami contre un moteur de référence, piloté par l'infrastructure locale d'un projet
+# multi-dépôts réel (docker-compose.yml du dépôt d'outils : 2 Postgres, Mongo, Valkey, Sentinel, RustFS, Keycloak).
 #
-#   bench/wakastart/run.sh origami|orbstack <dossier de travail>
+#   bench/multirepo/run.sh origami|reference <dossier de travail>
 #
-# Le dossier de travail contient une COPIE de ws-tools-local (Sentinel réécrit sa configuration :
-# le dépôt d'origine n'est jamais touché) et, pour Origami, le catalogue bench.db (projet wsbench,
+# Le moteur de référence (tout moteur qui expose l'API Docker) se décrit par l'environnement :
+#   REF_SOCKET   socket Docker du moteur ;
+#   REF_START    commande qui le démarre, REF_STOP celle qui l'arrête ;
+#   REF_PROCESS  motifs pgrep de ses processus sur le Mac (séparés par « | ») ;
+#   REF_DATA     dossier de ses données sur le Mac (disque consommé).
+#
+# Le dossier de travail contient une COPIE du dépôt d'outils, dans « $STACK » (Sentinel réécrit sa configuration :
+# le dépôt d'origine n'est jamais touché) et, pour Origami, le catalogue bench.db (projet mrbench,
 # importé de cette copie, secret kc-db-password renseigné). Les mesures sont ajoutées en JSON
 # (une ligne par mesure) à <dossier>/results-<moteur>.jsonl.
 #
-# Les deux moteurs sont réglés à l'identique avant l'appel (8 Gio, 8 CPU, OrbStack sans Kubernetes)
+# Les deux moteurs sont réglés à l'identique avant l'appel (8 Gio, 8 CPU, sans Kubernetes)
 # et tournent l'un après l'autre : un seul moteur démarré à la fois.
 #
 # Scénario :
@@ -19,7 +25,7 @@
 #   4. mémoire après 90 s (Mac : empreinte des processus du moteur ; VM : mémoire utilisée) ;
 #   5. 2 M de lignes dans Postgres, puis une branche qui part de ces données (f1 modifie Postgres) ;
 #   6. trois branches en marche (f2 modifie Keycloak) : conteneurs, mémoire ;
-#   7. f1 et f2 mises en pause (OrbStack : docker pause ; Origami : origami sleep) : mémoire ;
+#   7. f1 et f2 mises en pause (référence : docker pause ; Origami : origami sleep) : mémoire ;
 #   8. disque consommé sur le Mac.
 set -euo pipefail
 
@@ -28,6 +34,7 @@ WORK=$2
 ORIGAMI_BIN=${ORIGAMI_BIN:-$(cd "$(dirname "$0")/../.." && pwd)/.build/debug/origami}
 ENGINE_BIN=${ENGINE_BIN:-$(cd "$(dirname "$0")/../.." && pwd)/.build/debug/origami-engine}
 RESULTS="$WORK/results-$ENGINE.jsonl"
+STACK=${STACK:-dev-stack}
 ROWS=${ROWS:-2000000}
 : > "$RESULTS"
 
@@ -48,7 +55,7 @@ case $ENGINE in
         export DOCKER_HOST="unix://$HOME/.origami/run/docker.sock"
         codesign -d --entitlements - "$ENGINE_BIN" 2>&1 | grep -q virtualization \
             || { echo "moteur non signé : ./scripts/build-engine.sh" >&2; exit 1; }
-        export ORIGAMI_PORTFOLIO="$WORK/bench.db" ORIGAMI_PROJECT=wsbench
+        export ORIGAMI_PORTFOLIO="$WORK/bench.db" ORIGAMI_PROJECT=mrbench
         o() { "$ORIGAMI_BIN" "$@"; }
         engine_pids() { pgrep -f "origami-engine run"; pgrep -f "com.apple.Virtualization.VirtualMachine"; }
         disk_kb() { du -sk "$HOME/.origami/data" | cut -f1; }
@@ -57,33 +64,34 @@ case $ENGINE in
             [ -f "$HOME/.origami/run/engine.pid" ] && kill -TERM "$(cat "$HOME/.origami/run/engine.pid")" 2>/dev/null || true
             wait_for 60 sh -c '! pgrep -f "origami-engine run"'
         }
-        container() { echo "origami-wsbench-$1-$2"; } # branche service
+        container() { echo "origami-mrbench-$1-$2"; } # branche service
         # Catalogue neuf à chaque passage (le secret kc-db-password reste dans le trousseau).
         rm -f "$WORK"/bench.db*
-        o import "$WORK/ws-tools-local" --project wsbench --allow-host-mounts >/dev/null
+        o import "$WORK/$STACK" --project mrbench --allow-host-mounts >/dev/null
         reset() {
-            docker ps -aq --filter name=origami-wsbench | xargs docker rm -f >/dev/null 2>&1 || true
-            docker volume ls -q | grep wsbench | xargs docker volume rm >/dev/null 2>&1 || true
+            docker ps -aq --filter name=origami-mrbench | xargs docker rm -f >/dev/null 2>&1 || true
+            docker volume ls -q | grep mrbench | xargs docker volume rm >/dev/null 2>&1 || true
         }
         ;;
-    orbstack)
-        export DOCKER_HOST="unix://$HOME/.orbstack/run/docker.sock"
-        engine_pids() { pgrep -f "OrbStack Helper"; pgrep -f "com.apple.Virtualization.VirtualMachine"; pgrep -x vmgr; }
-        disk_kb() { du -sk "$HOME/Library/Group Containers/HUAQ24HBR6.dev.orbstack/data" | cut -f1; }
-        start_engine() { orb start >/dev/null; }
-        stop_engine() { orb stop >/dev/null 2>&1 || true; }
-        container() { echo "ws-$1-$2-1"; }
+    reference)
+        : "${REF_SOCKET:?REF_SOCKET : socket Docker du moteur de référence}" "${REF_START:?REF_START}" "${REF_STOP:?REF_STOP}" "${REF_PROCESS:?REF_PROCESS}"
+        export DOCKER_HOST="unix://$REF_SOCKET"
+        engine_pids() { IFS='|' read -ra patterns <<< "$REF_PROCESS"; for p in "${patterns[@]}"; do pgrep -f "$p"; done; }
+        disk_kb() { du -sk "${REF_DATA:-/dev/null}" 2>/dev/null | cut -f1; }
+        start_engine() { sh -c "$REF_START" >/dev/null; }
+        stop_engine() { sh -c "$REF_STOP" >/dev/null 2>&1 || true; }
+        container() { echo "mr-$1-$2-1"; }
         # Compose normalisé : sans container_name (sinon deux branches entrent en conflit) ; seule main
         # publie ses ports sur le Mac, comme chez Origami (branche active).
-        docker compose -f "$WORK/ws-tools-local/docker-compose.yml" config --format json > "$WORK/compose.json"
+        docker compose -f "$WORK/$STACK/docker-compose.yml" config --format json > "$WORK/compose.json"
         python3 - "$WORK" <<'EOF'
 import json, sys, copy
 work = sys.argv[1]
 base = json.load(open(f"{work}/compose.json"))
 for service in base["services"].values():
     service.pop("container_name", None)
-# `compose config` écrit les noms complets (ws-tools-local_mongodb-data) : sans les retirer, les trois
-# projets partageraient volumes et réseaux. Retirés, chaque projet a les siens (ws-f1_mongodb-data).
+# `compose config` écrit les noms complets (<dépôt>_mongodb-data) : sans les retirer, les trois
+# projets partageraient volumes et réseaux. Retirés, chaque projet a les siens (mr-f1_mongodb-data).
 for section in ("volumes", "networks"):
     for item in (base.get(section) or {}).values():
         if isinstance(item, dict):
@@ -100,14 +108,14 @@ for branch in ("main", "f1", "f2"):
             service.setdefault("environment", {})["KC_LOG_LEVEL"] = "warn"
     json.dump(doc, open(f"{work}/compose-{branch}.json", "w"))
 EOF
-        compose() { docker compose -p "ws-$1" -f "$WORK/compose-$1.json" --project-directory "$WORK/ws-tools-local" "${@:2}"; }
+        compose() { docker compose -p "mr-$1" -f "$WORK/compose-$1.json" --project-directory "$WORK/$STACK" "${@:2}"; }
         reset() { for b in f2 f1 main; do compose $b down -v >/dev/null 2>&1 || true; done; }
         ;;
-    *) echo "moteur : origami ou orbstack" >&2; exit 2 ;;
+    *) echo "moteur : origami ou reference" >&2; exit 2 ;;
 esac
 
 host_mb() { # mémoire résidente (RSS) cumulée des processus du moteur sur le Mac, en Mio.
-    # RSS et non phys_footprint : chez OrbStack, la mémoire de la VM n'apparaît pas dans l'empreinte.
+    # RSS et non phys_footprint : selon le moteur, la mémoire de la VM n'apparaît pas dans l'empreinte.
     local pids; pids=$(engine_pids | sort -u | paste -sd, -)
     [ -z "$pids" ] && { echo 0; return; }
     ps -o rss= -p "$pids" | awk '{ s += $1 } END { printf "%d", s / 1024 }'
@@ -184,9 +192,9 @@ EOF
     o up f1 >/dev/null
 else
     # Sans copie-à-l'écriture : arrêter la base de main (copie cohérente), copier le volume, relancer.
-    docker volume create ws-f1_postgres-data >/dev/null
+    docker volume create mr-f1_postgres-data >/dev/null
     docker stop "$(container main postgres)" >/dev/null
-    docker run --rm -v ws-main_postgres-data:/from -v ws-f1_postgres-data:/to alpine cp -a /from/. /to/
+    docker run --rm -v mr-main_postgres-data:/from -v mr-f1_postgres-data:/to alpine cp -a /from/. /to/
     docker start "$(container main postgres)" >/dev/null
     compose f1 up -d 2>&1 | grep -iE "error" || true
 fi

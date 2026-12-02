@@ -33,10 +33,10 @@
 | A16 | Suppression d'une branche avec descendants | Non traitée | Une branche est une référence : la supprimer ne supprime pas les commits encore atteignables par d'autres branches. Les objets orphelins sont collectés après la période de rétention | §3.1, §5.4 |
 | A17 | Changements non commités | Non traités | Notion d'**état de travail** : Origami détecte la dérive entre l'environnement vivant et le commit `HEAD` | §3.4 |
 | A18 | Poste de développement | L'équipe développe aujourd'hui sur Mac Intel | Le produit cible Apple Silicon, mais le développement se fait aussi sur Intel : le cœur (domaine, graphe, diff, merge, persistance, CLI) est indépendant de l'architecture ; seules les briques de virtualisation et de stockage dans la VM seront validées sur Apple Silicon | §12.1 |
-| A20 | Positionnement | Le PRD ne décrivait que la fonction de branching | Origami est une **alternative à OrbStack** : runtime local complet (conteneurs compatibles Docker, machines Linux, Kubernetes) dont l'élément différenciant est le versionnement d'environnements façon GitHub (branches, demandes de fusion, vérifications, lien Git, forks). Socle plateforme et logique GitHub ajoutés | §19, §20 |
+| A20 | Positionnement | Le PRD ne décrivait que la fonction de branching | Origami est une **alternative aux moteurs de conteneurs du Mac** : runtime local complet (conteneurs compatibles Docker, machines Linux, Kubernetes) dont l'élément différenciant est le versionnement d'environnements façon GitHub (branches, demandes de fusion, vérifications, lien Git, forks). Socle plateforme et logique GitHub ajoutés | §19, §20 |
 | A21 | Ordre de développement | — | Deux pistes menées en parallèle : interface et client **API Docker**, et **moteur Origami** (VM Virtualization.framework) qui expose cette API | §19.3 |
 | A23 | Mutualisation | — | Les services identiques entre branches tournent une seule fois (pli commun) ; seuls les services divergents sont dupliqués (pli supérieur) | §21 |
-| A22 | Autonomie | Le client pouvait se connecter à OrbStack, Docker Desktop ou Colima | **Origami est 100 % autonome** : aucun moteur tiers, l'application ne parle qu'au moteur Origami | §19.3 |
+| A22 | Autonomie | Le client pouvait se connecter à un moteur tiers (Docker Desktop, Colima…) | **Origami est 100 % autonome** : aucun moteur tiers, l'application ne parle qu'au moteur Origami | §19.3 |
 | A19 | Vocabulaire du code | — | Les types Swift reprennent le vocabulaire de l'origami ; l'interface et la CLI gardent le vocabulaire de Git | §4.5 |
 
 ---
@@ -127,7 +127,7 @@ Le terme « Pod Branching » reste le nom de la fonctionnalité, mais les objets
 
 | Catégorie | Exemples | Limite vis-à-vis d'Origami |
 |-----------|----------|----------------------------|
-| Runtimes locaux de conteneurs sur macOS | Docker Desktop, OrbStack, Colima | Exécutent des conteneurs et des VM, mais ne versionnent pas l'état des environnements |
+| Runtimes locaux de conteneurs sur macOS | Docker Desktop, Colima et autres | Exécutent des conteneurs et des VM, mais ne versionnent pas l'état des environnements |
 | Branching de bases de données | Neon, PlanetScale | Branching limité à la base, côté cloud |
 | Environnements Kubernetes éphémères | vcluster, Signadot, Okteto | Orientés cluster distant ; pas de versionnement local des données ni de merge de configuration |
 | Configuration versionnée | Git + Docker Compose / Helm | Versionne la définition, pas les données ni l'état d'exécution |
@@ -1531,16 +1531,16 @@ Prochaines étapes :
 
 Les prix et les limites de l'offre Free seront fixés après la bêta du jalon M1.
 
-## 19. Socle plateforme : alternative à OrbStack
+## 19. Socle plateforme : alternative aux moteurs existants
 
 ### 19.1 Positionnement
 
-Origami se pose en concurrent direct d'OrbStack, Docker Desktop et Colima sur macOS : un runtime local rapide et léger pour les conteneurs, les machines Linux et Kubernetes. La différence : chaque environnement est **versionné comme un dépôt GitHub** (§20).
+Origami se pose en concurrent direct des moteurs de conteneurs existants sur macOS (Docker Desktop, Colima…) : un runtime local rapide et léger pour les conteneurs, les machines Linux et Kubernetes. La différence : chaque environnement est **versionné comme un dépôt GitHub** (§20).
 
-| Capacité | OrbStack / Docker Desktop | Origami |
+| Capacité | Autres moteurs | Origami |
 |----------|---------------------------|---------|
 | Conteneurs compatibles Docker (CLI, Compose, socket) | Oui | Oui |
-| Machines Linux complètes | OrbStack | Oui |
+| Machines Linux complètes | Certains moteurs | Oui |
 | Kubernetes local | Oui | Oui (k3s) |
 | Domaines locaux et ports | Oui | Oui (`*.origami.internal`) |
 | Branches d'environnement, commits, diff | Non | **Oui** |
@@ -1574,7 +1574,7 @@ Un contrat unique (`ContainerEngine`) est implémenté par deux moteurs :
 | **Client API Docker** (`DockerEngine`) | Côté application : parle l'API Docker Engine exposée par le moteur Origami sur `~/.origami/run/docker.sock` | Piste A |
 | **Moteur Origami** | VM Linux Virtualization.framework embarquée (noyau et système invité construits par Origami), Docker Engine dans la VM, API relayée de la VM vers le socket de l'hôte par vsock, virtiofs | Piste B |
 
-**Origami est 100 % autonome** : il ne s'appuie sur aucun moteur tiers (OrbStack, Docker Desktop, Colima, Lima). L'application ne se connecte qu'au moteur Origami. Le CLI `docker` et Docker Compose de l'utilisateur fonctionnent via le contexte `origami`.
+**Origami est 100 % autonome** : il ne s'appuie sur aucun moteur tiers (Docker Desktop, Colima, Lima ou autre). L'application ne se connecte qu'au moteur Origami. Le CLI `docker` et Docker Compose de l'utilisateur fonctionnent via le contexte `origami`.
 
 ## 20. Logique GitHub
 

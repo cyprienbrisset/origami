@@ -1,16 +1,16 @@
 ---
-description: Questions fréquentes sur Origami - différences avec OrbStack et Docker Desktop, Mac Intel, données, Compose, Kubernetes, agents IA.
+description: Questions fréquentes sur Origami - différences avec les autres moteurs de conteneurs, Mac Intel, données, Compose, Kubernetes, agents IA.
 ---
 
 # FAQ
 
 ## Généralités
 
-### En quoi Origami diffère-t-il d'OrbStack ou de Docker Desktop ?
+### En quoi Origami diffère-t-il des autres moteurs de conteneurs ?
 
 Pour faire tourner des conteneurs, les trois se ressemblent : une VM Linux légère, l'API Docker sur un socket, les ports sur `localhost`, le dossier personnel partagé. Origami ajoute le **versionnement des environnements** :
 
-| Capacité | OrbStack, Docker Desktop | Origami |
+| Capacité | Autres moteurs (Docker Desktop…) | Origami |
 |---|---|---|
 | Conteneurs compatibles Docker (CLI, Compose, socket) | Oui | Oui |
 | Ports sur `localhost`, dossier personnel partagé | Oui | Oui |
@@ -23,13 +23,13 @@ Pour faire tourner des conteneurs, les trois se ressemblent : une VM Linux lég�
 | Machines Linux complètes, Kubernetes local | Oui | Prévu |
 | Distribution signée, mises à jour automatiques | Oui | Pas encore |
 
-### Origami a-t-il besoin d'OrbStack, Docker Desktop ou Colima ?
+### Origami a-t-il besoin d'un autre moteur (Docker Desktop, Colima…) ?
 
 Non. Origami embarque son propre moteur : une VM construite par `scripts/build-guest.sh` (Alpine 3.22, Docker 28) et lancée par Virtualization.framework. Vous pouvez garder vos autres outils installés ; le CLI `docker` passe de l'un à l'autre par ses contextes.
 
-### Peut-on faire tourner Origami et OrbStack en même temps ?
+### Peut-on faire tourner Origami et un autre moteur en même temps ?
 
-Oui, ce sont deux VM distinctes avec deux sockets distincts. Attention aux ports : si OrbStack publie déjà `8080` sur le Mac, Origami ne le relaiera pas (`port 8080 déjà utilisé sur le Mac : non relayé`). Et chaque VM réserve sa propre mémoire.
+Oui, ce sont deux VM distinctes avec deux sockets distincts. Attention aux ports : si l'autre moteur publie déjà `8080` sur le Mac, Origami ne le relaiera pas (`port 8080 déjà utilisé sur le Mac : non relayé`). Et chaque VM réserve sa propre mémoire.
 
 ### Origami fonctionne-t-il sur un Mac Intel ?
 

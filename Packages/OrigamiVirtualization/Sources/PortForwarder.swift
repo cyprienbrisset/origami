@@ -2,7 +2,7 @@ import Foundation
 import OrigamiCore
 
 /// Relaie les ports publiés par les conteneurs vers `localhost` sur le Mac (127.0.0.1 et ::1
-/// uniquement, jamais le réseau local), comme le font OrbStack et Docker Desktop.
+/// uniquement, jamais le réseau local), comme le font les autres moteurs du Mac.
 /// Chaque connexion passe par vsock (`dial`), et non par l'IP de la VM : aucune permission
 /// « réseau local » de macOS n'est requise, et aucun bail DHCP n'est à deviner.
 public final class PortForwarder: @unchecked Sendable {

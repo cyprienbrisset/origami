@@ -4,7 +4,7 @@ description: Le moteur Origami fait tourner Docker dans sa propre VM Linux, grâ
 
 # Vue d'ensemble du moteur
 
-Le moteur Origami (`origami-engine`) fait tourner vos conteneurs dans une machine virtuelle Linux légère qu'il construit et pilote lui-même, grâce à Virtualization.framework. Il ne dépend ni de Docker Desktop, ni d'OrbStack, ni de Colima ou Lima. Dans la VM tourne Docker 28 ; son API est relayée sur le Mac, ce qui rend le moteur compatible avec la CLI `docker` et Compose.
+Le moteur Origami (`origami-engine`) fait tourner vos conteneurs dans une machine virtuelle Linux légère qu'il construit et pilote lui-même, grâce à Virtualization.framework. Il ne dépend d'aucun autre moteur (Docker Desktop, Colima, Lima…). Dans la VM tourne Docker 28 ; son API est relayée sur le Mac, ce qui rend le moteur compatible avec la CLI `docker` et Compose.
 
 ```text
  OrigamiApp · origami (CLI) · origami mcp · docker · docker compose
@@ -77,7 +77,7 @@ Le binaire `origami-engine` est signé avec l'entitlement `com.apple.security.vi
 
 ## Comparaison
 
-| | Docker Desktop / OrbStack | Origami |
+| | Autres moteurs (Docker Desktop…) | Origami |
 |---|---|---|
 | Conteneurs compatibles Docker (CLI, Compose, socket) | oui | oui |
 | Ports sur `localhost` | oui | oui |

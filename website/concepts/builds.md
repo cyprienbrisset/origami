@@ -4,7 +4,7 @@ description: Comment Origami construit les images de vos services - une seule fo
 
 # Constructions d'images
 
-Dans un projet à microservices, les images se ressemblent beaucoup. Chez WakaStart, par exemple, une vingtaine de services NestJS ont presque le même Dockerfile : `node:22-alpine`, pnpm, `pnpm install`, `pnpm run build`, puis la même étape de production. Construites une par une, chacune retélécharge les mêmes paquets. Origami évite ce travail en double à trois niveaux.
+Dans un projet à microservices, les images se ressemblent beaucoup. Dans le projet multi-dépôts qui sert de pilote, par exemple, une vingtaine de services NestJS ont presque le même Dockerfile : `node:22-alpine`, pnpm, `pnpm install`, `pnpm run build`, puis la même étape de production. Construites une par une, chacune retélécharge les mêmes paquets. Origami évite ce travail en double à trois niveaux.
 
 ## En bref
 

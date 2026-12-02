@@ -1,5 +1,5 @@
 ---
-description: Ce qu'est Origami, ce qu'il apporte par rapport à Docker Desktop et OrbStack, et comment la documentation est organisée.
+description: Ce qu'est Origami, ce qu'il apporte par rapport aux moteurs de conteneurs habituels, et comment la documentation est organisée.
 ---
 
 # Introduction
@@ -8,7 +8,7 @@ Origami fait tourner vos conteneurs sur un Mac, dans sa propre machine virtuelle
 
 ## Pourquoi Origami
 
-Docker Desktop et OrbStack font tourner des conteneurs. Origami fait la même chose, sans dépendre de l'un ni de l'autre, et ajoute ce qui manque à une équipe et à ses agents : **l'historique**.
+Docker Desktop et les autres moteurs font tourner des conteneurs. Origami fait la même chose, sans dépendre d'aucun d'eux, et ajoute ce qui manque à une équipe et à ses agents : **l'historique**.
 
 - Chaque changement d'environnement (version d'image, variable, volume, nouveau service) est un **commit** qu'on peut comparer, annuler ou restaurer.
 - On essaie une idée sur une **branche** sans toucher à `main`, puis on la propose par une **demande de fusion** qui a ses vérifications, sa revue et sa discussion.

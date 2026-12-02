@@ -250,7 +250,7 @@ struct ComposeReader {
             ignore("\(path).build.context", "contexte distant non pris en charge")
             return nil
         }
-        // Contexte dans le dépôt, ou dans un dépôt voisin importé en même temps (`../ws-serv-token`).
+        // Contexte dans le dépôt, ou dans un dépôt voisin importé en même temps (`../token-service`).
         var home = stock
         var repository: String?
         let resolved: String

@@ -237,7 +237,7 @@ La vue **Schéma** d'une branche dessine la même chose, à la manière de Railw
 
 **Grands projets.** Au-delà de 12 services, le schéma passe en **plan en bandes** :
 
-- les services sont rangés en bandes titrées par **famille de dépôt** (le préfixe du nom du dépôt : `ws-serv-config` et `ws-serv-auth` forment la famille `ws-serv`), des points d'entrée vers le fond ; un service seul dans sa famille rejoint « Autres services » ;
+- les services sont rangés en bandes titrées par **famille de dépôt** (le préfixe du nom du dépôt : `svc-config` et `svc-auth` forment la famille `svc`), des points d'entrée vers le fond ; un service seul dans sa famille rejoint « Autres services » ;
 - les **données partagées** (une base utilisée par au moins 3 services) sortent du graphe et deviennent des **pastilles** sur les cartes des services qui les utilisent, au lieu de dizaines de fils ;
 - les fils de fond sont estompés ; ceux du service sélectionné ressortent, avec leur étiquette.
 
@@ -247,14 +247,14 @@ La vue **Schéma** d'une branche dessine la même chose, à la manière de Railw
 
 ## Plusieurs fichiers Compose, dépôts voisins
 
-Certaines équipes rangent leur stack dans un dépôt d'outils : un Compose pour l'infrastructure, un autre pour les applications, construites depuis les dépôts voisins (`build: ../ws-serv-token`). Origami le comprend :
+Certaines équipes rangent leur stack dans un dépôt d'outils : un Compose pour l'infrastructure, un autre pour les applications, construites depuis les dépôts voisins (`build: ../token-service`). Origami le comprend :
 
 - un contexte de construction qui sort du dépôt d'un seul niveau, `../<dépôt>/…`, est relié au dépôt importé du même nom ; il est refusé si ce dépôt ne fait pas partie de l'import, ou si le chemin remonte plus haut ;
 - `--compose <dépôt>=<fichier>` lit un fichier Compose de plus dans un dépôt, comme `docker compose -f` (par défaut, seul le fichier principal de chaque dossier et son override sont lus).
 
 ```bash
-origami import ~/code/ws-tools-local ~/code/ws-front-wakastart ~/code/ws-serv-token … \
-  --project wakastart --compose ws-tools-local=docker-compose.apps-only.yaml
+origami import ~/code/dev-stack ~/code/web-app ~/code/token-service … \
+  --project plateforme --compose dev-stack=docker-compose.apps-only.yaml
 ```
 
 ## Compose en retard sur le code

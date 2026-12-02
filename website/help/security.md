@@ -37,7 +37,7 @@ Virtualization.framework réserve les connexions entrantes de la VM au processus
 origami[relay]: vsock_loopback chargé, API Docker non exposée
 ```
 
-Le dossier personnel est partagé en virtiofs (comme sur Docker Desktop et OrbStack) pour que `-v ~/projet:/app` fonctionne. La racine du disque ne peut pas être partagée : `origami-engine` refuse une configuration qui la contient. Voir [Partage de fichiers](/engine/file-sharing).
+Le dossier personnel est partagé en virtiofs (comme sur Docker Desktop et les autres moteurs) pour que `-v ~/projet:/app` fonctionne. La racine du disque ne peut pas être partagée : `origami-engine` refuse une configuration qui la contient. Voir [Partage de fichiers](/engine/file-sharing).
 
 ## Le socket Docker et les données
 

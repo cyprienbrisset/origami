@@ -56,7 +56,7 @@ La branche active n'est jamais bridée.
 Par défaut, la VM garde la mémoire qu'elle a reçue (`memoryMiB`). Avec `"memoryBalloon": true`, le moteur gonfle le ballon de Virtualization.framework par paliers tant que la mémoire disponible de la VM dépasse la réserve (`balloonReserveMiB`, 768 Mio), et le dégonfle d'un coup dès qu'elle passe en dessous : la mémoire inutilisée revient à macOS. Le ballon ne descend jamais sous le quart de la mémoire configurée, ni sous 1 Gio.
 
 ::: warning Mesure sur Mac Intel
-Sur un Mac Intel (macOS 26, Virtualization.framework), le ballon se gonfle bien dans l'invité (1,85 Gio rendus d'après `/proc/vmstat` avec l'infrastructure de WakaStart), mais **l'empreinte du processus de VM côté macOS ne baisse pas** (4,07 Go avant comme après) : la mémoire touchée une fois par la VM reste comptée au Mac. Le ballon reste donc désactivé par défaut ; pour borner la mémoire prise au Mac, réglez plutôt la mémoire de la VM (Réglages › Machine). Le comportement sur Apple Silicon reste à mesurer.
+Sur un Mac Intel (macOS 26, Virtualization.framework), le ballon se gonfle bien dans l'invité (1,85 Gio rendus d'après `/proc/vmstat` avec l'infrastructure du projet pilote), mais **l'empreinte du processus de VM côté macOS ne baisse pas** (4,07 Go avant comme après) : la mémoire touchée une fois par la VM reste comptée au Mac. Le ballon reste donc désactivé par défaut ; pour borner la mémoire prise au Mac, réglez plutôt la mémoire de la VM (Réglages › Machine). Le comportement sur Apple Silicon reste à mesurer.
 :::
 
 ## Coût de chaque branche

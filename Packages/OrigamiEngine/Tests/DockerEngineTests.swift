@@ -114,7 +114,7 @@ private func engine(_ transport: FakeTransport) -> DockerEngine {
 }
 
 @Test func productIsRecognised() {
-    #expect(DockerEngine.productName(platform: "Docker Engine - Community", os: "OrbStack", socket: "/x") == "OrbStack")
+    #expect(DockerEngine.productName(platform: "Docker Engine - Community", os: "Linux", socket: "/x") == "Docker Engine - Community")
     #expect(DockerEngine.productName(platform: "Docker Desktop 4.40", os: "Docker Desktop", socket: "/x") == "Docker Desktop")
     #expect(DockerEngine.productName(platform: nil, os: nil, socket: "/Users/a/.origami/run/docker.sock") == "Origami")
 }

@@ -44,7 +44,7 @@
     "two_paused.guest_mb": 1417,
     "two_paused.containers": 11
   },
-  "orbstack_reference": {
+  "reference": {
     "cold_start": 3.22,
     "idle.host_mb": 858,
     "idle.guest_mb": 279,

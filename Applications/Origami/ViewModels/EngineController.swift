@@ -2,7 +2,7 @@ import Foundation
 import Observation
 import OrigamiEngine
 
-/// Démarre et arrête le moteur Origami (`origami-engine run`). Comme pour OrbStack, le moteur
+/// Démarre et arrête le moteur Origami (`origami-engine run`). Comme pour les autres moteurs du Mac, le moteur
 /// survit à la fermeture de l'application : les conteneurs continuent de tourner.
 @MainActor
 @Observable

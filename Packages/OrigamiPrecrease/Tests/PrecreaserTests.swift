@@ -747,32 +747,32 @@ extension JSONValue: ExpressibleByStringLiteral, ExpressibleByBooleanLiteral {
 }
 
 @Test func composeOfAToolsRepositoryBuildsFromSiblingRepositories() throws {
-    // Organisation WakaStart : le Compose d'un dépôt d'outils construit les dépôts voisins.
+    // Le Compose d'un dépôt d'outils construit les dépôts voisins.
     let base = FileManager.default.temporaryDirectory.appendingPathComponent("origami-siblings-\(UUID().uuidString)").path
     defer { try? FileManager.default.removeItem(atPath: base) }
     let files = [
-        "ws-tools-local/docker-compose.yml": """
+        "dev-stack/docker-compose.yml": """
         services:
           token:
-            build: {context: ../ws-serv-token, dockerfile: Dockerfile}
+            build: {context: ../token-service, dockerfile: Dockerfile}
             ports: ["3001:3001"]
           ailleurs:
             build: ../../hors
         """,
-        "ws-serv-token/Dockerfile": "FROM node:22-alpine\nEXPOSE 3001\n",
-        "ws-serv-token/package.json": #"{"name":"ws-serv-token","dependencies":{"@nestjs/core":"10"}}"#,
+        "token-service/Dockerfile": "FROM node:22-alpine\nEXPOSE 3001\n",
+        "token-service/package.json": #"{"name":"token-service","dependencies":{"@nestjs/core":"10"}}"#,
     ]
     for (path, content) in files {
         let full = base + "/" + path
         try FileManager.default.createDirectory(atPath: (full as NSString).deletingLastPathComponent, withIntermediateDirectories: true)
         try content.write(toFile: full, atomically: true, encoding: .utf8)
     }
-    let stocks = [PaperStock(name: "ws-tools-local", root: base + "/ws-tools-local"),
-                  PaperStock(name: "ws-serv-token", root: base + "/ws-serv-token")]
+    let stocks = [PaperStock(name: "dev-stack", root: base + "/dev-stack"),
+                  PaperStock(name: "token-service", root: base + "/token-service")]
     let analysis = try Precreaser.analyze(stocks)
     let token = try #require(analysis.sketch.facets.first { $0.name == "token" })
     let build = try #require(token.spec?.objectValue?["build"]?.objectValue)
-    #expect(build["source"]?.objectValue?["repo"] == .string("ws-serv-token"))
+    #expect(build["source"]?.objectValue?["repo"] == .string("token-service"))
     #expect(build["context"] == nil || build["context"] == .string("."))
     // Le Dockerfile du dépôt voisin n'en fait pas un second service ; sa pile reste décrite.
     #expect(analysis.sketch.facets.filter { $0.kind == .container }.map(\.name).sorted() == ["token"])
@@ -780,7 +780,7 @@ extension JSONValue: ExpressibleByStringLiteral, ExpressibleByBooleanLiteral {
     #expect(analysis.report.ignored.contains { $0.reason == "déjà construit par le Compose d'un dépôt voisin" })
     // Un contexte qui remonte plus haut que les dépôts voisins reste refusé.
     #expect(ComposeReader.sibling("../../hors", from: ".") == nil)
-    #expect(ComposeReader.sibling("../ws-serv-token/api", from: ".")! == ("ws-serv-token", "api"))
+    #expect(ComposeReader.sibling("../token-service/api", from: ".")! == ("token-service", "api"))
     #expect(ComposeReader.sibling("./api", from: ".") == nil)
 }
 

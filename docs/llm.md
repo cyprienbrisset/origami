@@ -4,7 +4,7 @@ Ce document s'adresse à un modèle de langage ou à un agent qui pilote Origami
 
 ## En une phrase
 
-Origami fait tourner des environnements de conteneurs sur un Mac, dans sa propre VM et sans Docker Desktop ni OrbStack. Il **versionne leur configuration comme du code** : projets, branches, commits, diff, demandes de fusion avec vérifications, et bacs à sable éphémères pour les tests e2e.
+Origami fait tourner des environnements de conteneurs sur un Mac, dans sa propre VM et sans Docker Desktop ni autre moteur tiers. Il **versionne leur configuration comme du code** : projets, branches, commits, diff, demandes de fusion avec vérifications, et bacs à sable éphémères pour les tests e2e.
 
 ## Modèle mental
 

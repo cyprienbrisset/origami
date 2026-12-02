@@ -146,7 +146,6 @@ public struct DockerEngine: ContainerEngine {
     static func productName(platform: String?, os: String?, socket: String) -> String {
         let hints = [platform, os, socket].compactMap { $0?.lowercased() }
         if hints.contains(where: { $0.contains(".origami") }) { return "Origami" }
-        if hints.contains(where: { $0.contains("orbstack") }) { return "OrbStack" }
         if hints.contains(where: { $0.contains("docker desktop") }) { return "Docker Desktop" }
         if hints.contains(where: { $0.contains("colima") }) { return "Colima" }
         return platform ?? "Moteur Docker"
@@ -455,7 +454,7 @@ public struct DockerEngine: ContainerEngine {
 }
 
 /// Localisation du moteur Origami. Origami est autonome : il ne s'appuie sur aucun
-/// moteur tiers (OrbStack, Docker Desktop, Colima) ; il parle uniquement à sa propre VM,
+/// moteur tiers (Docker Desktop, Colima ou autre) ; il parle uniquement à sa propre VM,
 /// qui expose une API compatible Docker sur `~/.origami/run/docker.sock`.
 public enum EngineLocator {
     public struct Candidate: Sendable, Hashable {

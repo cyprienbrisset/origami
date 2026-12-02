@@ -204,7 +204,7 @@ public struct WorkshopConfiguration: Sendable, Codable, Equatable {
             guard share.tag.range(of: "^[a-z0-9][a-z0-9-]{0,35}$", options: .regularExpression) != nil else {
                 throw OrigamiError.invalidManifest("étiquette de partage invalide « \(share.tag) »")
             }
-            // Le dossier personnel est partagé par défaut (comme OrbStack et Docker Desktop) ; la racine, jamais.
+            // Le dossier personnel est partagé par défaut (comme les autres moteurs du Mac) ; la racine, jamais.
             guard URL(fileURLWithPath: share.path).standardizedFileURL.path != "/" else {
                 throw OrigamiError.invalidManifest("la racine du disque ne peut pas être partagée avec la VM")
             }

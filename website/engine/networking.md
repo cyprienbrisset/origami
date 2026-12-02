@@ -4,7 +4,7 @@ description: Comment le moteur relaie les ports des conteneurs sur localhost du 
 
 # Ports et réseau
 
-Un port publié par un conteneur (`-p 8080:80`, ou `"ports": ["8080:80/tcp"]` dans une configuration) devient joignable sur `localhost:8080` depuis le Mac, comme avec Docker Desktop ou OrbStack. Le relais passe par vsock, pas par le réseau : il n'écoute que sur la boucle locale et ne demande aucune permission « réseau local » à macOS.
+Un port publié par un conteneur (`-p 8080:80`, ou `"ports": ["8080:80/tcp"]` dans une configuration) devient joignable sur `localhost:8080` depuis le Mac, comme avec Docker Desktop ou les autres moteurs. Le relais passe par vsock, pas par le réseau : il n'écoute que sur la boucle locale et ne demande aucune permission « réseau local » à macOS.
 
 ```bash
 docker run -d --name web -p 8080:80 nginx:alpine

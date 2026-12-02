@@ -98,7 +98,7 @@ public enum Precreaser {
                 sets[index].blanks[position] = blank
             }
         }
-        // Un Dockerfile déjà construit par le Compose d'un dépôt voisin (`build: ../ws-serv-token`) n'est pas
+        // Un Dockerfile déjà construit par le Compose d'un dépôt voisin (`build: ../token-service`) n'est pas
         // un service de plus : seul le service du Compose, avec son environnement et ses ports, est gardé.
         let builtByNeighbours = Set(sets.flatMap(\.blanks).compactMap { blank -> String? in
             guard let build = blank.build, let repository = build.repository else { return nil }

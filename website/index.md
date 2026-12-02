@@ -17,7 +17,7 @@ hero:
       text: Commencer
       link: /guide/introduction
     - theme: alt
-      text: Comparatif avec OrbStack
+      text: Comparatif avec un autre moteur
       link: /guide/benchmarks
     - theme: alt
       text: Pour les agents IA
@@ -67,35 +67,35 @@ features:
 
 ## Ce qui distingue Origami
 
-Docker Desktop et OrbStack font tourner des conteneurs, et le font bien. Origami le fait aussi, dans sa propre VM, puis ajoute ce qu'il manque à une équipe et à ses agents : **l'historique, les branches et le partage**.
+Docker Desktop et les autres moteurs font tourner des conteneurs, et le font bien. Origami le fait aussi, dans sa propre VM, puis ajoute ce qu'il manque à une équipe et à ses agents : **l'historique, les branches et le partage**.
 
-| | Origami | OrbStack | Docker Desktop |
-|---|:---:|:---:|:---:|
-| Commandes `docker` et `docker compose`, ports sur `localhost` | oui | oui | oui |
-| Environnement versionné : commits, diff, revert, restore | **oui** | — | — |
-| Plusieurs branches en marche, services communs lancés une seule fois | **oui** | — | — |
-| Une copie de la base par branche, en moins d'une seconde | **oui** | — | — |
-| Demandes de fusion avec essai de l'environnement fusionné | **oui** | — | — |
-| Branches inutilisées gelées, réveillées à la première connexion | **oui** | — | — |
-| Image construite une fois par contenu, entre branches et services | **oui** | — | — |
-| Caches de paquets (npm, pnpm, pip, Go…) ajoutés et partagés automatiquement | **oui** | — | — |
-| Santé des dépendances testée chaque seconde au démarrage | **oui** | — | — |
-| Import d'un dossier ou de plusieurs dépôts, architecture déduite | **oui** | — | — |
-| Copie isolée d'une branche pour un agent IA, par MCP, avec garde-fous | **oui** | — | — |
-| Secrets dans le trousseau macOS, jamais dans la configuration | **oui** | — | — |
+| | Origami | Autres moteurs |
+|---|:---:|:---:|
+| Commandes `docker` et `docker compose`, ports sur `localhost` | oui | oui |
+| Environnement versionné : commits, diff, revert, restore | **oui** | — |
+| Plusieurs branches en marche, services communs lancés une seule fois | **oui** | — |
+| Une copie de la base par branche, en moins d'une seconde | **oui** | — |
+| Demandes de fusion avec essai de l'environnement fusionné | **oui** | — |
+| Branches inutilisées gelées, réveillées à la première connexion | **oui** | — |
+| Image construite une fois par contenu, entre branches et services | **oui** | — |
+| Caches de paquets (npm, pnpm, pip, Go…) ajoutés et partagés automatiquement | **oui** | — |
+| Santé des dépendances testée chaque seconde au démarrage | **oui** | — |
+| Import d'un dossier ou de plusieurs dépôts, architecture déduite | **oui** | — |
+| Copie isolée d'une branche pour un agent IA, par MCP, avec garde-fous | **oui** | — |
+| Secrets dans le trousseau macOS, jamais dans la configuration | **oui** | — |
 
 ## Mesuré sur un vrai projet
 
-L'infrastructure locale de WakaStart (8 services : deux Postgres, MongoDB, Valkey, Sentinel, RustFS, Keycloak), lancée telle quelle dans les deux moteurs, avec les mêmes réglages.
+L'infrastructure locale d'un vrai projet multi-dépôts (8 services : deux Postgres, MongoDB, Valkey, Sentinel, RustFS, Keycloak), lancée telle quelle dans Origami et dans un moteur de conteneurs du marché, avec les mêmes réglages.
 
 <div class="home-numbers">
-  <div><strong>3,2 s</strong><span>démarrage à froid du moteur, comme OrbStack (7,1 s auparavant)</span></div>
-  <div><strong>11 vs 24</strong><span>conteneurs pour trois branches en marche, face à OrbStack</span></div>
-  <div><strong>−18 %</strong><span>de mémoire prise au Mac avec trois branches, face à OrbStack</span></div>
+  <div><strong>3,2 s</strong><span>démarrage à froid du moteur, comme le moteur de référence (7,1 s auparavant)</span></div>
+  <div><strong>11 vs 24</strong><span>conteneurs pour trois branches en marche, face au moteur de référence</span></div>
+  <div><strong>−18 %</strong><span>de mémoire prise au Mac avec trois branches, face au moteur de référence</span></div>
   <div><strong>&lt; 1 s</strong><span>pour donner à une branche sa copie d'une base de 2 millions de lignes</span></div>
 </div>
 
-Méthode, résultats bruts et points où OrbStack reste devant : [comparatif complet](/guide/benchmarks).
+Méthode, résultats bruts et points où le moteur de référence reste devant : [comparatif complet](/guide/benchmarks).
 
 ## En une minute
 

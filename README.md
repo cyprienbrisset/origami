@@ -24,7 +24,7 @@ Une branche de plus ne coûte presque rien : ni en mémoire, ni en disque.
 
 ## Pourquoi
 
-Docker Desktop et OrbStack font tourner des conteneurs. Origami fait la même chose dans sa propre VM, sans dépendre de l'un ni de l'autre, et ajoute ce qui manque à une équipe et à ses agents : **l'historique**.
+Docker Desktop et les autres moteurs de conteneurs font tourner des conteneurs. Origami fait la même chose dans sa propre VM, sans dépendre d'aucun d'eux, et ajoute ce qui manque à une équipe et à ses agents : **l'historique**.
 
 - Chaque changement d'environnement (version d'image, variable, volume, nouveau service) est un **commit** qu'on peut comparer, annuler ou restaurer.
 - On essaie une idée sur une **branche** sans toucher à `main`, puis on la propose par une **demande de fusion** qui a ses vérifications, sa revue et sa discussion.
@@ -37,19 +37,19 @@ Docker Desktop et OrbStack font tourner des conteneurs. Origami fait la même ch
 
 ## Ce qu'aucun autre outil ne fait
 
-| | Origami | OrbStack | Docker Desktop |
-|---|:---:|:---:|:---:|
-| `docker` et `docker compose`, ports sur `localhost` | oui | oui | oui |
-| Environnement versionné : commits, diff, revert, restore | **oui** | — | — |
-| Plusieurs branches en marche, services communs lancés une seule fois | **oui** | — | — |
-| Une copie de la base par branche, en moins d'une seconde | **oui** | — | — |
-| Demandes de fusion avec essai de l'environnement fusionné | **oui** | — | — |
-| Branches inutilisées gelées, réveillées à la première connexion | **oui** | — | — |
-| Image construite une fois par contenu, entre branches et services | **oui** | — | — |
-| Caches de paquets ajoutés et partagés automatiquement | **oui** | — | — |
-| Santé des dépendances testée chaque seconde au démarrage | **oui** | — | — |
-| Import d'un dossier ou de plusieurs dépôts, architecture déduite | **oui** | — | — |
-| Copie isolée d'une branche pour un agent IA, par MCP, avec garde-fous | **oui** | — | — |
+| | Origami | Autres moteurs |
+|---|:---:|:---:|
+| `docker` et `docker compose`, ports sur `localhost` | oui | oui |
+| Environnement versionné : commits, diff, revert, restore | **oui** | — |
+| Plusieurs branches en marche, services communs lancés une seule fois | **oui** | — |
+| Une copie de la base par branche, en moins d'une seconde | **oui** | — |
+| Demandes de fusion avec essai de l'environnement fusionné | **oui** | — |
+| Branches inutilisées gelées, réveillées à la première connexion | **oui** | — |
+| Image construite une fois par contenu, entre branches et services | **oui** | — |
+| Caches de paquets ajoutés et partagés automatiquement | **oui** | — |
+| Santé des dépendances testée chaque seconde au démarrage | **oui** | — |
+| Import d'un dossier ou de plusieurs dépôts, architecture déduite | **oui** | — |
+| Copie isolée d'une branche pour un agent IA, par MCP, avec garde-fous | **oui** | — |
 
 ## Fonctionnalités
 
@@ -68,11 +68,11 @@ Docker Desktop et OrbStack font tourner des conteneurs. Origami fait la même ch
 | **Interface** | App SwiftUI, direction **Sumi-e** (encre de nuit, or, sceaux), graphe en notation de pliage, endormir ou réveiller une branche et voir son coût (propre, commun, compressé, fusionné, CPU), schéma de connexion des services à la Railway (plan en bandes par famille au-delà de 12 services, bases partagées en pastilles ; santé de chaque service, redémarrage, terminal et journaux en direct), instantanés de données par commit, diff de schéma des bases dans les demandes, écran des bacs à sable des agents, Réglages (⌘, : machine, pliage profond, dossiers partagés, contexte docker), journal d'activité (humains et agents IA, chaîne d'audit vérifiée), palette de commandes ⌘K, barre des menus, onboarding, animation de lancement |
 | **Secrets** | Trousseau macOS ; la configuration ne contient que des noms (`secret:db-password`) ; jamais affichés dans le schéma, saisis service par service |
 
-## Comparatif avec OrbStack
+## Comparatif avec un autre moteur
 
-Mesuré sur un vrai projet (l'infrastructure locale de WakaStart, 8 services), mêmes réglages pour les deux moteurs ([méthode et résultats complets](https://cyprienbrisset.github.io/origami/guide/benchmarks)) :
+Mesuré sur un vrai projet multi-dépôts (son infrastructure locale, 8 services), face à un moteur de conteneurs du marché, mêmes réglages pour les deux ([méthode et résultats complets](https://cyprienbrisset.github.io/origami/guide/benchmarks)) :
 
-| | Origami | OrbStack |
+| | Origami | Moteur de référence |
 |---|---:|---:|
 | Démarrage à froid du moteur | 3,2 s | 3,2 s |
 | Infra démarrée → Keycloak répond | **42,8 s** | 49,1 s |
@@ -86,7 +86,7 @@ Mesuré sur un vrai projet (l'infrastructure locale de WakaStart, 8 services), m
 
 ¹ Durabilité différente : survit à un plantage de la VM, pas forcément à une coupure de courant ([détails](https://cyprienbrisset.github.io/origami/guide/benchmarks)).
 
-Origami gagne dès qu'il y a plusieurs branches et des données à brancher, et démarre désormais aussi vite qu'OrbStack (7,1 → 3,2 s) en prenant deux fois moins de mémoire au repos qu'avant. OrbStack reste devant sur la mémoire avec une seule branche et sur les fichiers partagés (son propre partage de fichiers, là où Origami utilise le virtiofs d'Apple).
+Origami gagne dès qu'il y a plusieurs branches et des données à brancher, et démarre désormais aussi vite que le moteur de référence (7,1 → 3,2 s) en prenant deux fois moins de mémoire au repos qu'avant. Le moteur de référence reste devant sur la mémoire avec une seule branche et sur les fichiers partagés (son propre partage de fichiers, là où Origami utilise le virtiofs d'Apple).
 
 ## Installation
 

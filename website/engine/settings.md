@@ -34,7 +34,7 @@ Les valeurs sont validées avant l'enregistrement (mêmes bornes que le moteur).
 | `full` | `F_FULLFSYNC` : les données survivent à tout | ≈ 50 fsync/s |
 | `none` | aucune synchronisation | le plus rapide, données jetables |
 
-Avec `full`, démarrer l'infrastructure locale de WakaStart (8 services, dont deux Postgres et Keycloak) prend ≈ 140 s ; avec `fsync`, ≈ 53 s.
+Avec `full`, démarrer l'infrastructure locale du projet pilote (8 services, dont deux Postgres et Keycloak) prend ≈ 140 s ; avec `fsync`, ≈ 53 s.
 
 ## Afficher la configuration
 

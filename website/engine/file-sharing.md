@@ -4,7 +4,7 @@ description: Le dossier personnel du Mac est partagé avec la VM en virtiofs, au
 
 # Partage de fichiers
 
-Le moteur partage votre **dossier personnel** avec la VM grâce à virtiofs, et le monte **au même chemin** dans l'invité. Un montage `-v ~/projet:/app` ou `./src:/app` fonctionne donc exactement comme avec Docker Desktop ou OrbStack : le chemin que voit Docker dans la VM est celui de votre Mac.
+Le moteur partage votre **dossier personnel** avec la VM grâce à virtiofs, et le monte **au même chemin** dans l'invité. Un montage `-v ~/projet:/app` ou `./src:/app` fonctionne donc exactement comme avec Docker Desktop ou les autres moteurs : le chemin que voit Docker dans la VM est celui de votre Mac.
 
 ```bash
 cd ~/code/shop
@@ -29,7 +29,7 @@ origami[boot]: dossier personnel monté sur /Users/me
 Un dossier **hors** des dossiers partagés (`/opt`, `/Volumes/…`, `/tmp` côté Mac, avec le partage par défaut) n'est pas visible dans la VM. Docker y créerait un dossier vide au lieu de vos fichiers : Origami refuse donc de démarrer un service qui monte un tel chemin, avec un message qui nomme le service, le chemin et les dossiers partagés. Déplacez le projet dans l'un d'eux, ou ajoutez un partage ([Réglages](/engine/settings#dans-l-app)).
 
 ::: tip
-Placez vos projets sous votre dossier personnel. C'est aussi la convention de Docker Desktop et d'OrbStack.
+Placez vos projets sous votre dossier personnel. C'est aussi la convention de Docker Desktop et des autres moteurs.
 :::
 
 ## Montages dans une configuration Origami

@@ -13,7 +13,7 @@ struct Blank {
         var target: String?
         /// Dockerfile généré par Origami (dépôt sans Dockerfile), jamais écrit dans le dépôt.
         var inline: String?
-        /// Dépôt voisin qui porte le contexte (`context: ../ws-serv-token` dans le Compose d'un dépôt
+        /// Dépôt voisin qui porte le contexte (`context: ../token-service` dans le Compose d'un dépôt
         /// d'outils) ; nil : le dépôt du service.
         var repository: String?
     }

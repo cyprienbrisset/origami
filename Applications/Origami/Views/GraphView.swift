@@ -173,7 +173,7 @@ struct GraphView: View {
         }
         let hubs = Set(data.filter { users(of: $0.id).count >= 3 }.map(\.id))
 
-        // Familles : préfixe du dépôt d'origine (ws-serv-config → ws-serv) ; une famille d'un seul
+        // Familles : préfixe du dépôt d'origine (svc-config → svc) ; une famille d'un seul
         // service rejoint « Autres services ».
         func family(_ node: FoldMap.Node) -> String {
             let base = node.build?.repository ?? node.name
@@ -249,7 +249,7 @@ struct GraphView: View {
         map.width = widest
         map.height = max(0, top - gap - FoldMap.rowHeight)
 
-        // Nom court de chaque donnée partagée, unique : `ws-tools-local-postgres` → `postgres`,
+        // Nom court de chaque donnée partagée, unique : `dev-stack-postgres` → `postgres`,
         // sauf si une autre donnée partagée porte le même suffixe (`local-postgres`).
         let hubNames = data.filter { hubs.contains($0.id) }.map(\.name)
         func label(_ name: String) -> String {
