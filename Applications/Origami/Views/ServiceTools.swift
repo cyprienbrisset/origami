@@ -158,7 +158,9 @@ struct ServiceLogs: View {
         }
         .task(id: container.id) {
             while !Task.isCancelled {
-                if let engine = desk.engine, let fetched = try? await engine.logs(container: container.id, tail: 300) {
+                // Mise à jour seulement si le journal a changé : 300 lignes redessinées toutes les
+                // 2 s ralentissaient tout le panneau.
+                if let engine = desk.engine, let fetched = try? await engine.logs(container: container.id, tail: 300), fetched != lines {
                     lines = fetched
                 }
                 try? await Task.sleep(for: .seconds(2))

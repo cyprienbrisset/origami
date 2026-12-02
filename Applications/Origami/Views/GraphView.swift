@@ -15,6 +15,13 @@ struct GraphView: View {
     /// Carte en cours de déplacement et son décalage (les liens la suivent en direct).
     @State private var dragging: String?
     @State private var dragOffset: CGSize = .zero
+    /// Zoom choisi (nil : le schéma s'ajuste à la fenêtre) et zoom au début d'un pincement.
+    @State private var zoom: CGFloat?
+    @State private var pinchStart: CGFloat?
+    /// Échelle d'ajustement, mémorisée pour partir d'elle au premier zoom.
+    @State private var fitScale: CGFloat = 1
+
+    static let zoomRange: ClosedRange<CGFloat> = 0.25...2.5
 
     /// Marge autour de la grille du noyau.
     static let inset = CGPoint(x: 40, y: 56)
@@ -23,14 +30,20 @@ struct GraphView: View {
         if let flap = table.selectedFlap, let sheet = table.selectedSheet,
            let head = table.rows.first(where: { $0.crease.id == flap.headCreaseID })?.crease,
            let pattern = table.pattern(of: head) {
-            let full = FoldMap.make(pattern, revisions: revisions(sheet))
-            let visible = Self.withoutSecrets(full)
-            // Grand projet : plan par familles, données partagées à part. Petit projet : colonnes.
             // Forme du schéma : automatique (la moins encombrée de colonnes, étoile, cercle, constellation),
             // ou choisie pour le projet. Grand projet en automatique : plan par familles.
+            // Le calcul (graphe, quatre formes, forces) est gardé par commit, forme et révisions :
+            // sélectionner un service ne le refait pas.
             let shape = table.arrangement(of: sheet)
-            let board = shape == .automatic ? Self.board(visible) : nil
-            let arranged = board.map { ($0.map, FoldMap.Arrangement.columns) } ?? visible.arranged(shape, columns: Self.compact(visible))
+            let drawn = Drawing.memo.drawing(head: head.id, shape: shape, revisions: revisions(sheet)) { revisions in
+                let full = FoldMap.make(pattern, revisions: revisions)
+                let visible = Self.withoutSecrets(full)
+                let board = shape == .automatic ? Self.board(visible) : nil
+                let arranged = board.map { ($0.map, FoldMap.Arrangement.columns) } ?? visible.arranged(shape, columns: Self.compact(visible))
+                return Drawing(full: full, visible: visible, board: board, map: arranged.0, chosen: arranged.1)
+            }
+            let full = drawn.full, visible = drawn.visible, board = drawn.board
+            let arranged = (drawn.map, drawn.chosen)
             // Cartes placées à la main (gardées dans le catalogue, par projet), puis carte en cours de déplacement.
             let layout = table.layout(of: sheet).filter { $0.key != FoldingTable.arrangementKey }
             let map = Self.moving(Self.placed(arranged.0, layout: layout), node: dragging, by: dragOffset)
@@ -63,10 +76,12 @@ struct GraphView: View {
                         layout: [String: LayoutPoint], shape: FoldMap.Arrangement, chosen: FoldMap.Arrangement, free: Bool) -> some View {
         let size = CGSize(width: map.width + FoldMap.columnWidth + Self.inset.x * 2, height: map.height + FoldMap.rowHeight + Self.inset.y * 2)
         let groups = board == nil && !free ? repositoryGroups(map, sheet: sheet) : []
-        // La carte s'ajuste à la largeur disponible (jamais agrandie) : tout le schéma d'un coup d'œil.
+        // Par défaut, tout le schéma d'un coup d'œil (jamais agrandi) ; ensuite zoom au pincement, aux
+        // boutons ou au clavier, et navigation par défilement dans les deux sens.
         return GeometryReader { proxy in
-            // Lisible avant tout : au-dessous de 75 %, on fait défiler plutôt que de rétrécir encore.
-            let scale = min(1, max(0.75, (proxy.size.width - 16) / size.width))
+            let fit = max(Self.zoomRange.lowerBound,
+                          min(1, (proxy.size.width - 16) / size.width, (proxy.size.height - 16) / size.height))
+            let scale = zoom ?? fit
             ScrollView([.horizontal, .vertical]) {
                 mapContent(map, pattern: pattern, sheet: sheet, current: current, size: size, groups: groups, board: board,
                            layout: layout, free: free)
@@ -74,6 +89,16 @@ struct GraphView: View {
                     .frame(width: size.width * scale, height: size.height * scale, alignment: .topLeading)
                     .frame(minWidth: proxy.size.width, minHeight: proxy.size.height, alignment: .topLeading)
             }
+            .simultaneousGesture(MagnifyGesture()
+                .onChanged { value in
+                    let start = pinchStart ?? scale
+                    pinchStart = start
+                    zoom = min(Self.zoomRange.upperBound, max(Self.zoomRange.lowerBound, start * value.magnification))
+                }
+                .onEnded { _ in pinchStart = nil })
+            .onAppear { fitScale = fit }
+            .onChange(of: fit) { _, value in fitScale = value }
+            .overlay(alignment: .bottomTrailing) { zoomControls(scale: scale).padding(12) }
         }
         .background { DotGrid() }
         .safeAreaInset(edge: .top, spacing: 0) { PressStrip().padding(.bottom, 10) }
@@ -106,6 +131,33 @@ struct GraphView: View {
                 }
             }
         }
+    }
+
+    /// Zoom : moins, pourcentage (retour à 100 %), plus, ajuster ; ⌘−, ⌘0, ⌘+.
+    private func zoomControls(scale: CGFloat) -> some View {
+        func step(_ factor: CGFloat) {
+            zoom = min(Self.zoomRange.upperBound, max(Self.zoomRange.lowerBound, ((zoom ?? fitScale) * factor * 20).rounded() / 20))
+        }
+        return HStack(spacing: 2) {
+            Button { step(1 / 1.25) } label: { Image(systemName: "minus") }
+                .keyboardShortcut("-", modifiers: .command)
+                .help("Dézoomer (⌘−)")
+            Button { zoom = 1 } label: { Text("\(Int((scale * 100).rounded())) %").font(Kami.mono(11)).frame(minWidth: 44) }
+                .keyboardShortcut("0", modifiers: .command)
+                .help("Taille réelle (⌘0)")
+            Button { step(1.25) } label: { Image(systemName: "plus") }
+                .keyboardShortcut("=", modifiers: .command)
+                .help("Zoomer (⌘+)")
+            Divider().frame(height: 14)
+            Button { zoom = nil } label: { Image(systemName: "arrow.up.left.and.arrow.down.right") }
+                .help("Ajuster le schéma à la fenêtre")
+                .disabled(zoom == nil)
+        }
+        .buttonStyle(.borderless)
+        .padding(.horizontal, 8)
+        .padding(.vertical, 5)
+        .background(Kami.sheet.opacity(0.92), in: RoundedRectangle(cornerRadius: 7))
+        .overlay(RoundedRectangle(cornerRadius: 7).stroke(Kami.board, lineWidth: 1))
     }
 
     private func mapContent(_ map: FoldMap, pattern: CreasePattern, sheet: Sheet, current: String?, size: CGSize,
@@ -541,6 +593,34 @@ struct GraphView: View {
     }
 
     /// Commit réellement construit, par service, d'après les conteneurs en marche du projet.
+    /// Schéma calculé pour un commit et une forme.
+    struct Drawing {
+        let full: FoldMap
+        let visible: FoldMap
+        let board: Board?
+        let map: FoldMap
+        let chosen: FoldMap.Arrangement
+
+        /// Derniers schémas calculés (quelques-uns : une branche, la précédente).
+        final class Memo: @unchecked Sendable {
+            private let lock = NSLock()
+            private var entries: [(key: String, drawing: Drawing)] = []
+
+            func drawing(head: UUID, shape: FoldMap.Arrangement, revisions: [String: String],
+                         make: ([String: String]) -> Drawing) -> Drawing {
+                let key = "\(head)|\(shape.rawValue)|" + revisions.sorted { $0.key < $1.key }.map { "\($0.key)=\($0.value)" }.joined(separator: ",")
+                if let hit = lock.withLock({ entries.first { $0.key == key }?.drawing }) { return hit }
+                let drawing = make(revisions)
+                lock.withLock {
+                    entries.insert((key, drawing), at: 0)
+                    if entries.count > 8 { entries.removeLast() }
+                }
+                return drawing
+            }
+        }
+        static let memo = Memo()
+    }
+
     private func revisions(_ sheet: Sheet) -> [String: String] {
         guard let flap = table.selectedFlap,
               let head = table.rows.first(where: { $0.crease.id == flap.headCreaseID })?.crease,
@@ -942,16 +1022,22 @@ private struct SecretField: View {
 
     private var scope: String { PressPlan.dns(project) }
 
+    /// Lecture du trousseau hors du fil de l'interface : une demande d'accès ou un trousseau lent
+    /// ne fige pas l'app.
     private func refresh() {
-        isSet = ((try? KeychainSecretStore().value(project: scope, name: name)) ?? nil) != nil
+        let scope = scope, name = name
+        Task {
+            let present = await Task.detached { ((try? KeychainSecretStore().value(project: scope, name: name)) ?? nil) != nil }.value
+            isSet = present
+        }
     }
 
     private func save() {
         guard !value.isEmpty else { return }
-        try? KeychainSecretStore().store(value, project: scope, name: name)
+        let stored = (try? KeychainSecretStore().store(value, project: scope, name: name)) != nil
         value = ""
-        refresh()
-        saved = isSet
+        isSet = isSet || stored
+        saved = stored
     }
 }
 

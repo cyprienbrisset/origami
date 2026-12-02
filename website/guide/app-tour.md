@@ -105,6 +105,7 @@ La vue **Schéma** dessine la configuration de la branche sélectionnée à la m
   | Constellation | un maillage dense | Fruchterman-Reingold (forces), feuilles posées contre leur voisine, puis cartes écartées sans chevauchement |
 
   En **automatique**, Origami calcule les quatre et garde celle dont les liens se croisent le moins et passent le moins sous des cartes, sans s'étaler plus que les colonnes ; la forme retenue est affichée (« automatique (constellation) »). La forme choisie est gardée avec le projet.
+- **Naviguer et zoomer** : défilement dans les deux sens (trackpad, molette), pincement au trackpad, ou les commandes en bas à droite (−, pourcentage pour revenir à 100 %, +, « Ajuster » à la fenêtre) et ⌘−, ⌘0, ⌘+. Par défaut, le schéma s'ajuste à la fenêtre ; zoom de 25 à 250 %.
 - **Glisser une carte** la déplace : sa place est gardée avec le projet (dans le catalogue, hors historique : un déplacement n'est pas un commit), et les liens la suivent. Clic droit › « Remettre à sa place automatique » pour une carte, bouton **Disposition automatique** en bas du schéma pour toutes.
 - Au-delà de 12 services, le schéma passe en plan en **bandes par famille de dépôt** ; une base utilisée par au moins 3 services devient une **pastille** sur leurs cartes plutôt qu'un faisceau de fils.
 - Les fils de fond sont estompés ; ceux du service sélectionné ressortent, avec leur étiquette. Entre deux cartes éloignées d'une même rangée, le fil passe en arc au-dessus de la rangée.

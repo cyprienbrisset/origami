@@ -73,6 +73,8 @@ public struct KeychainSecretStore: SecretStore {
             var item = base
             item[kSecValueData as String] = data
             item[kSecAttrLabel as String] = "Origami — secrets de \(project)"
+            item[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
+            item[kSecAttrSynchronizable as String] = false
             if let access = trustedAccess(label: "Origami — secrets de \(project)") { item[kSecAttrAccess as String] = access }
             status = SecItemAdd(item as CFDictionary, nil)
         }
@@ -96,15 +98,37 @@ public struct KeychainSecretStore: SecretStore {
         return access
     }
 
+    /// Chemins autorisés. Le programme courant est identifié par sa signature de code, jamais par
+    /// `argv[0]` (que celui qui lance le programme choisit) ; ses voisins du même paquet d'app ne sont
+    /// retenus que si leur signature est valide.
     static func trustedPaths() -> [String] {
-        let executable = URL(fileURLWithPath: CommandLine.arguments.first ?? "").resolvingSymlinksInPath()
-        var paths = [Bundle.main.executablePath ?? executable.path]
+        guard let current = signedPath(of: nil) else { return [] }
+        var paths = [current.path]
         // Dans l'app (Contents/MacOS ou Contents/Helpers) : les deux programmes du paquet.
-        let contents = executable.deletingLastPathComponent().deletingLastPathComponent()
+        let contents = current.deletingLastPathComponent().deletingLastPathComponent()
         if contents.lastPathComponent == "Contents" {
-            paths += [contents.appendingPathComponent("MacOS/Origami").path, contents.appendingPathComponent("Helpers/origami").path]
+            for sibling in ["MacOS/Origami", "Helpers/origami"] {
+                let url = contents.appendingPathComponent(sibling)
+                if url.path != current.path, signedPath(of: url) != nil { paths.append(url.path) }
+            }
         }
-        return Array(Set(paths)).filter { FileManager.default.isExecutableFile(atPath: $0) }.sorted()
+        return paths
+    }
+
+    /// Chemin d'un programme dont la signature de code est valide (nil : le programme courant).
+    static func signedPath(of url: URL?) -> URL? {
+        var staticCode: SecStaticCode?
+        if let url {
+            guard SecStaticCodeCreateWithPath(url as CFURL, [], &staticCode) == errSecSuccess else { return nil }
+        } else {
+            var code: SecCode?
+            guard SecCodeCopySelf([], &code) == errSecSuccess, let code,
+                  SecCodeCopyStaticCode(code, [], &staticCode) == errSecSuccess else { return nil }
+        }
+        guard let staticCode, SecStaticCodeCheckValidity(staticCode, [], nil) == errSecSuccess else { return nil }
+        var path: CFURL?
+        guard SecCodeCopyPath(staticCode, [], &path) == errSecSuccess, let path else { return nil }
+        return (path as URL).resolvingSymlinksInPath()
     }
 
     static func legacyValue(project: String, name: String) throws -> String? {

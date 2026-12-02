@@ -296,10 +296,15 @@ final class FoldingTable {
     }
 
     /// Cartes du schéma placées à la main dans un projet (identifiant du nœud → coin haut gauche).
+    /// Lues une fois par révision du catalogue : le schéma se redessine souvent (sélection, état).
     func layout(of sheet: Sheet) -> [String: LayoutPoint] {
-        _ = revision
-        return (try? origamist?.portfolio.layout(sheetID: sheet.id)) ?? [:]
+        let current = revision
+        if let cached = layoutCache[sheet.id], cached.revision == current { return cached.layout }
+        let layout = (try? origamist?.portfolio.layout(sheetID: sheet.id)) ?? [:]
+        layoutCache[sheet.id] = (current, layout)
+        return layout
     }
+    @ObservationIgnored private var layoutCache: [UUID: (revision: Int, layout: [String: LayoutPoint])] = [:]
 
     /// Clé réservée de la disposition : la forme choisie pour le projet (rang dans `Arrangement`).
     static let arrangementKey = "@forme"
