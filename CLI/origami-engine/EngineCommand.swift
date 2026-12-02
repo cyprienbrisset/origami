@@ -30,7 +30,7 @@ func loadConfiguration() throws -> WorkshopConfiguration {
     if let data = try? Data(contentsOf: Paths.configuration) {
         return try JSONDecoder().decode(WorkshopConfiguration.self, from: data)
     }
-    let configuration = WorkshopConfiguration.standard()
+    let configuration = WorkshopConfiguration.standard(root: Paths.root)
     try FileManager.default.createDirectory(at: Paths.root, withIntermediateDirectories: true)
     let encoder = JSONEncoder()
     encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]

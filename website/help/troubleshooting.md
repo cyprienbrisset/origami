@@ -49,12 +49,14 @@ origami-engine console -l 100
 Une erreur de signature ou d'entitlement (`com.apple.security.virtualization`) signifie que le binaire n'a pas été signé : relancez `./scripts/build-engine.sh`, ou utilisez celui embarqué dans `build/Origami.app`.
 
 ::: tip Premier démarrage
-Le premier démarrage formate le disque de données et installe Docker dans la VM : une à deux minutes, avec un accès Internet. Les suivants prennent quelques secondes.
+Le premier démarrage formate les disques de la VM, sans rien télécharger ni installer : le système invité est complet, l'API Docker répond en quelques secondes, même hors ligne. Si `~/.origami/guest/rootfs.img` manque, construisez le système invité (`./scripts/build-guest.sh`) ou relancez le moteur de l'app, qui l'installe.
 :::
 
 ### Deux moteurs en même temps
 
 Ne lancez qu'un moteur à la fois : deux moteurs se disputeraient le disque de données et le socket. Le PID du moteur en marche est dans `~/.origami/run/engine.pid` ; l'app s'en sert pour retrouver un moteur lancé depuis le terminal et l'arrêter (signal `SIGTERM`, arrêt propre). Dans un terminal, `Ctrl-C` fait de même. Voir [Arrêt et cycle de vie](/engine/lifecycle).
+
+Pour essayer un autre système invité à côté du moteur de tous les jours, lancez un second moteur dans son propre dossier, avec ses propres disques et son propre socket : voir `ORIGAMI_ENGINE_ROOT` dans [Variables d'environnement](/reference/environment#moteur).
 
 ## Docker
 

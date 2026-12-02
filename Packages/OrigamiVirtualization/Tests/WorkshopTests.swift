@@ -327,6 +327,13 @@ private func configuration(in root: URL) throws -> WorkshopConfiguration {
     #expect(GuestInstaller.bundledGuest(executable: bundle.appendingPathComponent("MacOS/origami-engine")) == nil)
 }
 
+@Test func aTrialEngineRootKeepsItsOwnKernelAndDisks() {
+    let trial = WorkshopConfiguration.standard(home: URL(fileURLWithPath: "/Users/moi"), root: URL(fileURLWithPath: "/Users/moi/.origami-test"))
+    for path in [trial.kernelPath, trial.dataDiskPath, trial.volumesDiskPath, trial.consoleLogPath] {
+        #expect(path.hasPrefix("/Users/moi/.origami-test/"))
+    }
+}
+
 @Test func systemImageBootsWithoutInitramfsFromAReadOnlyThirdDisk() throws {
     let root = try temporaryDirectory()
     var config = try configuration(in: root)

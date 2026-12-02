@@ -81,7 +81,6 @@ USAGE: origami-engine config
   "dataDiskGiB" : 64,
   "dataDiskPath" : "/Users/camille/.origami/data/disk.img",
   "denseMemory" : true,
-  "initialRamdiskPath" : "/Users/camille/.origami/guest/initramfs",
   "kernelPath" : "/Users/camille/.origami/guest/vmlinuz",
   "macAddress" : "ca:01:ed:51:84:7d",
   "memoryMiB" : 4096,
@@ -121,13 +120,17 @@ origami-engine console -l 20
 ```
 
 ```text
-origami[boot]: chargement des modules
-origami[boot]: réseau
-origami[boot]: fusion mémoire (KSM) active
-origami[boot]: disque de données
-origami[boot]: paquets
-origami[boot]: dossier personnel monté sur /Users/camille
-origami[boot]: prêt
+origami[init]: [0.44 s] démarrage du noyau 6.18.66-origami
+origami[init]: [0.55 s] disque de données monté
+origami[init]: [0.56 s] bascule vers le système Origami
+origami[boot]: [0.60 s] fusion mémoire (KSM) active
+origami[boot]: [0.62 s] swap compressé (zram, zstd, 50 % de la mémoire)
+origami[boot]: [0.62 s] disque de données
+origami[boot]: [0.63 s] dossier personnel monté sur /Users/camille
+origami[boot]: [0.63 s] disque des volumes
+origami[boot]: [0.68 s] réseau prêt
+origami[boot]: [0.69 s] prêt
+origami[dockerd]: [0.69 s] démarrage de Docker
 ```
 
 ## Utiliser Docker avec le moteur

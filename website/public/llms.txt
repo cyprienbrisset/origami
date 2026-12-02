@@ -1,6 +1,6 @@
 # Origami
 
-> Origami fait tourner des environnements de conteneurs sur macOS, dans sa propre VM (Virtualization.framework, Docker dans l'invité), et versionne leur configuration comme du code : projets, branches, commits, diff, fusion à trois voies, demandes de fusion avec vérifications. Un agent IA le pilote par MCP (`origami mcp`, 35 outils) et obtient des bacs à sable éphémères et isolés pour ses tests e2e.
+> Origami fait tourner des environnements de conteneurs sur macOS, dans sa propre VM (Virtualization.framework, système Linux sur mesure construit par Buildroot, Docker dans l'invité), et versionne leur configuration comme du code : projets, branches, commits, diff, fusion à trois voies, demandes de fusion avec vérifications. Un agent IA le pilote par MCP (`origami mcp`, 35 outils) et obtient des bacs à sable éphémères et isolés pour ses tests e2e.
 
 Points essentiels pour un agent :
 

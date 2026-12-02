@@ -4,7 +4,7 @@ description: Prérequis, compilation de la CLI, du système invité, du moteur e
 
 # Installation
 
-Origami se construit depuis les sources (une dizaine de minutes), puis s'empaquette en une application autonome à distribuer : `scripts/release.sh` produit un DMG et un zip.
+Origami se construit depuis les sources (une dizaine de minutes, plus ≈ 45 min pour la première construction du système invité), puis s'empaquette en une application autonome à distribuer : `scripts/release.sh` produit un DMG et un zip.
 
 ## Prérequis
 
@@ -12,18 +12,15 @@ Origami se construit depuis les sources (une dizaine de minutes), puis s'empaque
 |---|---|---|
 | macOS | 15 (Sequoia) ou plus récent | Virtualization.framework, app SwiftUI |
 | Swift | 6, avec Xcode ou les seules Command Line Tools | CLI, moteur, app, tests |
-| Go | récent | outils de l'invité (`origami-ksm-exec`, `origami-runc`), compilés pour Linux |
-| Git, curl, cpio | ceux de macOS | sources, téléchargement d'Alpine, image de démarrage |
+| Go | récent | outils de l'invité (`origami-ksm-exec`, `origami-runc`, `origami-guestd`), compilés pour Linux |
+| Moteur Docker Linux | le moteur Origami convient | construction du système invité (Buildroot) dans un conteneur |
+| Git, curl | ceux de macOS | sources, téléchargement de Docker pour l'invité |
 | Docker CLI | facultatif | utiliser `docker` et `docker compose` avec Origami |
 
 Origami fonctionne sur les Mac **Intel** et **Apple Silicon**.
 
-::: warning Apple Silicon
-`scripts/build-guest.sh` vérifie l'empreinte SHA-256 de chaque téléchargement d'Alpine. Les empreintes `x86_64` sont dans le script ; pour `aarch64`, renseignez-les vous-même à partir du fichier `latest-releases.yaml` d'Alpine 3.22 :
-
-```bash
-NETBOOT_SHA=<empreinte> ROOTFS_SHA=<empreinte> ./scripts/build-guest.sh
-```
+::: info Construire le système invité
+`scripts/build-guest.sh` compile le système invité avec Buildroot dans un conteneur Linux. Il vise `DOCKER_HOST`, ou à défaut le moteur Origami s'il tourne (`~/.origami/run/docker.sock`) : sur un Mac neuf, démarrez d'abord le moteur de l'app (qui embarque un système invité prêt à l'emploi) ou un autre moteur Docker. La première construction dure ≈ 45 min sur un Mac Intel (8 cœurs de VM) ; les suivantes sont incrémentales grâce au volume Docker `origami-guest-build`. L'architecture est celle du Mac (`x86_64` sur Intel, `aarch64` sur Apple Silicon) ; `ARCH=aarch64` ou `ARCH=x86_64` la force. Toutes les empreintes SHA-256 (Buildroot, noyau, Docker) sont dans le dépôt, pour les deux architectures.
 :::
 
 Sans Xcode, installez les Command Line Tools :
@@ -48,7 +45,7 @@ open build/Origami.app         # l'onboarding démarre le moteur
 | Script | Résultat | Détails |
 |---|---|---|
 | `swift build` | `.build/debug/origami`, `.build/debug/origami-engine`, `.build/debug/OrigamiApp` | Les neuf modules Swift et leurs exécutables. |
-| `scripts/build-guest.sh` | `~/.origami/guest/vmlinuz` et `~/.origami/guest/initramfs` | Télécharge le noyau `virt` et le mini rootfs d'Alpine 3.22.8 (mis en cache dans `.vm/cache`, empreintes vérifiées), compile `origami-ksm-exec` et `origami-runc` en Go pour l'architecture de l'invité, puis ajoute le tout à l'image de démarrage. La variable `ORIGAMI_GUEST_DIR` change le dossier de sortie. |
+| `scripts/build-guest.sh` | `~/.origami/guest/vmlinuz`, `~/.origami/guest/rootfs.img` et `~/.origami/guest/version` | Compile `origami-ksm-exec`, `origami-runc` et `origami-guestd` en Go pour l'architecture de l'invité, télécharge Docker 28.5.2 en binaires statiques (mis en cache dans `.vm/cache`, empreinte vérifiée), puis construit avec Buildroot 2026.02 (LTS) le noyau Linux 6.18 LTS et le système complet, dans un conteneur Linux sur `DOCKER_HOST` (par défaut le moteur Origami). Variables : `ORIGAMI_GUEST_DIR` (dossier de sortie), `ARCH`, `DOCKER_HOST` ; voir [Variables d'environnement](/reference/environment#construction-du-systeme-invite). |
 | `scripts/build-engine.sh [debug\|release]` | `.build/debug/origami-engine` signé | Signature ad hoc avec l'entitlement `com.apple.security.virtualization`, sans lequel macOS refuse de créer la VM. |
 | `scripts/bundle-app.sh [debug\|release]` | `build/Origami.app` | Assemble l'app, y embarque `origami-engine` signé dans `Contents/MacOS`, la CLI `origami` dans `Contents/Helpers`, le système invité de `~/.origami/guest` dans `Contents/Resources/guest`, puis signe l'ensemble. |
 | `scripts/release.sh [version]` | `build/release/Origami-<version>.dmg`, `.zip`, `SHA256SUMS` | Construit l'app, y inscrit la version, vérifie signature, entitlement, CLI et invité, puis crée le DMG (avec le raccourci Applications) et le zip. `SIGN_IDENTITY=…` signe avec un certificat Developer ID (runtime renforcé). |
@@ -57,7 +54,7 @@ open build/Origami.app         # l'onboarding démarre le moteur
 Les scripts de développement compilent en `debug` (plus rapide). `scripts/release.sh` compile en `release` (optimisé, environ 4 minutes sur un Mac Intel) ; `bundle-app.sh release` et `build-engine.sh release` aussi.
 :::
 
-Au premier démarrage, le moteur crée `~/.origami/engine.json`, un disque de données creux de 64 Gio et installe Docker dans la VM : comptez une à deux minutes. Les démarrages suivants prennent quelques secondes.
+Au premier démarrage, le moteur crée `~/.origami/engine.json` et les disques creux de la VM (données et volumes, 64 Gio chacun), que l'invité formate. Le système invité est livré complet : rien à télécharger ni à installer dans la VM, et l'API Docker répond en ≈ 2 s sur un Mac Intel, premier démarrage compris.
 
 ## Installer depuis le DMG
 
@@ -65,7 +62,7 @@ Le DMG de `scripts/release.sh` contient une application autonome :
 
 1. glissez **Origami** dans **Applications** ;
 2. la première fois, ouvrez-la par clic droit › **Ouvrir** (signature ad hoc, non notarisée) ;
-3. l'onboarding démarre le moteur : il installe le système invité embarqué dans `~/.origami/guest` (et le met à jour à chaque nouvelle version de l'app), puis Docker dans la VM ;
+3. l'onboarding démarre le moteur : il installe le système invité embarqué dans `~/.origami/guest` (et le met à jour à chaque nouvelle version de l'app), puis démarre la VM, Docker compris ;
 4. **Origami › Installer la commande origami…** relie la CLI embarquée dans `/usr/local/bin` (ou `~/.local/bin` si `/usr/local/bin` n'est pas inscriptible ; l'app indique alors la ligne `PATH` à ajouter).
 
 Aucune compilation ni Go n'est nécessaire sur le Mac qui l'installe.

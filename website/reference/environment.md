@@ -37,11 +37,26 @@ open -n --env ORIGAMI_PORTFOLIO=/tmp/demo.sqlite --env ORIGAMI_APPEARANCE=dark b
 `ORIGAMI_PORTFOLIO` isole complètement un catalogue : pratique pour une démonstration (`scripts/demo.sh`), des tests ou un agent qu'on veut cantonner à des projets précis. Les secrets, eux, restent dans le trousseau, indexés par nom de projet.
 :::
 
+## Moteur
+
+| Variable | Lue par | Effet | Défaut |
+|---|---|---|---|
+| `ORIGAMI_ENGINE_ROOT` | `origami-engine`, CLI, `origami mcp`, app | Dossier du moteur : configuration (`engine.json`), système invité (`guest/`), disques, journaux et sockets (`run/docker.sock`, `run/guestd.sock`) | `~/.origami` |
+
+Elle sert à faire tourner un **second moteur d'essai** (une autre VM, d'autres disques, un autre socket) à côté de celui de tous les jours, par exemple pour essayer un nouveau système invité sans toucher à `~/.origami`. Au premier lancement, le moteur y crée sa configuration (`engine.json`) avec noyau, disques et console dans ce même dossier : il ne touche jamais aux disques de `~/.origami`.
+
+```bash
+export ORIGAMI_ENGINE_ROOT=$HOME/.origami-test
+ORIGAMI_GUEST_DIR=$ORIGAMI_ENGINE_ROOT/guest ./scripts/build-guest.sh
+.build/debug/origami-engine run
+DOCKER_HOST=unix://$ORIGAMI_ENGINE_ROOT/run/docker.sock docker version
+```
+
 ## Docker
 
 | Variable | Effet |
 |---|---|
-| `DOCKER_HOST` | Lue par le CLI `docker` et Docker Compose, pas par Origami. `unix://$HOME/.origami/run/docker.sock` les fait parler au moteur Origami. |
+| `DOCKER_HOST` | Lue par le CLI `docker`, Docker Compose et `scripts/build-guest.sh`, pas par la CLI ni l'app d'Origami. `unix://$HOME/.origami/run/docker.sock` les fait parler au moteur Origami. |
 
 ```bash
 export DOCKER_HOST=unix://$HOME/.origami/run/docker.sock
@@ -56,12 +71,15 @@ Lues par `scripts/build-guest.sh` :
 
 | Variable | Effet | Défaut |
 |---|---|---|
-| `ORIGAMI_GUEST_DIR` | Dossier de sortie du noyau et de l'image de démarrage | `~/.origami/guest` |
-| `NETBOOT_SHA` | Empreinte SHA-256 de l'archive netboot d'Alpine, obligatoire sur Apple Silicon (`aarch64`) | fixée dans le script pour `x86_64` |
-| `ROOTFS_SHA` | Empreinte SHA-256 du mini rootfs d'Alpine, obligatoire sur Apple Silicon | fixée dans le script pour `x86_64` |
+| `ORIGAMI_GUEST_DIR` | Dossier de sortie du noyau (`vmlinuz`), de l'image système (`rootfs.img`) et de `version` | `~/.origami/guest` |
+| `ARCH` | Architecture de l'invité : `x86_64` ou `aarch64` (`arm64` accepté) | celle du Mac |
+| `DOCKER_HOST` | Moteur Docker Linux où tourne la construction Buildroot (cache dans le volume `origami-guest-build`) | le moteur Origami s'il tourne, sinon celui du CLI `docker` |
 
 ```bash
-NETBOOT_SHA=<empreinte> ROOTFS_SHA=<empreinte> ./scripts/build-guest.sh
+ARCH=aarch64 ./scripts/build-guest.sh
+DOCKER_HOST=ssh://ci-linux ./scripts/build-guest.sh
 ```
+
+Les empreintes SHA-256 de Buildroot, du noyau et de Docker sont dans le dépôt pour les deux architectures : aucune n'est à fournir.
 
 Voir [Installation](/guide/installation).

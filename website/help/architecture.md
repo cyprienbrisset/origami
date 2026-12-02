@@ -27,7 +27,7 @@ L'application SwiftUI, la CLI `origami` et le serveur MCP sont trois façades su
                               origami-engine ─ Workshop (VZVirtualMachine)
                                          │
                                          ▼
-                        VM Alpine : dockerd · socat · origami-runc · KSM
+                        VM Linux (Buildroot) : dockerd · socat · origami-runc · KSM
 ```
 
 ## Modules
@@ -140,21 +140,24 @@ Les configurations ne contiennent que des noms (`secret:db-password`). `PressPla
 
 ### Système invité
 
-`scripts/build-guest.sh` télécharge le noyau et le rootfs d'Alpine 3.22, en vérifie les empreintes SHA-256, y ajoute les outils Go d'Origami (`origami-ksm-exec`, `origami-runc`), puis produit `~/.origami/guest/{vmlinuz,initramfs}`. Un `/init` maison monte un tmpfs, y copie le système, puis lance BusyBox init. Au premier démarrage, l'invité installe Docker 28, socat et iptables depuis les paquets Alpine, mis en cache sur le disque de données pour les démarrages suivants. Les services (`Guest/alpine/stage2/etc/origami/`) sont :
+`scripts/build-guest.sh` construit le système invité avec Buildroot 2026.02.3 (branche LTS) : chaîne glibc (Bootlin), noyau Linux 6.18 LTS à configuration propre (`Guest/system/board/origami/linux.fragment`), tout compilé dans le noyau (`CONFIG_MODULES=n` : ni modules ni modloop ; `CONFIG_VSOCKETS_LOOPBACK` absent), BusyBox init, iptables sur nftables, btrfs-progs, e2fsprogs, conntrack-tools, socat, certificats CA. Docker 28.5.2 vient des binaires statiques officiels (`download.docker.com`, SHA-256 vérifié par le script) ; les outils Go d'Origami (`origami-ksm-exec`, `origami-runc`, `origami-guestd`) sont compilés sur le Mac. L'arbre externe Buildroot est dans `Guest/system/` (`configs/origami_<arch>_defconfig`, `board/origami/` : fragments noyau et BusyBox, surcouche de fichiers, scripts post-build et post-image). La construction tourne dans un conteneur Linux (`Guest/system/builder/Dockerfile`, `debian:13-slim`) sur `DOCKER_HOST`, par défaut le moteur Origami s'il tourne ; cache et sorties dans le volume Docker `origami-guest-build`. Buildroot et le noyau sont vérifiés par SHA-256 (`Guest/system/patches/linux/linux.hash`, `BR2_DOWNLOAD_FORCE_CHECK_HASHES`).
+
+Sorties : `~/.origami/guest/vmlinuz` (≈ 12 Mo), `~/.origami/guest/rootfs.img` (squashfs lz4, ≈ 76 Mo) et `~/.origami/guest/version` (empreinte de l'arbre `Guest/`, des outils et de Docker). Pas d'initramfs : le moteur attache `rootfs.img` en lecture seule comme troisième disque virtio (`/dev/vdc`) et ajoute à la ligne de commande `root=/dev/vdc rootfstype=squashfs ro init=/sbin/origami-init`. `origami-init` recouvre la racine d'une surcouche en mémoire (overlayfs sur tmpfs), monte le disque de données s'il est formaté, précharge les binaires de Docker, `pivot_root`, puis BusyBox init. Rien n'est téléchargé ni installé au démarrage : le système est complet, le démarrage se fait hors ligne et il est reproductible. `boot.sh` efface les restes de l'ancien invité Alpine sur le disque de données (`rootfs-*.sqfs`, `apk-cache`). Les services (`Guest/system/board/origami/overlay/etc/origami/`, lancés par `etc/inittab`) sont :
 
 | Service | Rôle |
 |---|---|
-| `boot.sh` | réseau (DHCP), disque de données ext4 (formaté au premier démarrage), partage virtiofs du dossier personnel, KSM |
+| `boot.sh` | réseau (DHCP), disque de données ext4 et disque des volumes btrfs (formatés au premier démarrage), partage virtiofs du dossier personnel, KSM, swap compressé (zram) |
 | `dockerd.sh` | Docker, lancé par `origami-ksm-exec`, avec `origami-runc` comme runtime par défaut |
 | `relay.sh` | API Docker exposée sur vsock 2375 |
 | `control.sh` | vsock 2377 : une connexion demande l'arrêt propre |
 | `forward.sh` | relais des ports publiés sur vsock 2378 |
 | `stats.sh` | vsock 2379 : compteurs mémoire de la VM (une ligne JSON par connexion) |
+| `origami-guestd` | agent invité (Go) sur vsock 2380 : volumes, mémoire, CPU, KSM, zram, plafond du cache de fichiers |
 | `shutdown.sh` | arrêt de Docker, puis démontage du disque |
 
 ### Hôte
 
-`Workshop` configure une `VZVirtualMachine` : noyau et image de démarrage, disque de données creux, réseau NAT, virtio-vsock, virtiofs (dossier personnel, pour que les montages `-v ~/projet:/app` fonctionnent comme sur Docker Desktop) et console série vers `~/.origami/logs/console.log`. Le binaire est signé avec l'entitlement `com.apple.security.virtualization`.
+`Workshop` configure une `VZVirtualMachine` : noyau, disque de données creux (`/dev/vda`), disque des volumes creux (`/dev/vdb`), image système en lecture seule (`/dev/vdc`), réseau NAT, virtio-vsock, virtiofs (dossier personnel, pour que les montages `-v ~/projet:/app` fonctionnent comme sur Docker Desktop) et console série vers `~/.origami/logs/console.log`. Le binaire est signé avec l'entitlement `com.apple.security.virtualization`.
 
 - `SocketRelay` publie `~/.origami/run/docker.sock` (droits 600). Chaque client reçoit sa propre connexion vsock vers le port 2375.
 - `PortForwarder` surveille les ports publiés par les conteneurs et ouvre, pour chacun, une écoute sur `127.0.0.1` **et** `::1`, jamais sur le réseau local. Chaque connexion traverse vsock (port 2378, en-tête `<port>\n`) vers `127.0.0.1:<port>` dans la VM, ce qui évite toute permission « réseau local » de macOS. Un port déjà occupé sur le Mac n'est pas relayé, et c'est signalé.
@@ -163,7 +166,7 @@ Les configurations ne contiennent que des noms (`secret:db-password`). `PressPla
 
 ### Sécurité de la VM
 
-Seul le processus hôte peut joindre les ports vsock de l'invité, car le module `vsock_loopback` est interdit dans l'invité et les relais refusent de démarrer s'il est chargé. Les conteneurs ne peuvent donc pas atteindre l'API Docker par vsock. Le socket Docker de l'hôte n'est accessible qu'à l'utilisateur.
+Seul le processus hôte peut joindre les ports vsock de l'invité, car le noyau de l'invité est compilé sans vsock en boucle locale (`CONFIG_VSOCKETS_LOOPBACK` absent, aucun module chargeable) et les relais refusent par précaution de démarrer si `vsock_loopback` apparaît. Les conteneurs ne peuvent donc pas atteindre l'API Docker par vsock. Le socket Docker de l'hôte n'est accessible qu'à l'utilisateur.
 
 ## Application
 

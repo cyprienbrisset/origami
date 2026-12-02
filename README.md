@@ -55,7 +55,7 @@ Docker Desktop et les autres moteurs de conteneurs font tourner des conteneurs. 
 
 | | |
 |---|---|
-| **Moteur autonome** | Prêt en ≈ 3 s (racine squashfs, démarrage en parallèle), mémoire prise au Mac bornée (plafond du cache de l'invité), VM Alpine via Virtualization.framework, Docker 28 dans l'invité, API Docker sur `~/.origami/run/docker.sock` (compatible `docker` et Compose), ports relayés sur `localhost`, dossier personnel partagé en virtiofs (montage hors partage refusé avec un message clair), démarrage dans l'ordre des dépendances avec santé testée chaque seconde au démarrage |
+| **Moteur autonome** | API Docker prête en ≈ 2 s, système invité sur mesure (noyau Linux LTS et système glibc minimal construits par Buildroot, livré complet : démarrage hors ligne, ≈ 105 Mio utilisés dans la VM à vide, 30 % de moins qu'avec Alpine), mémoire prise au Mac bornée (plafond du cache de l'invité), VM Linux via Virtualization.framework, Docker 28 dans l'invité, API Docker sur `~/.origami/run/docker.sock` (compatible `docker` et Compose), ports relayés sur `localhost`, dossier personnel partagé en virtiofs (montage hors partage refusé avec un message clair), démarrage dans l'ordre des dépendances avec santé testée chaque seconde au démarrage |
 | **Constructions partagées** | La cuve : une image par contenu (`origami/vat:<empreinte>`), partagée entre branches et services d'un projet (jamais entre projets : domaines de confiance), construite une seule fois même demandée en même temps ; constructions en parallèle, bases démarrées pendant ce temps ; BuildKit avec caches npm, pnpm, yarn, pip, Go, Maven, Gradle et Cargo communs au projet, ajoutés sans toucher au Dockerfile |
 | **Versionnement** | Projets, branches, commits immuables (message proposé à partir du diff), tags, diff champ par champ, fusion à trois voies avec résolution des conflits, `revert` et `restore`, audit chaîné SHA-256 |
 | **Lien Git** | `origami.json` dans le dépôt de code : chaque `git commit` ou `git checkout` est suivi par Origami grâce aux hooks |
@@ -178,7 +178,7 @@ OrigamiApp · origami (CLI) · origami mcp
         └─ Presse : PlyPlanner → PressPlan → Press · Trial · Sandboxes
                 │  API Docker (socket Unix)
                 ▼
-        origami-engine ── vsock ──► VM Alpine : dockerd, origami-runc, KSM
+        origami-engine ── vsock ──► VM Linux (Buildroot) : dockerd, origami-runc, KSM
 ```
 
 Douze modules Swift, chacun avec ses tests. Le détail est dans [Architecture](https://cyprienbrisset.github.io/origami/help/architecture).

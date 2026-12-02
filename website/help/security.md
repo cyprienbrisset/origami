@@ -31,7 +31,7 @@ L'hôte et l'invité ne se parlent que par vsock, sur quatre ports :
 | 2378 | Relais des ports publiés | hôte vers invité |
 | 2379 | Compteurs mémoire (lecture seule) | hôte vers invité |
 
-Virtualization.framework réserve les connexions entrantes de la VM au processus `origami-engine`. Dans l'invité, le module **`vsock_loopback` est interdit** (`/etc/modprobe.d/origami.conf`) : un conteneur ne peut donc pas se connecter lui-même à ces ports. Par précaution, chaque relais vérifie au démarrage que le module n'est pas chargé et refuse de démarrer s'il l'est :
+Virtualization.framework réserve les connexions entrantes de la VM au processus `origami-engine`. Le noyau de l'invité est compilé **sans vsock en boucle locale** (`CONFIG_VSOCKETS_LOOPBACK` absent) et sans modules chargeables : un conteneur ne peut donc pas se connecter lui-même à ces ports. Par précaution, chaque relais vérifie au démarrage que `vsock_loopback` n'est pas présent et refuse de démarrer s'il l'est :
 
 ```text
 origami[relay]: vsock_loopback chargé, API Docker non exposée

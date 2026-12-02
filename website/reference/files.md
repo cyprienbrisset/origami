@@ -20,10 +20,11 @@ Le schéma est migré pas à pas à l'ouverture. Pour sauvegarder le catalogue, 
 | Chemin | Contenu | Droits |
 |---|---|---|
 | `~/.origami/engine.json` | Configuration de la VM : CPU, mémoire, disques, partages, mémoire dense, zram, pliage profond. Voir [Réglages](/engine/settings). | |
-| `~/.origami/guest/vmlinuz` | Noyau Linux de l'invité (Alpine `virt`) | |
-| `~/.origami/guest/initramfs` | Image de démarrage : initramfs Alpine plus la surcouche Origami (système, Docker, `origami-ksm-exec`, `origami-runc`) | |
+| `~/.origami/guest/vmlinuz` | Noyau Linux 6.18 LTS de l'invité (≈ 12 Mo), sans modules | |
+| `~/.origami/guest/rootfs.img` | Système invité complet (Buildroot, glibc, Docker 28, outils d'Origami), image squashfs lz4 d'≈ 76 Mo attachée en lecture seule comme troisième disque de la VM | |
+| `~/.origami/guest/version` | Version du système invité (empreinte de 12 caractères calculée par `scripts/build-guest.sh`) | |
 | `~/.origami/data/` | Dossier des données de la VM | `700` |
-| `~/.origami/data/disk.img` | Disque de données (ext4 dans la VM) : images, conteneurs, volumes. Fichier creux de 64 Gio par défaut : n'occupe que l'espace réellement écrit. | `600` |
+| `~/.origami/data/disk.img` | Disque de données (ext4 dans la VM) : images, conteneurs, volumes Docker. Fichier creux de 64 Gio par défaut : n'occupe que l'espace réellement écrit. | `600` |
 | `~/.origami/data/volumes.img` | Disque des volumes d'Origami (btrfs dans la VM) : un sous-volume par volume, instantanés des branches et de `origami snapshot`. Fichier creux. Voir [Données par branche](/concepts/branch-data). | `600` |
 | `~/.origami/run/docker.sock` | API Docker relayée depuis la VM | `600` |
 | `~/.origami/run/engine.pid` | PID du moteur en marche | |
@@ -32,6 +33,8 @@ Le schéma est migré pas à pas à l'ouverture. Pour sauvegarder le catalogue, 
 | `~/.origami/run/guestd.sock` | Relais vers l'agent invité `origami-guestd` (mémoire, CPU, KSM des conteneurs) | |
 | `~/.origami/logs/` | Journaux du moteur | `700` |
 | `~/.origami/logs/console.log` | Console série de la VM (`origami-engine console`) | |
+
+La variable `ORIGAMI_ENGINE_ROOT` remplace `~/.origami` par un autre dossier, pour un moteur d'essai : voir [Variables d'environnement](/reference/environment#moteur).
 
 `docker.sock`, `engine.pid` et `memory.json` n'existent que pendant que le moteur tourne ; ils sont supprimés à l'arrêt propre.
 
@@ -56,8 +59,9 @@ Supprimer `~/.origami/data/disk.img` efface toutes les images, tous les conteneu
 |---|---|
 | `.build/debug/origami`, `.build/debug/origami-engine` | CLI et moteur compilés |
 | `build/Origami.app` | App assemblée par `scripts/bundle-app.sh`, moteur embarqué dans `Contents/MacOS` |
-| `.vm/cache/` | Archives Alpine téléchargées par `scripts/build-guest.sh`, vérifiées par SHA-256 |
-| `.vm/build/` | Dossier de travail de `build-guest.sh` |
+| `.vm/cache/` | Archive des binaires statiques de Docker téléchargée par `scripts/build-guest.sh`, vérifiée par SHA-256 |
+| `.vm/stage-<arch>/`, `.vm/result-<arch>/` | Dossiers d'échange de `build-guest.sh` avec le conteneur de construction (outils Go et Docker en entrée, `vmlinuz` et `rootfs.img` en sortie) |
+| volume Docker `origami-guest-build` | Arbre Buildroot, téléchargements et objets compilés de la construction du système invité, gardés d'une construction à l'autre ; `docker volume rm origami-guest-build` repart de zéro |
 
 ## Trousseau macOS
 

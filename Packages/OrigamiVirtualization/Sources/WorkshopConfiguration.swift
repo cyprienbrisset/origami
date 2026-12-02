@@ -105,8 +105,10 @@ public struct WorkshopConfiguration: Sendable, Codable, Equatable {
     }
 
     /// Configuration par défaut sous `~/.origami` : moitié des cœurs (2 à 8), 4 Gio de mémoire, disque de 64 Gio.
-    public static func standard(home: URL = FileManager.default.homeDirectoryForCurrentUser) -> WorkshopConfiguration {
-        let root = home.appendingPathComponent(".origami")
+    /// `root` : dossier du moteur (`~/.origami`, ou celui d'un moteur d'essai) ; noyau, disques et
+    /// console y sont rangés, pour qu'un second moteur ne touche jamais aux disques du premier.
+    public static func standard(home: URL = FileManager.default.homeDirectoryForCurrentUser, root: URL? = nil) -> WorkshopConfiguration {
+        let root = root ?? home.appendingPathComponent(".origami")
         let cores = ProcessInfo.processInfo.activeProcessorCount
         return WorkshopConfiguration(
             cpus: min(max(cores / 2, 2), 8),

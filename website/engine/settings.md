@@ -50,7 +50,6 @@ origami-engine config
   "dataDiskGiB" : 64,
   "dataDiskPath" : "/Users/me/.origami/data/disk.img",
   "denseMemory" : true,
-  "initialRamdiskPath" : "/Users/me/.origami/guest/initramfs",
   "kernelPath" : "/Users/me/.origami/guest/vmlinuz",
   "macAddress" : "ca:01:ed:51:84:7d",
   "memoryMiB" : 4096,
@@ -89,13 +88,13 @@ L'onboarding de l'app propose aussi de régler CPU, mémoire et mémoire dense (
 | `pageCacheMiB` | `512` | plafond du cache de fichiers de la VM, en Mio (0 à 65536 ; 0 : aucun), voir [Mémoire prise au Mac](/engine/memory#memoire-prise-au-mac) |
 | `deepFolding` | voir [ci-dessous](#pliage-profond) | hibernation, poids CPU, mémoire juste suffisante, KSM guidé, ballon mémoire |
 | `shares` | `[{"tag": "home", "path": "$HOME"}]` | dossiers partagés en virtiofs ([Partage de fichiers](/engine/file-sharing)) |
-| `kernelPath` | `~/.origami/guest/vmlinuz` | noyau de l'invité |
-| `initialRamdiskPath` | `~/.origami/guest/initramfs` | image de démarrage de l'invité |
+| `kernelPath` | `~/.origami/guest/vmlinuz` | noyau de l'invité ; l'image système `rootfs.img` est cherchée dans le même dossier |
+| `initialRamdiskPath` | absent | image de démarrage de l'ancien système invité (Alpine) ; ignorée dès que `rootfs.img` est à côté du noyau, gardée pour lire les anciens fichiers |
 | `commandLine` | `console=hvc0 quiet origami.home=<home>` | ligne de commande du noyau |
 | `macAddress` | tirée au premier lancement | adresse MAC fixe, pour garder la même adresse IP |
 | `consoleLogPath` | `~/.origami/logs/console.log` | console série de la VM |
 
-La ligne de commande transmise au noyau reçoit en plus ` psi=1 origami.zram=<zramPercent> origami.cache=<pageCacheMiB>` (la mesure de pression mémoire, PSI, sert au pliage profond), et ` origami.dense=1` avec la mémoire dense.
+La ligne de commande transmise au noyau reçoit en plus ` root=/dev/vdc rootfstype=squashfs ro init=/sbin/origami-init` (l'image système, attachée en lecture seule comme troisième disque), ` psi=1 origami.zram=<zramPercent> origami.cache=<pageCacheMiB>` (la mesure de pression mémoire, PSI, sert au pliage profond), et ` origami.dense=1` avec la mémoire dense.
 
 ### Exemple : 6 CPU, 8 Gio, 128 Gio de disque
 
@@ -124,7 +123,7 @@ Le moteur refuse de démarrer avec une configuration invalide. Les messages comm
 | réglages du pliage profond dans leurs bornes | `deepFolding.hibernateAfterMinutes : 0 à 10080`, `deepFolding.activeCPUWeight : 1 à 10000`… |
 | adresse MAC valide | `adresse MAC invalide …` |
 | partages valides | voir [Partage de fichiers](/engine/file-sharing#modifier-le-partage) |
-| noyau, image de démarrage et dossiers partagés présents | `Introuvable : <chemin>` |
+| noyau, image système (`rootfs.img`) et dossiers partagés présents | `Introuvable : <chemin>` |
 
 Si le noyau est introuvable, construisez le système invité : `./scripts/build-guest.sh`.
 

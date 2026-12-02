@@ -15,7 +15,7 @@ Une présentation en quatre étapes accompagne le premier lancement. On peut la 
 | Étape | Ce qui s'y passe |
 |---|---|
 | Bienvenue dans Origami | Les trois idées : un moteur léger sans autre logiciel, des branches d'environnement, rien ne tourne en double. |
-| Le moteur | Réglage des CPU et de la mémoire de la VM, choix de la [mémoire dense](/concepts/dense-memory), puis démarrage. Le premier démarrage installe Docker dans la VM (une à deux minutes). Les réglages s'appliquent au prochain démarrage du moteur. |
+| Le moteur | Réglage des CPU et de la mémoire de la VM, choix de la [mémoire dense](/concepts/dense-memory), puis démarrage. Le système invité, Docker compris, est embarqué dans l'app : la VM démarre en quelques secondes, dès le premier lancement. Les réglages s'appliquent au prochain démarrage du moteur. |
 | Le terminal | Si le CLI `docker` est installé, un bouton « Utiliser Origami pour docker » crée et sélectionne le contexte Docker `origami`. Vos autres contextes restent disponibles. Voir [Docker et Compose](/engine/docker). |
 | Votre premier projet | Partir d'un modèle prêt à démarrer, ou « Versionner une stack en marche » : les conteneurs qui tournent déjà deviennent le premier commit d'un projet. |
 

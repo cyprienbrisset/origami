@@ -23,7 +23,7 @@ L'application SwiftUI, la CLI `origami` et le serveur MCP sont trois façades su
                               origami-engine ─ Workshop (VZVirtualMachine)
                                          │
                                          ▼
-                        VM Alpine : dockerd · socat · origami-runc · KSM
+                        VM Linux (Buildroot) : dockerd · socat · origami-runc · KSM
 ```
 
 ## Modules
@@ -192,22 +192,24 @@ Avec `--with-data`, l'essai part d'instantanés des volumes de la branche cible 
 
 ### Système invité
 
-`scripts/build-guest.sh` télécharge le noyau et le rootfs d'Alpine 3.22, en vérifie les empreintes SHA-256, y ajoute Docker 28, socat et les outils Go d'Origami, puis produit `~/.origami/guest/{vmlinuz,initramfs}` (surcouche cpio non compressée : modloop et rootfs le sont déjà). Voie rapide : `/init` monte le disque de données et, si `rootfs-<empreinte>.sqfs` (mode 600, root) y est, en fait la racine en lecture seule sous une surcouche tmpfs (overlayfs), et précharge les binaires de Docker. Sinon (premier démarrage) : rootfs Alpine extrait dans un tmpfs, paquets de `etc/origami/packages` installés par `boot.sh`, qui construit l'image en fond (`mksquashfs -one-file-system`, lz4, sans `etc/origami` ni `usr/local/bin`, recopiés depuis l'initramfs à chaque démarrage). L'empreinte (`etc/origami/rootfs-stamp`) est calculée par `build-guest.sh` à partir de la version d'Alpine, de l'architecture et de la liste de paquets. Puis BusyBox init. Les services (`Guest/alpine/stage2/etc/origami/`) sont :
+`scripts/build-guest.sh` construit le système invité avec Buildroot 2026.02.3 (branche LTS) : chaîne glibc (Bootlin), noyau Linux 6.18 LTS à configuration propre (`Guest/system/board/origami/linux.fragment`), tout compilé dans le noyau (`CONFIG_MODULES=n` : ni modules ni modloop ; `CONFIG_VSOCKETS_LOOPBACK` absent), BusyBox init, iptables sur nftables, btrfs-progs, e2fsprogs, conntrack-tools, socat, certificats CA. Docker 28.5.2 vient des binaires statiques officiels (`download.docker.com`, SHA-256 vérifié par le script) ; les outils Go d'Origami (`origami-ksm-exec`, `origami-runc`, `origami-guestd`) sont compilés sur le Mac. L'arbre externe Buildroot est dans `Guest/system/` (`configs/origami_<arch>_defconfig`, `board/origami/` : fragments noyau et BusyBox, surcouche de fichiers, scripts post-build et post-image). La construction tourne dans un conteneur Linux (`Guest/system/builder/Dockerfile`, `debian:13-slim`) sur `DOCKER_HOST`, par défaut le moteur Origami s'il tourne ; cache et sorties dans le volume Docker `origami-guest-build`. Buildroot et le noyau sont vérifiés par SHA-256 (`Guest/system/patches/linux/linux.hash`, `BR2_DOWNLOAD_FORCE_CHECK_HASHES`).
+
+Sorties : `~/.origami/guest/vmlinuz` (≈ 12 Mo), `~/.origami/guest/rootfs.img` (squashfs lz4, ≈ 76 Mo) et `~/.origami/guest/version` (empreinte de l'arbre `Guest/`, des outils et de Docker). Pas d'initramfs : le moteur attache `rootfs.img` en lecture seule comme troisième disque virtio (`/dev/vdc`) et ajoute à la ligne de commande `root=/dev/vdc rootfstype=squashfs ro init=/sbin/origami-init`. `origami-init` recouvre la racine d'une surcouche en mémoire (overlayfs sur tmpfs), monte le disque de données s'il est formaté, précharge les binaires de Docker, `pivot_root`, puis BusyBox init. Rien n'est téléchargé ni installé au démarrage : le système est complet, le démarrage se fait hors ligne et il est reproductible. `boot.sh` efface les restes de l'ancien invité Alpine sur le disque de données (`rootfs-*.sqfs`, `apk-cache`). Les services (`Guest/system/board/origami/overlay/etc/origami/`, lancés par `etc/inittab`) sont :
 
 | Service | Rôle |
 |---|---|
-| `boot.sh` | réseau (DHCP), disque de données ext4 (formaté au premier démarrage), disque des volumes btrfs (`/dev/vdb`, formaté s'il est vierge, monté sur `/var/lib/origami/volumes`, `btrfs-progs` installé depuis les paquets Alpine), partage virtiofs du dossier personnel, KSM |
+| `boot.sh` | réseau (DHCP), disque de données ext4 (formaté au premier démarrage), disque des volumes btrfs (`/dev/vdb`, formaté s'il est vierge, monté sur `/var/lib/origami/volumes`), partage virtiofs du dossier personnel, KSM |
 | `dockerd.sh` | Docker, avec `origami-runc` comme runtime par défaut en mémoire dense |
 | `relay.sh` | API Docker exposée sur vsock 2375 |
 | `forward.sh` | relais des ports publiés sur vsock 2378 |
 | `control.sh` | vsock 2377 : une connexion demande l'arrêt propre |
 | `origami-guestd` | agent invité (Go) sur vsock 2380 : opérations privilégiées par familles (volumes, mémoire, CPU, KSM, zram), voir plus bas ; plafonne aussi le cache de fichiers (`origami.cache=<Mio>`, `memory.reclaim` du cgroup racine avec `swappiness=0` chaque seconde au-delà du plafond) : Virtualization.framework ne rendant jamais une page touchée, c'est ce qui borne l'empreinte de la VM sur le Mac |
 
-`boot.sh` monte aussi un swap compressé **zram** (zstd, sinon lzo) de `zramPercent` % de la mémoire de la VM (50 par défaut, `origami.zram=N` sur la ligne de commande du noyau ; 0 le désactive) et charge `virtio_balloon`.
+`boot.sh` monte aussi un swap compressé **zram** (zstd, sinon lzo) de `zramPercent` % de la mémoire de la VM (50 par défaut, `origami.zram=N` sur la ligne de commande du noyau ; 0 le désactive) ; le ballon mémoire (`virtio_balloon`) est compilé dans le noyau.
 
 ### Hôte
 
-`Workshop` configure une `VZVirtualMachine` : noyau et image de démarrage, disque de données creux (`/dev/vda`), disque des volumes creux (`volumes.img`, `/dev/vdb`, 64 Gio par défaut, créé au besoin pour un `engine.json` ancien), réseau NAT, virtio-vsock, virtiofs (dossier personnel, pour que les montages `-v ~/projet:/app` fonctionnent comme sur Docker Desktop) et console série vers `~/.origami/logs/console.log`. Le binaire est signé avec l'entitlement `com.apple.security.virtualization`.
+`Workshop` configure une `VZVirtualMachine` : noyau, disque de données creux (`/dev/vda`), disque des volumes creux (`volumes.img`, `/dev/vdb`, 64 Gio par défaut, créé au besoin pour un `engine.json` ancien), image système `rootfs.img` en lecture seule (`/dev/vdc`), réseau NAT, virtio-vsock, virtiofs (dossier personnel, pour que les montages `-v ~/projet:/app` fonctionnent comme sur Docker Desktop) et console série vers `~/.origami/logs/console.log`. Le binaire est signé avec l'entitlement `com.apple.security.virtualization`.
 
 - `SocketRelay` publie `~/.origami/run/docker.sock` (droits 600). Chaque client reçoit sa propre connexion vsock vers le port 2375.
 - `PortForwarder` surveille les ports publiés par les conteneurs et ouvre, pour chacun, une écoute sur `127.0.0.1` **et** `::1`, jamais sur le réseau local. Chaque connexion traverse vsock (port 2378, en-tête `<port>\n`) vers `127.0.0.1:<port>` dans la VM, ce qui évite toute permission « réseau local » de macOS. Un port déjà occupé sur le Mac n'est pas relayé, et c'est signalé.
@@ -268,7 +270,7 @@ Le gel passe par `POST /containers/{id}/pause|unpause` de l'API Docker (freezer 
 
 ### Sécurité de la VM
 
-Seul le processus hôte peut joindre les ports vsock de l'invité, car le module `vsock_loopback` est interdit dans l'invité et les relais refusent de démarrer s'il est chargé. Les conteneurs ne peuvent donc pas atteindre l'API Docker par vsock. Le socket Docker de l'hôte n'est accessible qu'à l'utilisateur.
+Seul le processus hôte peut joindre les ports vsock de l'invité, car le noyau de l'invité est compilé sans vsock en boucle locale (`CONFIG_VSOCKETS_LOOPBACK` absent, aucun module chargeable) et les relais refusent par précaution de démarrer si `vsock_loopback` apparaît. Les conteneurs ne peuvent donc pas atteindre l'API Docker par vsock. Le socket Docker de l'hôte n'est accessible qu'à l'utilisateur.
 
 ## Application
 

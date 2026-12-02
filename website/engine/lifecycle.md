@@ -28,13 +28,13 @@ Le moteur démarre la VM, relaie l'API Docker et les ports, puis attend un signa
 
 Au démarrage, le moteur :
 
-1. lit (ou crée) `~/.origami/engine.json` et le valide ;
-2. prépare le disque de données creux et le journal de console ;
+1. installe ou met à jour le système invité embarqué dans l'app (`~/.origami/guest`), puis lit (ou crée) `~/.origami/engine.json` et le valide ;
+2. prépare les disques creux (données et volumes) et le journal de console ;
 3. démarre la VM et attend qu'elle tourne ;
 4. publie `~/.origami/run/docker.sock` et écrit son PID dans `~/.origami/run/engine.pid` ;
 5. lance le relais des ports et le relevé mémoire.
 
-Le socket existe dès l'étape 4, mais Docker peut mettre quelques secondes de plus à répondre (une à deux minutes au tout premier démarrage, le temps d'installer les paquets).
+Le socket existe dès l'étape 4, mais Docker peut mettre un peu plus de temps à répondre : ≈ 2 s après le lancement du moteur sur un Mac Intel, premier démarrage compris (le système invité est complet, rien n'est installé dans la VM).
 
 ```bash
 until docker info >/dev/null 2>&1; do sleep 1; done; echo "moteur prêt"
@@ -89,16 +89,20 @@ origami-engine console -l 200
 Lignes typiques d'un démarrage réussi :
 
 ```text
-origami[boot]: chargement des modules
-origami[boot]: réseau
-origami[boot]: fusion mémoire (KSM) active
-origami[boot]: disque de données
-origami[boot]: paquets
-origami[boot]: dossier personnel monté sur /Users/me
-origami[boot]: prêt
+origami[init]: [0.44 s] démarrage du noyau 6.18.66-origami
+origami[init]: [0.55 s] disque de données monté
+origami[init]: [0.56 s] bascule vers le système Origami
+origami[boot]: [0.60 s] fusion mémoire (KSM) active
+origami[boot]: [0.62 s] swap compressé (zram, zstd, 50 % de la mémoire)
+origami[boot]: [0.62 s] disque de données
+origami[boot]: [0.63 s] dossier personnel monté sur /Users/me
+origami[boot]: [0.63 s] disque des volumes
+origami[boot]: [0.68 s] réseau prêt
+origami[boot]: [0.69 s] prêt
+origami[dockerd]: [0.69 s] démarrage de Docker
 ```
 
-Au premier démarrage s'y ajoute `origami[boot]: premier démarrage : formatage du disque`.
+Au premier démarrage, l'init ne trouve pas de disque de données formaté : `boot.sh` le formate (`premier démarrage : formatage du disque`), puis le disque des volumes (`premier démarrage : formatage du disque des volumes en btrfs`). Chaque ligne porte le temps écoulé depuis le démarrage du noyau.
 
 ## Pour aller plus loin
 

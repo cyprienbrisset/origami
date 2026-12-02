@@ -11,7 +11,7 @@ Origami est en **alpha**. Cette page distingue ce qui fonctionne aujourd'hui de 
 | Domaine | Contenu |
 |---|---|
 | Versionnement | Projets, branches, commits immuables, tags, diff champ par champ, fusion à trois voies avec résolution des conflits, `revert` et `restore`, branches protégées, audit chaîné SHA-256 |
-| Moteur autonome | VM Alpine (Virtualization.framework), Docker 28, API Docker sur `~/.origami/run/docker.sock`, ports relayés sur `localhost`, dossier personnel en virtiofs, arrêt propre |
+| Moteur autonome | VM Linux (Virtualization.framework) au système sur mesure : noyau 6.18 LTS et Buildroot LTS en glibc, livré complet, démarrage hors ligne ; Docker 28, API Docker sur `~/.origami/run/docker.sock`, ports relayés sur `localhost`, dossier personnel en virtiofs, arrêt propre |
 | Démarrage | Services démarrés dans l'ordre des dépendances, une dépendance dotée d'un healthcheck attendue « healthy » ; montage d'un dossier du Mac hors des dossiers partagés avec la VM refusé avec un message clair |
 | Mutualisation | Plis partagés entre branches en marche, mémoire dense (KSM, ASLR désactivée, `PYTHONHASHSEED=0`), relevé mémoire |
 | Pliage profond | Hibernation des branches inactives et réveil à la première connexion, poids CPU (branche active d'abord), mémoire juste suffisante (`memory.high` guidé par la PSI), KSM guidé, swap zram, ballon mémoire, coût marginal par branche (`origami cost`, `branch_cost`) |

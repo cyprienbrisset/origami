@@ -60,7 +60,7 @@ features:
     link: /ai/mcp
     linkText: Serveur MCP
   - title: Moteur autonome et rapide
-    details: VM Alpine via Virtualization.framework, Docker 28, API Docker et Compose sur ~/.origami/run/docker.sock. Prêt en 3 s, dépendances déclarées saines dès qu'elles le sont.
+    details: VM Linux sur mesure (noyau LTS, Buildroot) via Virtualization.framework, Docker 28, API Docker et Compose sur ~/.origami/run/docker.sock. API prête en 2 s, dépendances déclarées saines dès qu'elles le sont.
     link: /engine/overview
     linkText: Le moteur
 ---

@@ -12,7 +12,7 @@ Origami donne à un agent IA, ou à un script de test, des environnements comple
  script   ──┤ origami CLI ─┴─► catalogue (branches, commits)              │
             │                  │                                          │
             │                  ▼                                          │
-            │            moteur Origami ── vsock ──► VM Alpine + Docker   │
+            │            moteur Origami ── vsock ──► VM Linux + Docker    │
             │   localhost:32768 ◄── relais ──────── bac à sable feature/x │
             │   localhost:8080  ◄── relais ──────── branche active (main) │
             └─────────────────────────────────────────────────────────────┘

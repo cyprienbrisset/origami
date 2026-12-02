@@ -25,7 +25,18 @@ Pour faire tourner des conteneurs, les trois se ressemblent : une VM Linux lég�
 
 ### Origami a-t-il besoin d'un autre moteur (Docker Desktop, Colima…) ?
 
-Non. Origami embarque son propre moteur : une VM construite par `scripts/build-guest.sh` (Alpine 3.22, Docker 28) et lancée par Virtualization.framework. Vous pouvez garder vos autres outils installés ; le CLI `docker` passe de l'un à l'autre par ses contextes.
+Non. Origami embarque son propre moteur : une VM dont le système (noyau Linux 6.18 LTS, système minimal construit par Buildroot, Docker 28) est livré avec l'app ou construit par `scripts/build-guest.sh`, et lancée par Virtualization.framework. Vous pouvez garder vos autres outils installés ; le CLI `docker` passe de l'un à l'autre par ses contextes.
+
+### Pourquoi un système invité sur mesure plutôt qu'une distribution ?
+
+Le système de la VM est construit par Buildroot plutôt que tiré d'une distribution (Origami utilisait auparavant Alpine) :
+
+- **glibc** : la bibliothèque C de la plupart des distributions, pour la compatibilité des outils de l'invité ;
+- **base maîtrisée et minimale** : un noyau configuré pour la VM, tout compilé dedans (aucun module), seulement ce dont le moteur a besoin ; ≈ 110 Mio utilisés dans la VM après démarrage ;
+- **complet et hors ligne** : Docker et les outils sont dans l'image, rien n'est téléchargé ni installé au démarrage, et deux constructions de la même version donnent le même système ;
+- **correctifs de sécurité suivis** : branche LTS de Buildroot et noyau LTS.
+
+Cela ne change rien pour vos conteneurs : les images Docker, y compris celles basées sur Alpine, tournent comme avant.
 
 ### Peut-on faire tourner Origami et un autre moteur en même temps ?
 
@@ -33,7 +44,7 @@ Oui, ce sont deux VM distinctes avec deux sockets distincts. Attention aux ports
 
 ### Origami fonctionne-t-il sur un Mac Intel ?
 
-Oui, sur Intel comme sur Apple Silicon, avec macOS 15 ou plus récent. Sur Apple Silicon, `build-guest.sh` demande pour l'instant les empreintes `aarch64` d'Alpine en variables d'environnement. Voir [Installation](/guide/installation).
+Oui, sur Intel comme sur Apple Silicon, avec macOS 15 ou plus récent. `scripts/build-guest.sh` construit le système invité pour l'architecture du Mac (`x86_64` ou `aarch64`). Voir [Installation](/guide/installation).
 
 ### Pourquoi tout se compile-t-il en debug ?
 

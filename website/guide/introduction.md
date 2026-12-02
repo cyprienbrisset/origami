@@ -19,7 +19,7 @@ Docker Desktop et les autres moteurs font tourner des conteneurs. Origami fait l
 
 | Partie | Rôle | Pour en savoir plus |
 |---|---|---|
-| Le **moteur** (`origami-engine`) | Une VM Alpine légère (Virtualization.framework) avec Docker 28, dont l'API est relayée sur `~/.origami/run/docker.sock`. Ports publiés sur `localhost`, dossier personnel partagé en virtiofs. | [Vue d'ensemble du moteur](/engine/overview) |
+| Le **moteur** (`origami-engine`) | Une VM Linux légère (Virtualization.framework), au système sur mesure (noyau LTS, Buildroot), avec Docker 28, dont l'API est relayée sur `~/.origami/run/docker.sock`. Ports publiés sur `localhost`, dossier personnel partagé en virtiofs. | [Vue d'ensemble du moteur](/engine/overview) |
 | Le **versionnement** | Un catalogue SQLite de projets, branches et commits immuables, avec diff, fusion à trois voies, demandes de fusion, tags et audit chaîné. | [Branches et commits](/concepts/branches-commits) |
 
 Trois façades parlent à ces deux parties : l'**app** macOS, la **CLI** `origami` et le **serveur MCP** `origami mcp` pour les agents IA. Elles partagent le même catalogue : un commit fait dans le terminal apparaît aussitôt dans l'app.
