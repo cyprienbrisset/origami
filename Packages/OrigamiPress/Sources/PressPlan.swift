@@ -45,6 +45,11 @@ public struct PressPlan: Sendable {
     public struct Build: Sendable, Hashable {
         /// Étiquette déterministe : `origami/<projet>-<service>:<sha court|wd>-<empreinte>`.
         public let tag: String
+        /// Empreinte du contenu (contexte, Dockerfile, arguments, cible) et nom canonique qui en
+        /// découle (`origami/vat:<empreinte>`) : partagé par toutes les branches et tous les services
+        /// au même contenu (voir `Vat`).
+        public let fingerprint: String
+        public var canonical: String { "origami/vat:\(fingerprint)" }
         public let facetName: String
         public let repository: String
         public let ref: String?
@@ -75,6 +80,8 @@ public struct PressPlan: Sendable {
     /// Volume dont les données viennent d'un instantané : propre à sa branche (voir `PlyPlanner`).
     public static let pinnedLabel = "dev.origami.pinned"
     public static let fingerprintLabel = "dev.origami.fingerprint"
+    /// Empreinte du contenu d'une image construite par Origami (voir `Vat`).
+    public static let fingerprintBuildLabel = "dev.origami.build"
     /// Nom du service et noms des branches servies, pour l'affichage seulement.
     public static let serviceLabel = "dev.origami.service"
     public static let branchNamesLabel = "dev.origami.branch.names"
@@ -194,6 +201,12 @@ public struct PressPlan: Sendable {
                     }
                 }
                 if case .number(let retries)? = check["retries"] { healthcheck["Retries"] = .number(retries) }
+                // Docker ne fait le premier test qu'au bout d'un intervalle (10 s, 30 s…) : une base prête
+                // en 3 s n'est déclarée saine qu'à 10 s, et ses dépendants attendent d'autant. Pendant la
+                // période de démarrage, Origami fait tester chaque seconde (StartInterval, Docker ≥ 25) ;
+                // sans période déclarée, elle dure le temps qu'il faudrait de toute façon pour déclarer le
+                // service malade (intervalle × tentatives, 5 min au plus). Ensuite, rythme d'origine.
+                healthcheck = Self.eagerStart(healthcheck)
                 body["Healthcheck"] = .object(healthcheck)
             }
             if let command = spec["command"]?.arrayValue {
@@ -299,6 +312,20 @@ public struct PressPlan: Sendable {
                          builds: builds.values.sorted { $0.tag < $1.tag }, plies: plan)
     }
 
+    /// Healthcheck testé chaque seconde pendant la période de démarrage (voir l'appel).
+    static func eagerStart(_ healthcheck: [String: JSONValue]) -> [String: JSONValue] {
+        var healthcheck = healthcheck
+        let second = 1e9
+        let interval = healthcheck["Interval"]?.numberValue ?? 30 * second
+        guard interval > second else { return healthcheck }
+        if healthcheck["StartPeriod"]?.numberValue ?? 0 <= 0 {
+            let retries = healthcheck["Retries"]?.numberValue ?? 3
+            healthcheck["StartPeriod"] = .number(min(interval * max(retries, 1), 300 * second))
+        }
+        healthcheck["StartInterval"] = .number(second)
+        return healthcheck
+    }
+
     /// Prépare la construction d'une image : contenu du dépôt (dossier de travail ou commit),
     /// contexte confiné au dépôt, étiquette déterministe.
     static func build(_ recipe: BuildRecipe, project: String, facet: String, sources: (any SourceDesk)?,
@@ -313,8 +340,12 @@ public struct PressPlan: Sendable {
         let fingerprint = try BuildContext(directory: context, dockerfile: recipe.dockerfile)
             .fingerprint(dockerfile: recipe.dockerfile, args: recipe.args, target: recipe.target)
         let version = (checkout.sha.map { String($0.prefix(12)) } ?? "wd") + "-" + fingerprint.prefix(12)
+        // Un argument `secret:` est résolu avec les secrets du projet : son image ne sort pas du projet.
+        let shared = recipe.args.values.contains { $0.contains("secret:") }
+            ? Digest.sha256(project + "\u{0}" + fingerprint) : fingerprint
         return Build(
             tag: "origami/\(dns(project))-\(dns(facet)):\(version)",
+            fingerprint: String(shared.prefix(32)),
             facetName: facet, repository: checkout.repository, ref: recipe.ref, sha: checkout.sha,
             context: context, dockerfile: recipe.dockerfile,
             args: recipe.args.mapValues(resolve), target: recipe.target

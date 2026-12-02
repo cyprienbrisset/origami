@@ -11,7 +11,7 @@ import Testing
 
 /// Moteur factice : retient les constructions (et le contenu de leur contexte) et les conteneurs créés.
 final class RecordingEngine: ContainerEngine, @unchecked Sendable {
-    let socketPath = "/tmp/fake.sock"
+    let socketPath = "/tmp/fake-\(UUID().uuidString).sock"
     private let lock = NSLock()
     var built: [String: [String: String]] = [:] // étiquette → fichiers du contexte
     var created: [String: JSONValue] = [:]
@@ -30,6 +30,9 @@ final class RecordingEngine: ContainerEngine, @unchecked Sendable {
         guard lock.withLock({ built[reference] != nil }) else { throw EngineError.api(404, "No such image") }
         return .null
     }
+    func tag(image reference: String, repository: String, tag: String) async throws {
+        lock.withLock { built[repository + ":" + tag] = built[reference] }
+    }
     func images() async throws -> [ContainerImage] { [] }
     func removeImage(_ id: String) async throws {}
     func pull(_ reference: String) async throws {}
@@ -47,7 +50,10 @@ final class RecordingEngine: ContainerEngine, @unchecked Sendable {
     func wait(container id: String) async throws -> Int { 0 }
 
     func build(_ request: BuildRequest) async throws -> [String] {
-        if failing.contains(where: { request.tag.contains("-\($0):") }) { throw EngineError.api(500, "RUN npm ci : exit 1") }
+        // Le service se reconnaît au dossier de son contexte (l'image porte un nom tiré de son contenu).
+        if failing.contains(where: { request.context.hasSuffix("/\($0)") || request.tag.contains("-\($0):") }) {
+            throw EngineError.api(500, "RUN npm ci : exit 1")
+        }
         let context = try BuildContext(directory: request.context, dockerfile: request.dockerfile)
         var files: [String: String] = [:]
         for entry in context.entries where entry.kind == .file {

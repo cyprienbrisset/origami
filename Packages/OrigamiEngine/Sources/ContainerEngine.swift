@@ -24,6 +24,8 @@ public protocol ContainerEngine: Sendable {
     func stats(container id: String) async throws -> ContainerStats
     func inspect(container id: String) async throws -> JSONValue
     func inspect(image reference: String) async throws -> JSONValue
+    /// Ajoute une étiquette `<dépôt>:<étiquette>` à une image existante (même image, nouveau nom).
+    func tag(image reference: String, repository: String, tag: String) async throws
 
     func images() async throws -> [ContainerImage]
     func removeImage(_ id: String) async throws
@@ -87,6 +89,10 @@ extension ContainerEngine {
 
     public func build(_ request: BuildRequest) async throws -> [String] {
         throw EngineError.api(501, "ce moteur ne sait pas construire d'image")
+    }
+
+    public func tag(image reference: String, repository: String, tag: String) async throws {
+        throw EngineError.api(501, "ce moteur ne sait pas étiqueter d'image")
     }
 
     public func createVolume(name: String, labels: [String: String], options: [String: String]) async throws {
@@ -185,6 +191,10 @@ public struct DockerEngine: ContainerEngine {
 
     public func inspect(image reference: String) async throws -> JSONValue {
         try await get(JSONValue.self, "/images/\(Self.escape(reference))/json")
+    }
+
+    public func tag(image reference: String, repository: String, tag: String) async throws {
+        _ = try await call("POST", "/images/\(Self.escape(reference))/tag?repo=\(Self.escape(repository))&tag=\(Self.escape(tag))")
     }
 
     // MARK: Images
@@ -332,9 +342,20 @@ public struct DockerEngine: ContainerEngine {
 
     public func build(_ request: BuildRequest) async throws -> [String] {
         let context = try BuildContext(directory: request.context, dockerfile: request.dockerfile)
-        let archive = try context.archive()
+        // BuildKit quand le moteur le propose (Docker ≥ 23) : étapes indépendantes en parallèle,
+        // étapes identiques de constructions simultanées calculées une fois, caches partagés.
+        let buildKit = await builderVersion() == "2"
+        var replacing: [String: Data] = [:]
+        if buildKit, request.sharedCaches,
+           let original = try? String(contentsOfFile: context.root + "/" + request.dockerfile, encoding: .utf8),
+           let enriched = SharedCaches.enrich(original) {
+            let path = request.dockerfile.hasPrefix("./") ? String(request.dockerfile.dropFirst(2)) : request.dockerfile
+            replacing[path] = Data(enriched.utf8)
+        }
+        let archive = try context.archive(replacing: replacing)
         defer { try? FileManager.default.removeItem(at: archive) }
         var query = "t=\(Self.escape(request.tag))&dockerfile=\(Self.escape(request.dockerfile))&rm=1&forcerm=1"
+        if buildKit { query += "&version=2" }
         if !request.args.isEmpty {
             query += "&buildargs=\(Self.escape(String(decoding: try CanonicalJSON.encode(request.args), as: UTF8.self)))"
         }
@@ -353,12 +374,24 @@ public struct DockerEngine: ContainerEngine {
         return lines.log
     }
 
+    /// Constructeur par défaut annoncé par le moteur (`Builder-Version` de `/_ping`) : « 2 » pour BuildKit.
+    func builderVersion() async -> String? {
+        guard let response = try? await transport.send(EngineRequest("GET", "/_ping")) else { return nil }
+        return response.headers.first { $0.key.lowercased() == "builder-version" }?.value
+    }
+
     /// Journal d'une construction (flux JSON ligne à ligne : `stream`, `error`, `errorDetail`).
     static func buildLog(_ data: Data) -> (log: [String], error: String?) {
         var log: [String] = []
         var error: String?
+        var steps: [String: Int] = [:]
         for line in String(decoding: data, as: UTF8.self).split(separator: "\n") {
             guard let object = (try? JSONDecoder().decode(JSONValue.self, from: Data(line.utf8)))?.objectValue else { continue }
+            // Progression BuildKit : protobuf en base64.
+            if object["id"]?.stringValue == "moby.buildkit.trace", let encoded = object["aux"]?.stringValue,
+               let trace = Data(base64Encoded: encoded) {
+                log += BuildKitTrace.lines(trace, names: &steps)
+            }
             if let text = object["stream"]?.stringValue {
                 log += text.split(separator: "\n", omittingEmptySubsequences: true).map(String.init)
             }

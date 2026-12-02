@@ -1,0 +1,81 @@
+import Foundation
+
+/// Caches partagés des gestionnaires de paquets, ajoutés aux constructions BuildKit.
+///
+/// Les services d'un même projet installent souvent les mêmes dépendances (vingt services NestJS,
+/// le même `pnpm install` presque à l'identique) : chaque construction les retélécharge. Avant
+/// l'envoi, Origami ajoute à chaque `RUN` qui appelle un gestionnaire de paquets un montage de cache
+/// BuildKit (`--mount=type=cache`), commun à toutes les constructions du moteur : un paquet n'est
+/// téléchargé qu'une fois pour tous les services, toutes les branches et tous les projets.
+///
+/// Seule la copie envoyée au moteur change, jamais le Dockerfile du dépôt. Le cache ne change pas le
+/// résultat (les fichiers installés sont les mêmes) : l'image et son empreinte restent celles du
+/// Dockerfile d'origine. Une instruction qui monte déjà un cache, ou qui tourne sous un autre
+/// utilisateur que root (dossiers de cache différents), est laissée telle quelle.
+public enum SharedCaches {
+    /// Un gestionnaire : ce qui l'identifie dans une commande, et le dossier de cache de root.
+    struct Manager: @unchecked Sendable {
+        let id: String
+        let pattern: Regex<AnyRegexOutput>
+        let target: String
+    }
+
+    static let managers: [Manager] = [
+        Manager(id: "pnpm", pattern: try! Regex(#"(^|[\s;&|(])pnpm\s+(install|i|add|fetch)\b"#), target: "/root/.local/share/pnpm/store"),
+        Manager(id: "npm", pattern: try! Regex(#"(^|[\s;&|(])npm\s+(ci|install|i)\b"#), target: "/root/.npm"),
+        Manager(id: "yarn", pattern: try! Regex(#"(^|[\s;&|(])yarn(\s+install\b|\s*($|&|;|\|))"#), target: "/usr/local/share/.cache/yarn"),
+        Manager(id: "pip", pattern: try! Regex(#"(^|[\s;&|(/])pip3?\s+install\b"#), target: "/root/.cache/pip"),
+        Manager(id: "go", pattern: try! Regex(#"(^|[\s;&|(])go\s+(mod\s+download|build|install)\b"#), target: "/root/go/pkg/mod"),
+        Manager(id: "maven", pattern: try! Regex(#"(^|[\s;&|(/])mvnw?\s"#), target: "/root/.m2"),
+        Manager(id: "gradle", pattern: try! Regex(#"(^|[\s;&|(/])gradlew?\s"#), target: "/root/.gradle"),
+        Manager(id: "cargo", pattern: try! Regex(#"(^|[\s;&|(])cargo\s+(build|fetch|install)\b"#), target: "/usr/local/cargo/registry"),
+    ]
+
+    /// Dockerfile enrichi, ou nil s'il n'y a rien à ajouter.
+    public static func enrich(_ dockerfile: String) -> String? {
+        var changed = false
+        var user = "root"
+        var lines: [String] = []
+        // Instructions sur plusieurs lignes (« \ » en fin de ligne) : traitées d'un bloc.
+        var pending: [String] = []
+        func flush() {
+            guard !pending.isEmpty else { return }
+            let instruction = pending.joined(separator: "\n")
+            pending = []
+            let trimmed = instruction.drop { $0 == " " || $0 == "\t" }
+            let keyword = trimmed.prefix { !$0.isWhitespace }.uppercased()
+            switch keyword {
+            case "FROM":
+                user = "root"
+            case "USER":
+                user = trimmed.dropFirst(4).trimmingCharacters(in: .whitespaces)
+            case "RUN" where user == "root" || user == "0" || user.hasPrefix("root:") || user.hasPrefix("0:"):
+                let body = trimmed.dropFirst(3)
+                if !body.contains("--mount=type=cache") {
+                    let mounts = managers.filter { body.contains($0.pattern) }
+                        .map { "--mount=type=cache,id=origami-\($0.id),target=\($0.target),sharing=shared" }
+                    if !mounts.isEmpty {
+                        let indent = instruction.prefix { $0 == " " || $0 == "\t" }
+                        lines.append(indent + "RUN " + mounts.joined(separator: " ") + body)
+                        changed = true
+                        return
+                    }
+                }
+            default:
+                break
+            }
+            lines.append(instruction)
+        }
+        for line in dockerfile.components(separatedBy: "\n") {
+            let stripped = line.trimmingCharacters(in: .whitespaces)
+            if pending.isEmpty && (stripped.hasPrefix("#") || stripped.isEmpty) {
+                lines.append(line)
+                continue
+            }
+            pending.append(line)
+            if !stripped.hasSuffix("\\") { flush() }
+        }
+        flush()
+        return changed ? lines.joined(separator: "\n") : nil
+    }
+}

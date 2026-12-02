@@ -183,7 +183,7 @@ Un montage du Mac est une donnée sensible : un agent MCP ne peut pas en ajouter
 
 - Le contexte et le Dockerfile restent dans le dépôt : `..`, chemin absolu ou lien symbolique qui sort sont refusés. `.dockerignore` est respecté.
 - Avec `ref`, le commit est résolu (branche distante suivie, puis locale, puis tag ; `git fetch` de la seule référence si elle manque) et copié dans `~/.origami/cache/sources`, sans toucher à votre dossier de travail.
-- L'image reçoit l'étiquette `origami/<projet>-<service>:<sha>-<empreinte>` : elle n'est reconstruite que si le commit ou le contenu du contexte change, et le conteneur est alors recréé. Le dépôt, la référence et le SHA construits sont visibles dans les étiquettes du conteneur et dans `origami graph`.
+- L'image reçoit l'étiquette `origami/<projet>-<service>:<sha>-<empreinte>` : elle n'est reconstruite que si le commit ou le contenu du contexte change, et le conteneur est alors recréé. Une image de même contenu (autre branche, autre service, autre projet) n'est construite qu'une fois : voir [Constructions d'images](/concepts/builds). Le dépôt, la référence et le SHA construits sont visibles dans les étiquettes du conteneur et dans `origami graph`.
 - Changer `ref` est un commit ordinaire : chaque branche Origami peut construire chaque service depuis sa propre branche Git (`origami service ref api feature/x`).
 
 ### `entrypoint`
@@ -201,6 +201,8 @@ Tableau d'arguments, sans shell ; remplace le point d'entrée de l'image.
 ```
 
 Durées en `ms`, `s`, `m`, `h` (combinables : `1m30s`). Un service en mauvaise santé fait échouer un [essai d'exécution](/collaboration/checks).
+
+Pendant la période de démarrage, Origami fait tester la santé **chaque seconde** (`StartInterval` de Docker), puis revient à `interval`. Docker, lui, attend un intervalle complet avant le premier test : une base prête en 3 s avec `interval: 10s` n'est déclarée saine qu'à 10 s, et les services qui en dépendent (`depends_on: condition: service_healthy`) attendent d'autant. Sans `startPeriod`, la période de démarrage dure `interval × retries` (5 min au plus), le temps qu'il faudrait de toute façon pour déclarer le service malade.
 
 ### `resources` {#resources}
 

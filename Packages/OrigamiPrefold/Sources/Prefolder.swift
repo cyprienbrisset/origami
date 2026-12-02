@@ -172,19 +172,33 @@ public struct Prefolder {
         let plan = try PressPlan.make(project: sheet.name, sheetID: sheet.id, flaps: [flap.id: flap.name], active: flap.id,
                                       patterns: [flap.id: try origamist.pattern(at: flap.name, in: sheet)],
                                       secrets: secrets, sources: desk)
-        for build in plan.builds {
-            if (try? await engine.inspect(image: build.tag)) != nil { continue }
+        // Toutes les images en parallèle, par la cuve commune : les services au même contenu
+        // (Dockerfile, contexte, arguments) ne sont construits qu'une fois.
+        var pending: [PressPlan.Build] = []
+        for build in plan.builds where (try? await engine.inspect(image: build.tag)) == nil {
             progress(.building(service: build.facetName, tag: build.tag))
-            do {
-                var labels = PressPlan.labels(sheet: sheet.id)
-                labels[PressPlan.sourceRepositoryLabel] = build.repository
-                if let sha = build.sha { labels[PressPlan.sourceSHALabel] = sha }
-                _ = try await engine.build(BuildRequest(context: build.context, dockerfile: build.dockerfile, tag: build.tag,
-                                                        args: build.args, target: build.target, labels: labels))
-                outcome.built.append(build.tag)
-            } catch {
-                outcome.buildErrors[build.facetName] = error.localizedDescription
+            pending.append(build)
+        }
+        let results = await withTaskGroup(of: (PressPlan.Build, String?, Bool).self) { group in
+            for build in pending {
+                group.addTask {
+                    var labels = PressPlan.labels(sheet: sheet.id)
+                    labels[PressPlan.sourceRepositoryLabel] = build.repository
+                    if let sha = build.sha { labels[PressPlan.sourceSHALabel] = sha }
+                    do {
+                        try await Vat.shared.provide(build, labels: labels, engine: engine)
+                        return (build, nil, true)
+                    } catch {
+                        return (build, error.localizedDescription, false)
+                    }
+                }
             }
+            var results: [(PressPlan.Build, String?, Bool)] = []
+            for await result in group { results.append(result) }
+            return results.sorted { $0.0.tag < $1.0.tag }
+        }
+        for (build, error, provided) in results {
+            if let error { outcome.buildErrors[build.facetName] = error } else if provided { outcome.built.append(build.tag) }
         }
         guard outcome.buildErrors.isEmpty else { return outcome }
         progress(.starting(project: sheet.name))

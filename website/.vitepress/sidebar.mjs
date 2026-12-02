@@ -22,6 +22,7 @@ export const sidebar = [
       { text: 'Mémoire dense', link: '/concepts/dense-memory' },
       { text: 'Pliage profond', link: '/concepts/deep-folding' },
       { text: 'Données par branche', link: '/concepts/branch-data' },
+      { text: "Constructions d'images", link: '/concepts/builds' },
       { text: 'Secrets', link: '/concepts/secrets' },
       { text: 'Import et architecture', link: '/concepts/import' },
     ],

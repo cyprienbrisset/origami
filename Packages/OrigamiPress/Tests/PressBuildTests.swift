@@ -88,7 +88,8 @@ private let secrets = MemorySecretStore(["shop/npm-token": "npm-xyz"])
     let body = plan.containers[0].body.objectValue!
     #expect(body["Image"] == .string(build.tag))
     #expect(body["Entrypoint"] == .array([.string("/run")]))
-    #expect(body["Healthcheck"] == .object(["Test": .array([.string("CMD"), .string("true")]), "Interval": .number(5e9), "Retries": .number(3)]))
+    #expect(body["Healthcheck"] == .object(["Test": .array([.string("CMD"), .string("true")]), "Interval": .number(5e9), "Retries": .number(3),
+                                            "StartPeriod": .number(15e9), "StartInterval": .number(1e9)]))
     let labels = body["Labels"]?.objectValue ?? [:]
     #expect(labels["dev.origami.source.repo"] == .string("app"))
     #expect(labels["dev.origami.source.ref"] == .string("main"))
@@ -190,4 +191,58 @@ private let secrets = MemorySecretStore(["shop/npm-token": "npm-xyz"])
     } catch {
         #expect(error.localizedDescription.contains("plusieurs adresses"))
     }
+}
+
+@Test func identicalServicesShareOneBuildFromTheVat() async throws {
+    // Deux services (et deux projets) au même Dockerfile et au même contexte : une construction.
+    let root = try folder(["api/Dockerfile": "FROM alpine", "api/app.txt": "même contenu"])
+    let desk = FolderDesk(folders: ["app": root])
+    func plain(_ name: String) -> CreasePattern {
+        let spec: [String: JSONValue] = ["build": .object(["source": .object(["repo": .string("app")]), "context": .string("api")])]
+        return CreasePattern(kind: .full, facets: [Facet(id: UUID(), kind: .container, name: name, spec: .object(spec))])
+    }
+    let engine = FakeEngine()
+    let vat = Vat(limit: 2, lockDirectory: nil)
+    let press = Press(engine: engine, vat: vat)
+    let shop = try PressPlan.make(project: "shop", sheetID: UUID(), flaps: [flap: "main"], active: flap,
+                                  patterns: [flap: plain("api")], secrets: secrets, sources: desk)
+    let blog = try PressPlan.make(project: "blog", sheetID: UUID(), flaps: [flap: "main"], active: flap,
+                                  patterns: [flap: plain("worker")], secrets: secrets, sources: desk)
+    #expect(shop.builds[0].canonical == blog.builds[0].canonical)
+    #expect(shop.builds[0].tag != blog.builds[0].tag)
+    async let first = press.apply(shop)
+    async let second = press.apply(blog)
+    let reports = try await [first, second]
+    #expect(engine.builds.count == 1)
+    #expect(engine.builds[0].tag == shop.builds[0].canonical)
+    #expect(reports.map(\.built.count).reduce(0, +) >= 1)
+    // Chaque service trouve son image sous son propre nom.
+    #expect(engine.aliases[shop.builds[0].tag] == shop.builds[0].canonical)
+    #expect(engine.aliases[blog.builds[0].tag] == shop.builds[0].canonical)
+}
+
+@Test func secretArgumentsKeepTheImageInsideItsProject() throws {
+    let main = try folder(["api/Dockerfile": "FROM alpine", "api/app.txt": "main"])
+    let desk = FolderDesk(folders: ["app@main": main])
+    func canonical(_ project: String) throws -> String {
+        try PressPlan.make(project: project, sheetID: UUID(), flaps: [flap: "main"], active: flap,
+                           patterns: [flap: pattern(ref: "main")], secrets: MemorySecretStore(["\(project)/npm-token": "x"]),
+                           sources: desk).builds[0].canonical
+    }
+    #expect(try canonical("shop") != canonical("blog"))
+}
+
+@Test func vatSplitsReferencesIntoRepositoryAndTag() {
+    #expect(Vat.split("origami/shop-api:abc-123") == ("origami/shop-api", "abc-123"))
+    #expect(Vat.split("localhost:5000/app") == ("localhost:5000/app", "latest"))
+}
+
+@Test func healthchecksAreProbedEverySecondWhileStarting() {
+    // Période déclarée gardée ; intervalle d'une seconde ou moins laissé tel quel.
+    let declared = PressPlan.eagerStart(["Interval": .number(30e9), "StartPeriod": .number(60e9)])
+    #expect(declared["StartPeriod"] == .number(60e9) && declared["StartInterval"] == .number(1e9))
+    #expect(PressPlan.eagerStart(["Interval": .number(1e9)])["StartInterval"] == nil)
+    // Sans intervalle : 30 s par défaut chez Docker, 3 tentatives → 90 s ; plafond de 5 min.
+    #expect(PressPlan.eagerStart([:])["StartPeriod"] == .number(90e9))
+    #expect(PressPlan.eagerStart(["Interval": .number(120e9), "Retries": .number(10)])["StartPeriod"] == .number(300e9))
 }

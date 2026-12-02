@@ -477,3 +477,46 @@ html:not(.dark) .VPHero .image-src {
   color: var(--vp-c-text-2);
   margin-top: 8px;
 }
+
+/* Page d'accueil : chiffres mesurés, en Mincho, sur un filet or. */
+.home-numbers {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 0;
+  margin: 20px 0 12px;
+  border-top: 1px solid var(--vp-c-divider);
+}
+
+@media (min-width: 640px) {
+  .home-numbers {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+
+@media (min-width: 960px) {
+  .home-numbers {
+    grid-template-columns: repeat(4, 1fr);
+  }
+}
+
+.home-numbers > div {
+  padding: 18px 16px 18px 0;
+  border-bottom: 1px solid var(--vp-c-divider);
+}
+
+.home-numbers strong {
+  display: block;
+  font-family: var(--origami-font-title);
+  font-size: 34px;
+  line-height: 1.1;
+  font-weight: 600;
+  color: var(--vp-c-brand-1);
+}
+
+.home-numbers span {
+  display: block;
+  margin-top: 6px;
+  font-size: 14px;
+  line-height: 1.45;
+  color: var(--vp-c-text-2);
+}

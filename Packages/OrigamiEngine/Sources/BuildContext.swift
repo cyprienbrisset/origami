@@ -12,6 +12,8 @@ public struct BuildRequest: Sendable, Hashable {
     public var args: [String: String]
     public var target: String?
     public var labels: [String: String]
+    /// Caches partagés des gestionnaires de paquets (BuildKit seulement, voir `SharedCaches`).
+    public var sharedCaches: Bool = true
 
     public init(context: String, dockerfile: String = "Dockerfile", tag: String, args: [String: String] = [:],
                 target: String? = nil, labels: [String: String] = [:]) {
@@ -218,8 +220,9 @@ public struct BuildContext: Sendable {
     }
 
     /// Écrit l'archive tar du contexte dans un fichier temporaire (fichier par fichier, sans tout
-    /// charger en mémoire) et renvoie son emplacement. L'appelant le supprime.
-    public func archive() throws -> URL {
+    /// charger en mémoire) et renvoie son emplacement. L'appelant le supprime. `replacing` remplace
+    /// le contenu de fichiers du contexte dans l'archive seulement (Dockerfile enrichi), jamais sur disque.
+    public func archive(replacing: [String: Data] = [:]) throws -> URL {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("origami-build-\(UUID().uuidString).tar")
         FileManager.default.createFile(atPath: url.path, contents: nil, attributes: [.posixPermissions: 0o600])
         let output = try FileHandle(forWritingTo: url)
@@ -231,6 +234,13 @@ public struct BuildContext: Sendable {
             case .symlink(let target):
                 try TarWriter.header(path: entry.path, type: "2", mode: 0o777, size: 0, link: target, into: output)
             case .file:
+                if let replacement = replacing[entry.path] {
+                    try TarWriter.header(path: entry.path, type: "0", mode: entry.executable ? 0o755 : 0o644,
+                                         size: Int64(replacement.count), into: output)
+                    try output.write(contentsOf: replacement)
+                    try TarWriter.pad(Int64(replacement.count), into: output)
+                    continue
+                }
                 guard let input = FileHandle(forReadingAtPath: root + "/" + entry.path) else { continue }
                 defer { try? input.close() }
                 try TarWriter.header(path: entry.path, type: "0", mode: entry.executable ? 0o755 : 0o644, size: entry.size, into: output)

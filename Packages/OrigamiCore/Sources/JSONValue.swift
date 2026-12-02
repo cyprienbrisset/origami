@@ -23,6 +23,11 @@ public enum JSONValue: Hashable, Sendable {
         if case .string(let value) = self { return value }
         return nil
     }
+
+    public var numberValue: Double? {
+        if case .number(let value) = self { return value }
+        return nil
+    }
 }
 
 extension JSONValue: Codable {

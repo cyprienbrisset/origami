@@ -1,0 +1,33 @@
+import Foundation
+import Testing
+@testable import OrigamiEngine
+
+@Test func packageInstallsGetASharedCacheMount() throws {
+    let dockerfile = """
+    FROM node:22-alpine AS builder
+    RUN corepack enable && corepack prepare pnpm@10.24.0 --activate
+    WORKDIR /app
+    COPY package.json pnpm-lock.yaml ./
+    RUN pnpm install --frozen-lockfile
+    COPY . .
+    RUN pnpm run build
+    FROM node:22-alpine AS production
+    RUN rm -rf /usr/local/lib/node_modules/npm /usr/local/bin/yarn /usr/local/bin/yarnpkg
+    USER nestjs
+    RUN npm ci
+    """
+    let enriched = try #require(SharedCaches.enrich(dockerfile))
+    let runs = enriched.split(separator: "\n").filter { $0.hasPrefix("RUN") }
+    #expect(runs[1] == "RUN --mount=type=cache,id=origami-pnpm,target=/root/.local/share/pnpm/store,sharing=shared pnpm install --frozen-lockfile")
+    // Ni corepack, ni pnpm run, ni un chemin qui contient « yarn » ; rien sous un autre utilisateur.
+    #expect(!runs[0].contains("--mount") && !runs[2].contains("--mount") && !runs[3].contains("--mount"))
+    #expect(runs[4] == "RUN npm ci")
+}
+
+@Test func multilineInstructionsAndExistingMountsAreHandled() throws {
+    let dockerfile = "FROM python:3.12\nRUN apt-get update && \\\n    pip install -r requirements.txt\nRUN --mount=type=cache,target=/root/.npm npm ci\n"
+    let enriched = try #require(SharedCaches.enrich(dockerfile))
+    #expect(enriched.contains("RUN --mount=type=cache,id=origami-pip,target=/root/.cache/pip,sharing=shared apt-get update && \\\n    pip install"))
+    #expect(enriched.contains("RUN --mount=type=cache,target=/root/.npm npm ci"))
+    #expect(SharedCaches.enrich("FROM alpine\nRUN echo bonjour\n") == nil)
+}

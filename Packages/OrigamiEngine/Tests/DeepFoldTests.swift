@@ -283,6 +283,7 @@ final class FoldEngine: ContainerEngine, @unchecked Sendable {
     func stats(container id: String) async throws -> ContainerStats { ContainerStats(cpuPercent: 0, memoryUsage: 0, memoryLimit: 0, networkReceived: 0, networkSent: 0) }
     func inspect(container id: String) async throws -> JSONValue { .null }
     func inspect(image reference: String) async throws -> JSONValue { .null }
+    func tag(image reference: String, repository: String, tag: String) async throws {}
     func images() async throws -> [ContainerImage] { [] }
     func removeImage(_ id: String) async throws {}
     func pull(_ reference: String) async throws {}

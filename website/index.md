@@ -2,12 +2,12 @@
 layout: home
 title: Origami
 titleTemplate: Vos environnements, versionnés comme du code
-description: Origami fait tourner vos conteneurs sur Mac, dans sa propre VM, et versionne vos environnements comme du code. Branches, diff, demandes de fusion, bacs à sable pour les agents IA.
+description: Origami fait tourner vos conteneurs sur Mac, dans sa propre VM, et versionne vos environnements comme du code. Branches avec leurs données, demandes de fusion, services partagés entre branches, branches qui s'endorment, images construites une seule fois, bacs à sable pour les agents IA.
 
 hero:
   name: Origami
   text: Vos environnements, versionnés comme du code.
-  tagline: Des conteneurs sur Mac, dans une VM légère et autonome. Des branches, des commits, des demandes de fusion pour leur configuration. Des bacs à sable jetables pour vos tests et vos agents IA.
+  tagline: Docker sur Mac, dans une VM légère et autonome. En plus, ce qu'aucun autre outil ne fait — des branches d'environnement avec leurs données, qui partagent ce qu'elles ont en commun, s'endorment quand on ne s'en sert pas, et se proposent par demande de fusion.
   image:
     light: /assets/history-light.png
     dark: /assets/history-dark.png
@@ -17,60 +17,90 @@ hero:
       text: Commencer
       link: /guide/introduction
     - theme: alt
-      text: Pour les agents IA
-      link: /ai/overview
-    - theme: alt
       text: Comparatif avec OrbStack
       link: /guide/benchmarks
+    - theme: alt
+      text: Pour les agents IA
+      link: /ai/overview
     - theme: alt
       text: GitHub
       link: https://github.com/cyprienbrisset/origami
 
 features:
-  - title: Moteur autonome
-    details: VM Alpine via Virtualization.framework, Docker 28 dans l'invité, API Docker sur ~/.origami/run/docker.sock. Ni Docker Desktop, ni OrbStack.
-    link: /engine/overview
-    linkText: Le moteur
-  - title: Compatible docker et Compose
-    details: Vos commandes docker et docker compose habituelles, ports relayés sur localhost, dossier personnel partagé en virtiofs.
-    link: /engine/docker
-    linkText: Docker et Compose
-  - title: Branches et commits
-    details: Chaque changement d'image, de variable ou de volume est un commit immuable. Diff champ par champ, fusion à trois voies, revert et restore.
+  - title: Branches d'environnement
+    details: Chaque changement d'image, de variable ou de volume est un commit immuable. Diff champ par champ, fusion à trois voies, revert et restore. Plusieurs branches tournent en même temps.
     link: /concepts/branches-commits
     linkText: Branches et commits
+  - title: Données par branche
+    details: Une branche reçoit sa copie de la base en moins d'une seconde, quelle que soit sa taille (copie-à-l'écriture btrfs). Instantanés liés aux commits, diff de schéma Postgres dans les demandes.
+    link: /concepts/branch-data
+    linkText: Données par branche
+  - title: Services partagés entre branches
+    details: Trois branches en marche, 11 conteneurs au lieu de 24 — un service identique ne tourne qu'une fois. La mémoire dense fusionne les pages communes des conteneurs.
+    link: /concepts/plies
+    linkText: Plis et mutualisation
+  - title: Branches qui s'endorment
+    details: Une branche inutilisée est gelée (0 % de CPU, mémoire compressée) et se réveille à la première connexion sur ses ports. origami cost donne le coût marginal de chacune.
+    link: /concepts/deep-folding
+    linkText: Pliage profond
+  - title: Images construites une seule fois
+    details: Une image est identifiée par son contenu, construite une fois pour toutes les branches, tous les services et tous les projets, en parallèle. Caches npm, pnpm, pip… ajoutés automatiquement et partagés.
+    link: /concepts/builds
+    linkText: Constructions d'images
   - title: Demandes de fusion
     details: Vérifications, essai d'exécution de l'environnement fusionné, revues, commentaires sur une ressource, branches protégées.
     link: /collaboration/requests
     linkText: Demandes de fusion
-  - title: Plis partagés
-    details: Plusieurs branches en marche ne font tourner qu'une fois ce qu'elles ont en commun. La mémoire dense fait passer six conteneurs Python de 130 à 70 Mo.
-    link: /concepts/plies
-    linkText: Plis et mutualisation
-  - title: Pliage profond
-    details: Les branches inactives s'endorment (0 % de CPU, mémoire compressée dans zram) et se réveillent à la première connexion. La branche active passe devant ; origami cost donne le coût marginal de chacune.
-    link: /concepts/deep-folding
-    linkText: Pliage profond
-  - title: Données par branche
-    details: Volumes copie-à-l'écriture btrfs, branchés en moins d'une seconde. Instantanés liés aux commits, restore --with-data, diff de schéma Postgres dans les demandes de fusion.
-    link: /concepts/branch-data
-    linkText: Données par branche
-  - title: Import depuis GitHub
-    details: Monorepo ou multi-dépôts, Compose (overrides, profils) et Dockerfile. Ports en conflit réaffectés, une branche Git par service, schéma de connexion à la Railway.
+  - title: Import qui comprend l'architecture
+    details: Un dossier, un monorepo ou plusieurs dépôts GitHub. Compose, Dockerfile ou simple package.json, go.mod, pyproject — services, bases et liens déduits, schéma de connexion dessiné.
     link: /concepts/import
     linkText: Import et architecture
-  - title: Agents IA
-    details: Serveur MCP à 32 outils, bacs à sable éphémères avec URL, garde-fous et actions signées agent:&lt;nom&gt; dans l'historique.
+  - title: Bacs à sable pour les agents IA
+    details: Serveur MCP à 32 outils, une copie isolée de n'importe quelle branche en un appel, garde-fous appliqués par le serveur, chaque action signée agent:&lt;nom&gt; dans l'historique.
     link: /ai/mcp
     linkText: Serveur MCP
+  - title: Moteur autonome et rapide
+    details: VM Alpine via Virtualization.framework, Docker 28, API Docker et Compose sur ~/.origami/run/docker.sock. Prêt en 3 s, dépendances déclarées saines dès qu'elles le sont.
+    link: /engine/overview
+    linkText: Le moteur
 ---
+
+## Ce qui distingue Origami
+
+Docker Desktop et OrbStack font tourner des conteneurs, et le font bien. Origami le fait aussi, dans sa propre VM, puis ajoute ce qu'il manque à une équipe et à ses agents : **l'historique, les branches et le partage**.
+
+| | Origami | OrbStack | Docker Desktop |
+|---|:---:|:---:|:---:|
+| Commandes `docker` et `docker compose`, ports sur `localhost` | oui | oui | oui |
+| Environnement versionné : commits, diff, revert, restore | **oui** | — | — |
+| Plusieurs branches en marche, services communs lancés une seule fois | **oui** | — | — |
+| Une copie de la base par branche, en moins d'une seconde | **oui** | — | — |
+| Demandes de fusion avec essai de l'environnement fusionné | **oui** | — | — |
+| Branches inutilisées gelées, réveillées à la première connexion | **oui** | — | — |
+| Image construite une fois par contenu, entre branches, services et projets | **oui** | — | — |
+| Caches de paquets (npm, pnpm, pip, Go…) ajoutés et partagés automatiquement | **oui** | — | — |
+| Santé des dépendances testée chaque seconde au démarrage | **oui** | — | — |
+| Import d'un dossier ou de plusieurs dépôts, architecture déduite | **oui** | — | — |
+| Copie isolée d'une branche pour un agent IA, par MCP, avec garde-fous | **oui** | — | — |
+| Secrets dans le trousseau macOS, jamais dans la configuration | **oui** | — | — |
+
+## Mesuré sur un vrai projet
+
+L'infrastructure locale de WakaStart (8 services : deux Postgres, MongoDB, Valkey, Sentinel, RustFS, Keycloak), lancée telle quelle dans les deux moteurs, avec les mêmes réglages.
+
+<div class="home-numbers">
+  <div><strong>3 s</strong><span>démarrage à froid du moteur (7,1 s auparavant)</span></div>
+  <div><strong>11 vs 24</strong><span>conteneurs pour trois branches en marche, face à OrbStack</span></div>
+  <div><strong>−43 %</strong><span>de mémoire dans la VM avec trois branches</span></div>
+  <div><strong>&lt; 1 s</strong><span>pour donner à une branche sa copie d'une base de 2 millions de lignes</span></div>
+</div>
+
+Méthode, résultats bruts et points où OrbStack reste devant : [comparatif complet](/guide/benchmarks).
 
 ## En une minute
 
 ```bash
-origami project create shop
-origami commit -f stack.json -m "Stack initiale"
-origami secret set db-password
+origami import ~/code/shop                   # un dossier : architecture déduite
 origami up                                   # main démarre, ports sur localhost
 
 origami branch create feature/cache --checkout
@@ -86,8 +116,8 @@ La suite pas à pas est dans la [prise en main rapide](/guide/quick-start).
 
 <div class="home-shots">
   <figure>
-    <img src="/assets/graph-dark.png" alt="Schéma de connexion d'un projet importé de GitHub dans l'app Origami">
-    <figcaption>Le schéma de connexion d'un projet importé de GitHub : services, bases, volumes, et le panneau d'un service.</figcaption>
+    <img src="/assets/graph-dark.png" alt="Schéma de connexion d'un projet importé dans l'app Origami">
+    <figcaption>Le schéma de connexion d'un projet importé : services, bases, volumes, et le panneau d'un service.</figcaption>
   </figure>
   <figure>
     <img src="/assets/requests-dark.png" alt="Demande de fusion avec ses vérifications dans l'app Origami">
