@@ -22,6 +22,7 @@ USAGE: origami import [--portfolio <portfolio>] [--project <project>] <sources> 
 | `--dir <dossier>` | Dossier où cloner | `~/Origami/<projet>` |
 | `--ref <dépôt>=<réf>` | Branche, tag ou SHA depuis lequel construire les services d'un dépôt (répétable) | branche clonée ; dossier de travail pour un dossier local |
 | `--profile <profil>` | Profil Compose à activer : ses services sont importés (répétable) ; sans lui, les services à profil sont exclus | aucun |
+| `--compose <dépôt>=<fichier>` | Fichier Compose supplémentaire d'un dépôt, lu en plus du fichier principal comme `docker compose -f` (répétable ; aussi pour `origami analyze`) | aucun |
 | `--up` | Construit les images et démarre `main` si tous les secrets sont présents | — |
 | `--allow-host-mounts` | Accepter que des services montent des dossiers du dépôt (listés par l'analyse) ; sans cet accord, l'import est refusé s'il y en a | non |
 | `--json` | Sortie JSON : `{project, commit, repositories, outcome, report}` | — |

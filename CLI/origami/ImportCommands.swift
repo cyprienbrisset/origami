@@ -148,6 +148,8 @@ struct AnalyzeCommand: ParsableCommand {
         """
     )
     @Argument(help: "Dossiers des dépôts.") var paths: [String]
+    @Option(name: .customLong("compose"), help: "Fichier Compose supplémentaire d'un dépôt, lu en plus du principal comme `docker compose -f` : <dépôt>=<fichier> (répétable).")
+    var compose: [String] = []
     @Flag(help: "Sortie JSON : {config, report}.") var json = false
 
     func run() throws {
@@ -158,7 +160,7 @@ struct AnalyzeCommand: ParsableCommand {
             }
             return PaperStock(name: unique(name, &names), root: folder)
         }
-        let result = try Precreaser.analyze(stocks)
+        let result = try Precreaser.analyze(stocks, composeFiles: try ComposeOption.parse(compose))
         if json {
             return try JSONView.print(.object(["config": try PrecreaseOutput.json(result.sketch), "report": try PrecreaseOutput.json(result.report)]))
         }
@@ -196,6 +198,8 @@ struct ImportCommand: AsyncParsableCommand {
     @Option(name: .long, help: "Dossier de travail (par défaut ~/Origami/<projet>).") var dir: String?
     @Option(name: .long, parsing: .singleValue, help: "Référence construite pour un dépôt : <dépôt>=<branche|tag|sha> (répétable).") var ref: [String] = []
     @Option(name: .long, parsing: .singleValue, help: "Profil Compose à activer : ses services sont importés (répétable).") var profile: [String] = []
+    @Option(name: .customLong("compose"), parsing: .singleValue, help: "Fichier Compose supplémentaire d'un dépôt, lu en plus du principal comme `docker compose -f` : <dépôt>=<fichier> (répétable).")
+    var compose: [String] = []
     @Flag(name: .long, help: "Construire et démarrer si tous les secrets sont présents.") var up = false
     @Flag(name: .long, help: "Accepter que des services montent des dossiers du dépôt (listés par l'analyse).") var allowHostMounts = false
     @Flag(help: "Sortie JSON.") var json = false
@@ -219,7 +223,7 @@ struct ImportCommand: AsyncParsableCommand {
         let stocks = try await Prefolder.prepare(addresses: sources, project: project, directory: dir, refs: refs, branch: branch) { step in
             if !quiet { print(Style.dim(Style.cleanLine(step.description))) }
         }
-        let result = try Precreaser.analyze(stocks)
+        let result = try Precreaser.analyze(stocks, composeFiles: try ComposeOption.parse(compose))
         let cache = ProcessInfo.processInfo.environment["ORIGAMI_SOURCE_CACHE"] ?? ReamDesk.defaultCache
         let engine = up ? await EngineLocator.locate() : nil
         if up && engine == nil && !quiet { print(Style.yellow("Le moteur Origami n'est pas démarré : import sans démarrage.")) }
@@ -369,5 +373,20 @@ struct ServiceCommand: ParsableCommand {
                 print("\(facet.name)  \(ream.name)@\(ref)  \(Style.yellow(String(sha.prefix(12))))")
             }
         }
+    }
+}
+
+/// `--compose <dépôt>=<fichier>` : fichiers Compose supplémentaires par dépôt.
+enum ComposeOption {
+    static func parse(_ values: [String]) throws -> [String: [String]] {
+        var files: [String: [String]] = [:]
+        for value in values {
+            let parts = value.split(separator: "=", maxSplits: 1).map(String.init)
+            guard parts.count == 2, !parts[0].isEmpty, !parts[1].isEmpty else {
+                throw ValidationError("--compose \(value) : forme attendue <dépôt>=<fichier>")
+            }
+            files[parts[0], default: []].append(parts[1])
+        }
+        return files
     }
 }

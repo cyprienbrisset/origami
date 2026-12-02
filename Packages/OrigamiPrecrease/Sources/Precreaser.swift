@@ -7,7 +7,13 @@ import OrigamiDomain
 /// tire une configuration (`Sketch`) et un rapport qui décrit l'architecture comprise. Il ne lance
 /// rien, ne lit rien hors des dépôts et n'y écrit jamais.
 public enum Precreaser {
-    public static func analyze(_ stocks: [PaperStock]) throws -> Precrease {
+    /// - Parameter composeFiles: fichiers Compose supplémentaires par dépôt (chemins relatifs), lus en
+    ///   plus du fichier principal de leur dossier, comme `docker compose -f a.yml -f b.yml`
+    ///   (`docker-compose.apps-only.yaml` à côté de l'infrastructure).
+    public static func analyze(_ stocks: [PaperStock], composeFiles extra: [String: [String]] = [:]) throws -> Precrease {
+        for name in extra.keys where !stocks.contains(where: { $0.name == name }) {
+            throw OrigamiError.invalidManifest("--compose : dépôt « \(name) » inconnu")
+        }
         var report = PrecreaseReport()
         let ledger = SecretLedger()
         var sets: [BlankSet] = []
@@ -22,7 +28,14 @@ public enum Precreaser {
                 throw OrigamiError.invalidName("nom de dépôt « \(stock.name) » invalide ou en double")
             }
             var entry = PrecreaseReport.Repository(name: stock.name, path: stock.root)
-            let composeFiles = chooseComposeFiles(in: stock, report: &report)
+            var composeFiles = chooseComposeFiles(in: stock, report: &report)
+            for file in extra[stock.name] ?? [] {
+                guard let relative = stock.normalize(file), stock.exists(relative) else {
+                    throw OrigamiError.invalidManifest("--compose : \(stock.name)/\(file) introuvable dans le dépôt")
+                }
+                if !composeFiles.contains(relative) { composeFiles.append(relative) }
+                report.ignored.removeAll { $0.file == "\(stock.name)/\(relative)" }
+            }
             entry.composeFiles = composeFiles.flatMap { [$0] + (ComposeReader.override(of: $0, in: stock).map { [$0] } ?? []) }
             // Manifestes : piles, monorepo, librairies. Ils expliquent l'architecture dans tous les cas,
             // et donnent un Dockerfile généré aux applications qui n'en ont pas.
@@ -48,12 +61,14 @@ public enum Precreaser {
             } else {
                 var composeSets: [BlankSet] = []
                 for file in composeFiles {
-                    composeSets.append(try ComposeReader(stock: stock, file: file, ledger: ledger).read(into: &report))
+                    var reader = ComposeReader(stock: stock, file: file, ledger: ledger)
+                    reader.siblings = Dictionary(stocks.filter { $0.name != stock.name }.map { ($0.name, $0) }, uniquingKeysWith: { a, _ in a })
+                    composeSets.append(try reader.read(into: &report))
                 }
                 // La pile de chaque service construit, pour le rapport (sa recette reste celle du Compose).
                 for index in composeSets.indices {
                     for position in composeSets[index].blanks.indices {
-                        if let build = composeSets[index].blanks[position].build {
+                        if let build = composeSets[index].blanks[position].build, build.repository == nil {
                             composeSets[index].blanks[position].fiber = survey.fiber(at: build.context)
                                 ?? survey.fiber(at: build.context.joined(build.dockerfile).folder)
                         }
@@ -281,7 +296,8 @@ struct Assembly {
             var dependsOn = Set<String>()
             if let image = blank.image { spec["image"] = .string(image) }
             if let build = blank.build {
-                spec["build"] = BuildRecipe(repository: blank.repository, ref: refs[blank.repository] ?? nil, context: build.context,
+                let repository = build.repository ?? blank.repository
+                spec["build"] = BuildRecipe(repository: repository, ref: refs[repository] ?? nil, context: build.context,
                                             dockerfile: build.dockerfile, args: build.args, target: build.target,
                                             dockerfileInline: build.inline).jsonValue
             }

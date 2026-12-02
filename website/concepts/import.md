@@ -244,3 +244,15 @@ La vue **Schéma** d'une branche dessine la même chose, à la manière de Railw
 **Panneau d'un service.** Un clic sur une carte ouvre son panneau : Source Git (référence et **Déployer**), image, **Ressources** (mémoire et CPU), **Secrets**, ports et connexions.
 
 **Secrets.** Le schéma n'affiche jamais les secrets : ni carte, ni fil, ni légende. On les saisit uniquement dans la section Secrets du panneau d'un service : pour chaque secret, son état (renseigné ou non, jamais la valeur), une saisie masquée rangée dans le trousseau de macOS, et les autres services qui le partagent. Les valeurs ne sont jamais affichées ni versionnées. Voir [Secrets](/concepts/secrets).
+
+## Plusieurs fichiers Compose, dépôts voisins
+
+Certaines équipes rangent leur stack dans un dépôt d'outils : un Compose pour l'infrastructure, un autre pour les applications, construites depuis les dépôts voisins (`build: ../ws-serv-token`). Origami le comprend :
+
+- un contexte de construction qui sort du dépôt d'un seul niveau, `../<dépôt>/…`, est relié au dépôt importé du même nom ; il est refusé si ce dépôt ne fait pas partie de l'import, ou si le chemin remonte plus haut ;
+- `--compose <dépôt>=<fichier>` lit un fichier Compose de plus dans un dépôt, comme `docker compose -f` (par défaut, seul le fichier principal de chaque dossier et son override sont lus).
+
+```bash
+origami import ~/code/ws-tools-local ~/code/ws-front-wakastart ~/code/ws-serv-token … \
+  --project wakastart --compose ws-tools-local=docker-compose.apps-only.yaml
+```

@@ -39,6 +39,8 @@ struct ComposeReader {
     /// Fichier lu, relatif à la racine du dépôt.
     let file: String
     let ledger: SecretLedger
+    /// Autres dépôts importés avec celui-ci, par nom : un contexte `../<nom>/…` y est cherché.
+    var siblings: [String: PaperStock] = [:]
 
     var folder: String { file.folder }
 
@@ -245,14 +247,24 @@ struct ComposeReader {
             ignore("\(path).build.context", "contexte distant non pris en charge")
             return nil
         }
-        guard let resolved = stock.normalize(context, from: folder) else {
+        // Contexte dans le dépôt, ou dans un dépôt voisin importé en même temps (`../ws-serv-token`).
+        var home = stock
+        var repository: String?
+        let resolved: String
+        if let inside = stock.normalize(context, from: folder) {
+            resolved = inside
+        } else if let (name, rest) = Self.sibling(context, from: folder), let other = siblings[name],
+                  let inSibling = other.normalize(rest) {
+            (home, repository, resolved) = (other, name, inSibling)
+        } else {
             ignore("\(path).build.context", "contexte hors du dépôt : \(Self.printable(context))")
             return nil
         }
         var build = Blank.Build(context: resolved)
+        build.repository = repository
         if let dockerfile = object["dockerfile"]?.stringValue {
             // Le Dockerfile doit rester dans le contexte, seul envoyé au moteur.
-            guard let inContext = stock.normalize(dockerfile, from: resolved),
+            guard let inContext = home.normalize(dockerfile, from: resolved),
                   resolved == "." || inContext.hasPrefix(resolved + "/") else {
                 ignore("\(path).build.dockerfile", "Dockerfile hors du contexte : \(Self.printable(dockerfile))")
                 return nil
@@ -273,6 +285,31 @@ struct ComposeReader {
             ignore("\(path).build.\(key)", "option de construction non prise en charge")
         }
         return build
+    }
+
+    /// Chemin qui sort du dépôt d'un seul niveau (`../<dépôt>/<reste>`, depuis `folder`) : le dépôt
+    /// voisin visé et le chemin dans ce dépôt. Nil s'il reste dans le dépôt ou remonte plus haut.
+    static func sibling(_ path: String, from folder: String) -> (name: String, rest: String)? {
+        var parts: [Substring] = folder == "." ? [] : folder.split(separator: "/")
+        var outside: [Substring]?
+        for component in path.split(separator: "/") where component != "." {
+            if var escaped = outside {
+                if component == ".." {
+                    guard !escaped.isEmpty else { return nil }
+                    escaped.removeLast()
+                } else {
+                    escaped.append(component)
+                }
+                outside = escaped
+            } else if component == ".." {
+                if parts.isEmpty { outside = [] } else { parts.removeLast() }
+            } else {
+                parts.append(component)
+            }
+        }
+        guard let escaped = outside, let name = escaped.first else { return nil }
+        let rest = escaped.dropFirst().joined(separator: "/")
+        return (String(name), rest.isEmpty ? "." : rest)
     }
 
     /// Paires `CLÉ=valeur` d'une liste ou d'un dictionnaire.

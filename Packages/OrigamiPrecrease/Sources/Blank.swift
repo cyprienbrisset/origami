@@ -13,6 +13,9 @@ struct Blank {
         var target: String?
         /// Dockerfile généré par Origami (dépôt sans Dockerfile), jamais écrit dans le dépôt.
         var inline: String?
+        /// Dépôt voisin qui porte le contexte (`context: ../ws-serv-token` dans le Compose d'un dépôt
+        /// d'outils) ; nil : le dépôt du service.
+        var repository: String?
     }
 
     /// Variable voisine d'une variable d'hôte (`DB_PASSWORD` à côté de `DB_HOST`).
