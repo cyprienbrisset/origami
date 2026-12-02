@@ -8,30 +8,33 @@ Mesures du 2 décembre 2026, sur un vrai projet : l'infrastructure locale de **W
 
 ## En bref
 
-- **Plusieurs branches : Origami est en avance.** Trois branches tournent avec 11 conteneurs au lieu de 24, et 43 % de mémoire en moins dans la VM. Une nouvelle branche reçoit sa copie de la base (2 millions de lignes) en 28 s au lieu de 51 s.
-- **Démarrer un environnement : Origami est un peu plus rapide.** Il faut 42,8 s pour que l'infrastructure WakaStart soit prête, contre 49,1 s. Côté entrées-sorties, Origami fait 8,7 fois plus de `fsync` dans un volume, mais avec une garantie de durabilité différente (voir plus bas).
-- **Démarrage à froid, mémoire prise au Mac et lecture des fichiers du Mac : OrbStack est en avance.** Il démarre en 3,2 s contre 7,1 s, et lit les fichiers partagés 2,6 fois plus vite. Il prend aussi 1,3 à 2,1 fois moins de mémoire au Mac : la VM d'Origami garde la mémoire qu'elle a touchée une fois (voir [Pliage profond](/concepts/deep-folding#ballon-memoire)).
+- **Plusieurs branches : Origami est en avance.** Trois branches tournent avec 11 conteneurs au lieu de 24 et prennent moins de mémoire au Mac (3 949 Mio contre 4 823), avec 39 % de mémoire en moins dans la VM. Une nouvelle branche reçoit sa copie de la base (2 millions de lignes) en 28 s au lieu de 51 s.
+- **Démarrage du moteur : égalité.** L'API Docker répond en 3,2 s chez les deux (Origami : 7,1 s avant les optimisations).
+- **Entrées-sorties : Origami fait 8 fois plus de `fsync`** dans un volume, avec une garantie de durabilité différente (voir plus bas).
+- **OrbStack reste devant sur deux points :** la mémoire prise au Mac avec une seule branche (2 865 Mio contre 3 959) et la lecture des fichiers du Mac (1,3 s contre 3,0 s pour 5 000 fichiers).
 
 ## Résultats
 
 | Mesure | Origami | OrbStack | Écart |
 |---|---:|---:|---|
-| Démarrage à froid du moteur → API Docker | 7,1 s | 3,2 s | OrbStack ×2,2 |
-| Infra WakaStart démarrée (8 services) → Keycloak répond | 42,8 s | 49,1 s | Origami ×1,1 |
-| Mémoire prise au Mac, moteur au repos | 1 773 Mio | 858 Mio | OrbStack ×2,1 |
-| Mémoire prise au Mac, 1 branche | 5 151 Mio | 2 865 Mio | OrbStack ×1,8 |
-| Mémoire utilisée dans la VM, 1 branche | 845 Mio | 1 012 Mio | Origami ×1,2 |
-| `fsync` par seconde dans un volume (`pg_test_fsync`) | 3 831 | 442 | Origami ×8,7 ¹ |
-| Lecture de 5 000 fichiers du Mac depuis un conteneur | 3,4 s | 1,3 s | OrbStack ×2,6 |
-| Nouvelle branche avec une copie de la base (2 M lignes) | 27,9 s | 51,3 s | Origami ×1,8 |
+| Démarrage à froid du moteur → API Docker | 3,2 s | 3,2 s | égalité |
+| Infra WakaStart démarrée (8 services) → Keycloak répond ² | 42,8 s | 49,1 s | Origami ×1,1 |
+| Mémoire prise au Mac, moteur au repos | 925 Mio | 858 Mio | égalité |
+| Mémoire prise au Mac, 1 branche | 3 959 Mio | 2 865 Mio | OrbStack ×1,4 |
+| Mémoire utilisée dans la VM, 1 branche | 861 Mio | 1 012 Mio | Origami ×1,2 |
+| `fsync` par seconde dans un volume (`pg_test_fsync`) | 3 540 | 442 | Origami ×8 ¹ |
+| Lecture de 5 000 fichiers du Mac depuis un conteneur | 3,0 s | 1,3 s | OrbStack ×2,3 |
+| Nouvelle branche avec une copie de la base (2 M lignes) ² | 27,9 s | 51,3 s | Origami ×1,8 |
 | Conteneurs pour 3 branches | 11 | 24 | Origami ×2,2 |
-| Mémoire prise au Mac, 3 branches | 6 348 Mio | 4 823 Mio | OrbStack ×1,3 |
-| Mémoire utilisée dans la VM, 3 branches | 1 440 Mio | 2 518 Mio | Origami ×1,7 |
-| Mémoire dans la VM, 2 branches sur 3 en pause ou endormies | 1 542 Mio | 2 548 Mio | Origami ×1,7 |
+| Mémoire prise au Mac, 3 branches | 3 949 Mio | 4 823 Mio | Origami ×1,2 |
+| Mémoire utilisée dans la VM, 3 branches | 1 534 Mio | 2 518 Mio | Origami ×1,6 |
+| Mémoire dans la VM, 2 branches sur 3 en pause ou endormies | 1 417 Mio | 2 548 Mio | Origami ×1,8 |
 
 ¹ Origami synchronise les écritures des disques de la VM en `fsync` (réglage par défaut `diskSynchronization: fsync`) : les données survivent à un plantage de la VM ou de l'app, pas forcément à une coupure de courant du Mac. En mode `full` (`F_FULLFSYNC`, durabilité maximale), Origami tombe à ≈ 50 `fsync`/s. Voir [Réglages › Écritures disque](/engine/settings#ecritures-disque).
 
-Résultats bruts : [wakastart-2026-12-02.json](/bench/wakastart-2026-12-02.json).
+² Mesures de la série précédente (2 décembre au soir, machine au calme), avant les optimisations ci-dessous : les séries d'après ont tourné sous une forte charge d'autres processus (charge système de 12 à 126), qui fausse les temps. Avec la santé testée chaque seconde au démarrage, `origami up` de l'infrastructure WakaStart, volumes déjà initialisés, passe de 58 s à 29 s sur la même machine.
+
+Résultats bruts : [série du soir](/bench/wakastart-2026-12-02.json) (OrbStack et Origami avant optimisations), [série après optimisations](/bench/wakastart-2026-12-02-optimise.json).
 
 ## Ce que mesure chaque ligne
 
@@ -52,12 +55,12 @@ Résultats bruts : [wakastart-2026-12-02.json](/bench/wakastart-2026-12-02.json)
 | | |
 |---|---|
 | Mac | MacBook Pro Intel Core i9-9980HK (8 cœurs, 16 fils), 32 Go, macOS 26.7 |
-| Origami | 0.2.0, Docker 28.3.3 dans la VM, réglages par défaut (dont `diskSynchronization: fsync`) |
+| Origami | 0.2.0, Docker 28.3.3 dans la VM, réglages par défaut (dont `diskSynchronization: fsync` et `pageCacheMiB: 512`) |
 | OrbStack | 2.2.5, Kubernetes désactivé |
 | Les deux | 8 Gio et 8 processeurs pour la VM, un seul moteur démarré à la fois, images déjà téléchargées |
 | Projet | copie de `ws-tools-local` (Sentinel réécrit sa configuration : le dépôt n'est jamais touché) |
 
-Une seule série de mesures : les écarts de moins de 10 % ne sont pas significatifs. RustFS échoue dans les deux moteurs ou seulement dans l'un selon la version de `rustfs/rustfs:latest` présente (clé trop courte dans le Compose de WakaStart) ; cela ne change ni la mémoire ni les temps de façon notable.
+Peu de séries de mesures, sur un Mac partagé avec d'autres processus (agent de sécurité, autres outils) : les écarts de moins de 10 % ne sont pas significatifs. RustFS échoue dans les deux moteurs ou seulement dans l'un selon la version de `rustfs/rustfs:latest` présente (clé trop courte dans le Compose de WakaStart) ; cela ne change ni la mémoire ni les temps de façon notable.
 
 ## Ce qu'Origami a corrigé grâce à ce pilote
 
@@ -70,7 +73,11 @@ Faire tourner WakaStart dans les deux moteurs a mis au jour, puis fait corriger,
 - **Blocages intermittents.** Le client attendait la fermeture de connexion du relais vsock, qui arrivait parfois des minutes plus tard. Il s'arrête désormais à la fin annoncée de la réponse.
 - **Montages hors des dossiers partagés.** Ils créaient un dossier vide en silence ; ils sont maintenant refusés avec un message clair.
 
-Restent à améliorer : la mémoire que la VM garde côté Mac (le ballon de Virtualization.framework ne la rend pas sur Mac Intel), le démarrage à froid et la lecture des fichiers partagés (virtiofs).
+- **Démarrage à froid (7,1 → 3,2 s).** La racine de l'invité est une image squashfs construite au premier démarrage, au lieu de paquets extraits en mémoire ; les étapes indépendantes tournent en parallèle ; les binaires de Docker sont préchargés ; Docker ne refait pas de règles IPv6 ; `origami prune` retire les réseaux inutilisés, dont Docker refait les règles de pare-feu à chaque démarrage.
+- **Mémoire prise au Mac (1 773 → 925 Mio au repos ; 5 151 → 3 959 Mio avec une branche).** Virtualization.framework ne rend jamais une page touchée par la VM : l'invité en touche donc moins (racine squashfs) et plafonne son cache de fichiers (`pageCacheMiB`, 512 Mio), voir [Mémoire prise au Mac](/engine/memory#memoire-prise-au-mac).
+- **Dépendances saines plus tôt.** La santé est testée chaque seconde pendant le démarrage, au lieu d'attendre l'intervalle du healthcheck (10 s, 30 s) avant le premier test.
+
+Restent à améliorer : la mémoire avec une branche (le ballon de Virtualization.framework ne rend rien sur Mac Intel) et la lecture des fichiers partagés. Sur ce dernier point, le serveur virtiofs d'Apple ne laisse rien en cache dans la VM : chaque ouverture de fichier fait plusieurs allers-retours vers le Mac, à chaud comme à froid. OrbStack utilise son propre partage de fichiers ; faire de même est un chantier à part.
 
 ## Reproduire
 

@@ -1,5 +1,5 @@
 ---
-description: Comment Origami construit les images de vos services - une seule fois par contenu, en parallèle, avec des caches de paquets partagés entre tous les services, toutes les branches et tous les projets.
+description: Comment Origami construit les images de vos services - une seule fois par contenu, en parallèle, avec des caches de paquets partagés entre tous les services et toutes les branches d'un projet.
 ---
 
 # Constructions d'images
@@ -16,17 +16,16 @@ Dans un projet à microservices, les images se ressemblent beaucoup. Chez WakaSt
 
 ## La cuve
 
-En papeterie, la cuve contient la pâte commune dont on tire chaque feuille. Chez Origami, chaque image construite reçoit un **nom tiré de son seul contenu** : `origami/vat:<empreinte>`. L'empreinte couvre les fichiers du contexte (en respectant `.dockerignore`), le Dockerfile, les arguments et la cible. Le nom lisible du service, `origami/<projet>-<service>:<sha>-<empreinte>`, n'est qu'un alias de cette image.
+En papeterie, la cuve contient la pâte commune dont on tire chaque feuille. Chez Origami, chaque image construite reçoit un **nom tiré de son contenu dans son projet** : `origami/vat:<empreinte>`. L'empreinte couvre le projet, les fichiers du contexte (en respectant `.dockerignore`), le Dockerfile, les arguments et la cible. Le nom lisible du service, `origami/<projet>-<service>:<sha>-<empreinte>`, n'est qu'un alias de cette image.
 
 Conséquences :
 
 - **deux branches** qui construisent le même code (même contenu, commits différents) partagent l'image ;
-- **deux services** au même Dockerfile et au même contexte n'en font qu'une ;
-- **deux projets** qui importent le même dépôt aussi.
+- **deux services** au même Dockerfile et au même contexte n'en font qu'une.
 
 Pendant une construction, toute autre demande de la même image l'attend au lieu d'en lancer une seconde. C'est vrai dans l'app, dans la CLI et pour les agents IA (MCP), y compris entre processus : un verrou par empreinte (`~/.origami/run/builds/<empreinte>.lock`) les départage.
 
-Une seule exception : un argument de construction `secret:<nom>` est résolu avec les secrets du projet. Son image reste alors propre au projet et n'est jamais partagée avec un autre.
+Rien n'est partagé **entre projets** : chaque projet est un domaine de confiance. Un argument `secret:<nom>` y est résolu avec ses secrets, et ses caches de construction lui sont propres (voir plus bas). Un dépôt tiers importé dans un projet ne peut donc rien glisser dans les images d'un autre.
 
 ## Constructions en parallèle
 
@@ -39,7 +38,7 @@ Quand le moteur le propose (Docker 23 et plus, dont le moteur Origami), les cons
 - les étapes indépendantes d'un Dockerfile multi-étapes s'exécutent en parallèle ;
 - une étape identique dans plusieurs constructions simultanées n'est calculée qu'une fois.
 
-Avant l'envoi, Origami ajoute à chaque `RUN` qui appelle un gestionnaire de paquets un **cache BuildKit commun** à toutes les constructions du moteur :
+Avant l'envoi, Origami ajoute à chaque `RUN` qui appelle un gestionnaire de paquets un **cache BuildKit commun** à toutes les constructions du projet :
 
 | Gestionnaire | Commande reconnue | Cache (utilisateur root) |
 |---|---|---|
@@ -54,13 +53,14 @@ Avant l'envoi, Origami ajoute à chaque `RUN` qui appelle un gestionnaire de paq
 Par exemple, la ligne `RUN pnpm install --frozen-lockfile` est envoyée sous la forme :
 
 ```dockerfile
-RUN --mount=type=cache,id=origami-pnpm,target=/root/.local/share/pnpm/store,sharing=shared pnpm install --frozen-lockfile
+RUN --mount=type=cache,id=origami-wakastart-pnpm,target=/root/.local/share/pnpm/store,sharing=shared pnpm install --frozen-lockfile
 ```
 
-Un paquet n'est donc téléchargé qu'une fois pour tous les services, toutes les branches et tous les projets. Les règles :
+Un paquet n'est donc téléchargé qu'une fois pour tous les services et toutes les branches du projet. Les règles :
 
 - seule la copie envoyée au moteur change, **jamais le Dockerfile de votre dépôt** ;
 - un cache ne change pas le résultat, donc l'image et son empreinte restent celles du Dockerfile d'origine ;
+- un cache n'est jamais partagé entre projets : une construction peut écrire dans le cache (un module Go, un jar Maven ou une roue pip y sont ensuite réutilisés sans vérification), et un dépôt tiers ne doit pas pouvoir piéger les constructions d'un autre projet ;
 - une instruction qui monte déjà un cache, ou qui tourne sous un autre utilisateur que root (après `USER`), est laissée telle quelle.
 
 Le journal de construction (panneau du service dans l'app, `origami up`) suit le format de `docker build --progress=plain` : numéro d'étape, `CACHED`, sortie des commandes.

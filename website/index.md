@@ -44,7 +44,7 @@ features:
     link: /concepts/deep-folding
     linkText: Pliage profond
   - title: Images construites une seule fois
-    details: Une image est identifiée par son contenu, construite une fois pour toutes les branches, tous les services et tous les projets, en parallèle. Caches npm, pnpm, pip… ajoutés automatiquement et partagés.
+    details: Une image est identifiée par son contenu, construite une fois pour toutes les branches et tous les services d'un projet, en parallèle. Caches npm, pnpm, pip… ajoutés automatiquement et partagés.
     link: /concepts/builds
     linkText: Constructions d'images
   - title: Demandes de fusion
@@ -77,7 +77,7 @@ Docker Desktop et OrbStack font tourner des conteneurs, et le font bien. Origami
 | Une copie de la base par branche, en moins d'une seconde | **oui** | — | — |
 | Demandes de fusion avec essai de l'environnement fusionné | **oui** | — | — |
 | Branches inutilisées gelées, réveillées à la première connexion | **oui** | — | — |
-| Image construite une fois par contenu, entre branches, services et projets | **oui** | — | — |
+| Image construite une fois par contenu, entre branches et services | **oui** | — | — |
 | Caches de paquets (npm, pnpm, pip, Go…) ajoutés et partagés automatiquement | **oui** | — | — |
 | Santé des dépendances testée chaque seconde au démarrage | **oui** | — | — |
 | Import d'un dossier ou de plusieurs dépôts, architecture déduite | **oui** | — | — |
@@ -89,9 +89,9 @@ Docker Desktop et OrbStack font tourner des conteneurs, et le font bien. Origami
 L'infrastructure locale de WakaStart (8 services : deux Postgres, MongoDB, Valkey, Sentinel, RustFS, Keycloak), lancée telle quelle dans les deux moteurs, avec les mêmes réglages.
 
 <div class="home-numbers">
-  <div><strong>3 s</strong><span>démarrage à froid du moteur (7,1 s auparavant)</span></div>
+  <div><strong>3,2 s</strong><span>démarrage à froid du moteur, comme OrbStack (7,1 s auparavant)</span></div>
   <div><strong>11 vs 24</strong><span>conteneurs pour trois branches en marche, face à OrbStack</span></div>
-  <div><strong>−43 %</strong><span>de mémoire dans la VM avec trois branches</span></div>
+  <div><strong>−18 %</strong><span>de mémoire prise au Mac avec trois branches, face à OrbStack</span></div>
   <div><strong>&lt; 1 s</strong><span>pour donner à une branche sa copie d'une base de 2 millions de lignes</span></div>
 </div>
 
