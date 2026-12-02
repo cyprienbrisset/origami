@@ -49,6 +49,22 @@ Docker Desktop et OrbStack font tourner des conteneurs. Origami fait la même ch
 | **Interface** | App SwiftUI, direction **Sumi-e** (encre de nuit, or, sceaux), graphe en notation de pliage, endormir ou réveiller une branche et voir son coût (propre, commun, compressé, fusionné, CPU), schéma de connexion des services à la Railway (plan en bandes par famille au-delà de 12 services, bases partagées en pastilles ; santé de chaque service, redémarrage, terminal et journaux en direct), instantanés de données par commit, diff de schéma des bases dans les demandes, écran des bacs à sable des agents, Réglages (⌘, : machine, pliage profond, dossiers partagés, contexte docker), journal d'activité (humains et agents IA, chaîne d'audit vérifiée), palette de commandes ⌘K, barre des menus, onboarding, animation de lancement |
 | **Secrets** | Trousseau macOS ; la configuration ne contient que des noms (`secret:db-password`) ; jamais affichés dans le schéma, saisis service par service |
 
+## Comparatif avec OrbStack
+
+Mesuré sur un vrai projet (l'infrastructure locale de WakaStart, 8 services), mêmes réglages pour les deux moteurs ([méthode et résultats complets](https://cyprienbrisset.github.io/origami/guide/benchmarks)) :
+
+| | Origami | OrbStack |
+|---|---:|---:|
+| Infra démarrée → Keycloak répond | **42,8 s** | 49,1 s |
+| Nouvelle branche avec une copie de la base (2 M lignes) | **27,9 s** | 51,3 s |
+| Conteneurs pour 3 branches | **11** | 24 |
+| Mémoire dans la VM, 3 branches | **1 440 Mio** | 2 518 Mio |
+| Démarrage à froid du moteur | 7,1 s | **3,2 s** |
+| Mémoire prise au Mac, 1 branche | 5 151 Mio | **2 865 Mio** |
+| Lecture de 5 000 fichiers du Mac | 3,4 s | **1,3 s** |
+
+Origami gagne dès qu'il y a plusieurs branches et des données à brancher ; OrbStack reste devant sur le démarrage à froid, la mémoire prise au Mac et les fichiers partagés.
+
 ## Installation
 
 Prérequis : macOS 15 ou plus récent, Swift 6 (Xcode ou Command Line Tools), Go (pour le système invité). Fonctionne sur Intel et Apple Silicon. Détails dans le [guide d'installation](https://cyprienbrisset.github.io/origami/guide/installation).

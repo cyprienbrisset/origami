@@ -20,6 +20,9 @@ hero:
       text: Pour les agents IA
       link: /ai/overview
     - theme: alt
+      text: Comparatif avec OrbStack
+      link: /guide/benchmarks
+    - theme: alt
       text: GitHub
       link: https://github.com/cyprienbrisset/origami
 
