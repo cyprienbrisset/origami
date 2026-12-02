@@ -228,6 +228,11 @@ func monorepo() throws -> Fixture {
               DATABASE_URL: postgres://admin:admin@db:5432/app
               MONGODB_URL: mongodb://admin:admin@mongo:27017
               ADMIN_COPY: admin
+          worker:
+            image: worker:1
+            environment:
+              SERVICE_PASSWORD: "k3y:with/sep@rators"
+              SERVICE_USER: "k3y:with/sep@rators"
         """,
     ])
     let result = try Precreaser.analyze([fixture.stock("repo")])
@@ -239,6 +244,8 @@ func monorepo() throws -> Fixture {
     #expect(result.env("api")["DATABASE_URL"]?.hasPrefix("postgres://admin:secret:") == true)
     // Une recopie du mot de passe dans une variable qui n'est pas un identifiant reste masquée.
     #expect(result.env("api")["ADMIN_COPY"]?.hasPrefix("secret:") == true)
+    // Une valeur qui ne ressemble pas à un nom reste masquée, même dans une variable d'identifiant.
+    #expect(result.env("worker")["SERVICE_USER"]?.hasPrefix("secret:") == true)
 }
 
 @Test func literalPasswordReusedInURLBecomesTheSameSecret() throws {

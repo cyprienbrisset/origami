@@ -27,10 +27,13 @@ public enum Watermark {
     /// `KEYCLOAK_ADMIN`) : un nom, jamais un secret, même quand le mot de passe d'exemple lui est égal
     /// (`admin`/`admin`). Le remplacer par le secret le rendrait aléatoire dans un bac à sable aux
     /// secrets générés, alors que les URL de connexion gardent le nom en clair.
-    public static func isIdentity(_ name: String) -> Bool {
+    /// Il faut aussi que la valeur ressemble à un nom (court, sans espace ni `:`/`@`/`{`) : une clé ou
+    /// un JSON rangé dans une telle variable reste masqué.
+    public static func isIdentity(_ name: String, value: String) -> Bool {
         guard !isSensitive(name) else { return false }
         let last = name.uppercased().split { $0 == "_" || $0 == "-" || $0 == "." }.last.map(String.init) ?? ""
-        return ["USER", "USERNAME", "LOGIN", "ADMIN", "OWNER", "ACCOUNT"].contains(last)
+        guard ["USER", "USERNAME", "ADMIN"].contains(last) else { return false }
+        return value.range(of: #"^[A-Za-z0-9._-]{1,32}$"#, options: .regularExpression) != nil
     }
 
     /// Dernier segment d'un nom de réglage (durée, taille, mode, interrupteur…), jamais d'un secret.
@@ -152,7 +155,7 @@ final class SecretLedger {
     /// et mot de passe d'une URL. La décision tient à l'origine du secret, jamais à la longueur.
     func scrub(_ text: String, variable: String, owner: String, usage: String) -> String {
         if text.hasPrefix("secret:") { return text }
-        if !Watermark.isIdentity(variable), let name = name(forValue: text, sensitiveOnly: true) {
+        if !Watermark.isIdentity(variable, value: text), let name = name(forValue: text, sensitiveOnly: true) {
             use(name, usage: usage)
             return "secret:\(name)"
         }
