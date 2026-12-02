@@ -375,7 +375,13 @@ public struct DockerEngine: ContainerEngine {
     /// réponse quand le démon est occupé (conteneur qui démarre sous charge) ; sans échéance,
     /// l'appelant attendait le délai du transport (5 min).
     private func get<T: Decodable>(_ type: T.Type, _ path: String) async throws -> T {
-        let data = try await call("GET", path, deadline: Date().addingTimeInterval(30))
+        // Une lecture est idempotente : une seconde tentative avant d'abandonner.
+        let data: Data
+        do {
+            data = try await call("GET", path, deadline: Date().addingTimeInterval(30))
+        } catch EngineError.timedOut {
+            data = try await call("GET", path, deadline: Date().addingTimeInterval(30))
+        }
         do {
             return try JSONDecoder.engine.decode(type, from: data)
         } catch {

@@ -143,3 +143,18 @@ private func engine(_ transport: FakeTransport) -> DockerEngine {
     #expect(ports.count == 2)
     #expect(Set(ports.compactMap(\.hostIP)) == ["127.0.0.1", "0.0.0.0"])
 }
+
+@Test func responseCompletenessDoesNotWaitForClose() {
+    func raw(_ text: String) -> Data { Data(text.utf8) }
+    #expect(HTTPResponseParser.isComplete(raw("HTTP/1.1 201 Created\r\nContent-Length: 2\r\n\r\n{}")))
+    #expect(!HTTPResponseParser.isComplete(raw("HTTP/1.1 201 Created\r\nContent-Length: 10\r\n\r\n{}")))
+    #expect(HTTPResponseParser.isComplete(raw("HTTP/1.1 204 No Content\r\n\r\n")))
+    #expect(HTTPResponseParser.isComplete(raw("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n2\r\n{}\r\n0\r\n\r\n")))
+    #expect(!HTTPResponseParser.isComplete(raw("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n2\r\n{}\r\n")))
+    // Un bloc dont le contenu ressemble à une fin ne trompe pas l'analyse.
+    #expect(!HTTPResponseParser.isComplete(raw("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n7\r\n0\r\n\r\nab\r\n")))
+    // Ni longueur ni blocs : lecture jusqu'à la fermeture.
+    #expect(!HTTPResponseParser.isComplete(raw("HTTP/1.1 200 OK\r\n\r\nflux")))
+    #expect(!HTTPResponseParser.isComplete(raw("HTTP/1.1 200 OK\r\nContent-Len")))
+    #expect(!HTTPResponseParser.isComplete(raw("HTTP/1.1 101 UPGRADED\r\nUpgrade: tcp\r\n\r\n")))
+}

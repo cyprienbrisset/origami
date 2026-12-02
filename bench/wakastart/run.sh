@@ -60,7 +60,7 @@ case $ENGINE in
         container() { echo "origami-wsbench-$1-$2"; } # branche service
         # Catalogue neuf à chaque passage (le secret kc-db-password reste dans le trousseau).
         rm -f "$WORK"/bench.db*
-        o import "$WORK/ws-tools-local" --allow-host-mounts >/dev/null
+        o import "$WORK/ws-tools-local" --project wsbench --allow-host-mounts >/dev/null
         reset() {
             docker ps -aq --filter name=origami-wsbench | xargs docker rm -f >/dev/null 2>&1 || true
             docker volume ls -q | grep wsbench | xargs docker volume rm >/dev/null 2>&1 || true
@@ -144,6 +144,24 @@ record up_main.command "$(since "$t")" s
 wait_for 400 keycloak_up
 record up_main.keycloak_ready "$(since "$t")" s
 memory_point 90 one_branch
+
+echo "== $ENGINE : entrées-sorties"
+# fsync dans un volume (ce que paient les bases de données) : outil de Postgres, 2 s par méthode.
+docker volume create bench-fsync >/dev/null
+# Sortie capturée en entier puis lue : un awk qui s'arrête tôt casserait le tube (pipefail).
+fsync_output=$(docker run --rm -v bench-fsync:/d postgres:16-alpine pg_test_fsync -f /d/t -s 2 2>/dev/null || true)
+fsyncs=$(printf '%s\n' "$fsync_output" | awk '$1 == "fdatasync" && !done { print int($2); done = 1 }')
+docker volume rm bench-fsync >/dev/null
+record io.fsync_per_s "${fsyncs:-0}" "fsync/s"
+# Lecture de 5 000 petits fichiers du Mac montés dans un conteneur (code monté en direct).
+FILES="$WORK/files"
+if [ ! -d "$FILES" ]; then
+    mkdir -p "$FILES"
+    python3 -c "import os,sys; [open(os.path.join(sys.argv[1], f'f{i}.txt'),'w').write('x'*2048) for i in range(5000)]" "$FILES"
+fi
+t=$(now)
+docker run --rm -v "$FILES:/d:ro" alpine sh -c 'cat /d/* > /dev/null'
+record io.read_5000_files "$(since "$t")" s
 
 echo "== $ENGINE : données et branche f1"
 wait_for 60 sql main "SELECT 1"

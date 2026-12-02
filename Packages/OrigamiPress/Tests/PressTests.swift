@@ -158,7 +158,10 @@ private let secrets = MemorySecretStore(["shop/db-password": "pg-s3cret", "shop/
     #expect(plan.containers.count == 2)
     let shared = try #require(plan.containers.first { $0.facetName == "api" })
     #expect(shared.name.hasPrefix("origami-shop-pli-"))
-    #expect(shared.extraNetworks.count == 1)
+    // Les deux réseaux dès la création : aucun rattachement après coup.
+    #expect(shared.extraNetworks.isEmpty)
+    #expect(shared.body.objectValue?["NetworkingConfig"]?.objectValue?["EndpointsConfig"]?.objectValue?.keys.sorted()
+            == ["origami-shop-feature-auth", "origami-shop-main"])
     #expect(plan.networks.map(\.name).sorted() == ["origami-shop-feature-auth", "origami-shop-main"])
 
     // Secrets résolus depuis le coffre, y compris au milieu d'un argument.

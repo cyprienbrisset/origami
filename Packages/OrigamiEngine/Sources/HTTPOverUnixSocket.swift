@@ -124,9 +124,15 @@ public struct UnixSocketTransport: EngineTransport {
                 if let deadline = request.deadline, Date() > deadline {
                     throw OrigamiError.storage("réponse du moteur trop lente")
                 }
+                // Réponse complète (longueur annoncée atteinte, dernier bloc reçu, statut sans corps) :
+                // inutile d'attendre la fermeture, qu'un relais peut tarder à transmettre.
+                if HTTPResponseParser.isComplete(raw) { break }
             } else if count == 0 {
                 break
             } else {
+                if errno == EAGAIN || errno == EWOULDBLOCK {
+                    throw EngineError.timedOut("\(request.method) \(request.path.split(separator: "?").first ?? "")")
+                }
                 throw OrigamiError.storage("lecture du socket : \(String(cString: strerror(errno)))")
             }
         }
@@ -146,6 +152,45 @@ public struct UnixSocketTransport: EngineTransport {
 }
 
 enum HTTPResponseParser {
+    /// La réponse est-elle entière ? Faux tant qu'on ne peut pas le savoir sans la fermeture
+    /// (ni longueur ni découpage en blocs : flux à lire jusqu'au bout).
+    static func isComplete(_ raw: Data) -> Bool {
+        guard let separator = raw.range(of: Data("\r\n\r\n".utf8)) else { return false }
+        let head = String(decoding: raw[raw.startIndex..<separator.lowerBound], as: UTF8.self).lowercased()
+        let lines = head.components(separatedBy: "\r\n")
+        guard let statusLine = lines.first?.split(separator: " "), statusLine.count >= 2, let status = Int(statusLine[1]) else { return false }
+        // 101 (exec attaché, flux hijacké) : la sortie suit, lue jusqu'à la fermeture.
+        if (100..<200).contains(status) { return false }
+        if status == 204 || status == 304 { return true }
+        let body = raw[separator.upperBound...]
+        for line in lines.dropFirst() {
+            if line.hasPrefix("content-length:"), let length = Int(line.dropFirst("content-length:".count).trimmingCharacters(in: .whitespaces)) {
+                return body.count >= length
+            }
+            if line.hasPrefix("transfer-encoding:"), line.contains("chunked") {
+                return chunkedComplete(Data(body))
+            }
+        }
+        return false
+    }
+
+    /// Les blocs se suivent jusqu'au bloc de taille nulle et à la ligne vide finale.
+    static func chunkedComplete(_ data: Data) -> Bool {
+        let crlf = Data("\r\n".utf8)
+        var index = data.startIndex
+        while index < data.endIndex {
+            guard let lineEnd = data.range(of: crlf, in: index..<data.endIndex) else { return false }
+            let sizeText = String(decoding: data[index..<lineEnd.lowerBound], as: UTF8.self).split(separator: ";").first.map(String.init) ?? ""
+            guard let size = Int(sizeText.trimmingCharacters(in: .whitespaces), radix: 16) else { return false }
+            if size == 0 {
+                return data.range(of: Data("\r\n\r\n".utf8), in: lineEnd.lowerBound..<data.endIndex) != nil
+            }
+            guard let next = data.index(lineEnd.upperBound, offsetBy: size + 2, limitedBy: data.endIndex) else { return false }
+            index = next
+        }
+        return false
+    }
+
     static func parse(_ raw: Data) throws -> EngineResponse {
         guard let separator = raw.range(of: Data("\r\n\r\n".utf8)) else {
             throw OrigamiError.storage("réponse HTTP incomplète")
@@ -192,11 +237,14 @@ enum HTTPResponseParser {
 public enum EngineError: Error, LocalizedError, Equatable {
     case unreachable(String, String)
     case api(Int, String)
+    /// Le moteur n'a pas répondu à temps (méthode et chemin de la requête).
+    case timedOut(String)
 
     public var errorDescription: String? {
         switch self {
         case .unreachable(let path, let reason): "Moteur injoignable (\(path)) : \(reason)"
         case .api(let status, let message): "Le moteur a refusé la demande (\(status)) : \(message)"
+        case .timedOut(let request): "Le moteur n'a pas répondu à temps (\(request))"
         }
     }
 }

@@ -259,9 +259,12 @@ public struct PressPlan: Sendable {
             }
             if let cpus = limits?.nanoCPUs { hostConfig["NanoCpus"] = .number(Double(cpus)) }
             body["HostConfig"] = .object(hostConfig)
-            body["NetworkingConfig"] = .object(["EndpointsConfig": .object([
-                memberNetworks[0]: .object(["Aliases": .array([.string(facet.name)])]),
-            ])])
+            // Tous les réseaux des branches servies dès la création (API Docker 1.44+) : aucun
+            // `network connect` ensuite. Plusieurs rattachements simultanés au même réseau pouvaient
+            // bloquer le démon plusieurs minutes une fois les conteneurs créés en parallèle.
+            body["NetworkingConfig"] = .object(["EndpointsConfig": .object(Dictionary(uniqueKeysWithValues: memberNetworks.map {
+                ($0, JSONValue.object(["Aliases": .array([.string(facet.name)])]))
+            }))])
 
             // L'empreinte couvre tout ce qui impose de recréer le conteneur (image construite et limites comprises).
             let fingerprintSource = (try? CanonicalJSON.encode(JSONValue.object(body))).map { String(decoding: $0, as: UTF8.self) } ?? ""
@@ -285,7 +288,7 @@ public struct PressPlan: Sendable {
                 facetName: facet.name,
                 flaps: ply.flaps,
                 body: .object(body),
-                extraNetworks: Array(memberNetworks.dropFirst()),
+                extraNetworks: [],
                 fingerprint: fingerprint,
                 dependsOn: dependencies.sorted()
             ))
