@@ -169,18 +169,21 @@ Une valeur vide est refusée. La valeur est rangée dans l'élément du troussea
 
 ## origami secret import
 
-Renseigne d'un coup les secrets du projet depuis un fichier `.env`. Chaque secret référencé par une branche (`secret:<nom>`) prend la valeur de la variable qui l'utilise dans la configuration (`INTERNAL_API_SECRET=secret:internal-api-secret` → `INTERNAL_API_SECRET` du fichier), sinon celle de son nom en majuscules (`db-password` → `DB_PASSWORD`). Aucune valeur n'est affichée.
+Renseigne d'un coup les secrets de la branche active depuis un fichier `.env`. Chaque secret (`secret:<nom>`) prend la valeur de son nom en majuscules (`db-password` → `DB_PASSWORD`). À défaut, la variable qui l'utilise dans la configuration est proposée, mais à confirmer (`--yes`, ou question dans un terminal) : c'est alors la configuration qui désigne la variable du fichier, et une configuration piégée ne doit pas pouvoir y prendre n'importe quoi. Un secret déjà renseigné est conservé, sauf avec `--overwrite`. Aucune valeur n'est affichée : seulement `secret ← VARIABLE`.
 
 ```text
-USAGE: origami secret import [--portfolio <portfolio>] [--project <project>] <file> [--dry-run]
+USAGE: origami secret import [--portfolio <portfolio>] [--project <project>] <file> [--dry-run] [--yes] [--overwrite]
 ```
 
 ```text
 $ origami secret import ~/code/ws-local/.env
-  ✓ internal-api-secret
-  ✓ jwt-secret
+Variables désignées par la configuration de main, et non par le nom du secret :
+  kc-db-password ← KC_DB_PASSWORD
+Les reprendre ? [o/N] o
+  ✓ internal-api-secret ← INTERNAL_API_SECRET
+  = jwt-secret ← JWT_SECRET  déjà renseigné, conservé (--overwrite pour le remplacer)
   – brevo-api-key  absent du fichier
-17 secret(s) renseigné(s), 8 absent(s) du fichier.
+9 secret(s) renseigné(s), 1 conservé(s), 15 absent(s) du fichier.
 ```
 
 Si le trousseau refuse l'accès aux secrets à la commande utilisée (autre version d'`origami`, accès refusé dans la fenêtre du trousseau), `origami up` et les bacs à sable le disent clairement au lieu d'annoncer des secrets « à renseigner » : utilisez la commande de l'app (menu Origami › Installer la commande origami…).

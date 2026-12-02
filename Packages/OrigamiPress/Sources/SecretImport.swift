@@ -9,8 +9,18 @@ public enum SecretImport {
     public struct Plan: Sendable, Equatable {
         /// Secret → valeur trouvée dans le fichier.
         public var values: [String: String]
+        /// Secret → variable du fichier d'où vient la valeur (affichée, jamais la valeur).
+        public var sources: [String: String]
+        /// Secrets dont la variable source n'est pas leur nom canonique (`DB_PASSWORD` pour
+        /// `db-password`) : la configuration a choisi la variable, l'utilisateur doit confirmer.
+        public var unusual: [String]
         /// Secrets référencés sans valeur dans le fichier.
         public var missing: [String]
+    }
+
+    /// Nom canonique d'un secret dans un fichier `.env` : `db-password` → `DB_PASSWORD`.
+    public static func canonical(_ name: String) -> String {
+        name.uppercased().replacingOccurrences(of: "-", with: "_").replacingOccurrences(of: ".", with: "_")
     }
 
     /// Secrets référencés par des configurations, avec les variables (ou arguments) qui les utilisent.
@@ -40,18 +50,21 @@ public enum SecretImport {
         return uses
     }
 
+    /// Le nom canonique d'abord ; à défaut, la variable qui utilise le secret dans la configuration
+    /// (signalée comme inhabituelle : c'est la configuration qui la désigne).
     public static func plan(for patterns: [CreasePattern], from file: [String: String]) -> Plan {
-        var values: [String: String] = [:]
-        var missing: [String] = []
+        var plan = Plan(values: [:], sources: [:], unusual: [], missing: [])
         for (name, variables) in references(in: patterns).sorted(by: { $0.key < $1.key }) {
-            let upper = name.uppercased().replacingOccurrences(of: "-", with: "_").replacingOccurrences(of: ".", with: "_")
-            let candidates = variables.filter { !$0.isEmpty } + [upper]
-            if let value = candidates.lazy.compactMap({ file[$0] }).first(where: { !$0.isEmpty }) {
-                values[name] = value
+            let upper = canonical(name)
+            let candidates = [upper] + variables.filter { !$0.isEmpty && $0 != upper }
+            if let source = candidates.first(where: { !(file[$0] ?? "").isEmpty }) {
+                plan.values[name] = file[source]
+                plan.sources[name] = source
+                if source != upper { plan.unusual.append(name) }
             } else {
-                missing.append(name)
+                plan.missing.append(name)
             }
         }
-        return Plan(values: values, missing: missing)
+        return plan
     }
 }

@@ -837,7 +837,11 @@ final class FakeDesk: WorkshopDesk, @unchecked Sendable {
     let pattern = try sketch.crease(kind: .full, previous: nil)
     let file = ["INTERNAL_API_SECRET": "s2s", "DB_PASSWORD": "pg", "OTHER": "x"]
     let plan = SecretImport.plan(for: [pattern], from: file)
-    // Variable qui l'utilise, sinon nom en majuscules ; jamais une variable sans rapport.
+    // Nom canonique d'abord, puis la variable qui l'utilise ; jamais une variable sans rapport.
     #expect(plan.values == ["internal-api-secret": "s2s", "db-password": "pg"])
-    #expect(plan.missing == ["jwt"])
+    #expect(plan.sources == ["internal-api-secret": "INTERNAL_API_SECRET", "db-password": "DB_PASSWORD"])
+    #expect(plan.unusual.isEmpty && plan.missing == ["jwt"])
+    // Variable choisie par la configuration (ALIAS → jwt) : signalée, à confirmer.
+    let aliased = SecretImport.plan(for: [pattern], from: ["ALIAS": "tok"])
+    #expect(aliased.values["jwt"] == "tok" && aliased.unusual == ["jwt"])
 }
