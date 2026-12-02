@@ -2,6 +2,7 @@ import OrigamiBranching
 import OrigamiCore
 import OrigamiDomain
 import OrigamiEngine
+import OrigamiGit
 import OrigamiPress
 import SwiftUI
 
@@ -929,6 +930,8 @@ private struct ServicePanel: View {
     var project = ""
 
     @State private var ref = ""
+    /// Branches, tags et commits du dépôt du service, proposés pendant la saisie de la référence.
+    @State private var references: [GitReference] = []
     @State private var memory = ""
     @State private var cpu = ""
     @State private var error: String?
@@ -958,6 +961,19 @@ private struct ServicePanel: View {
                         HStack(spacing: 8) {
                             TextField("", text: $ref, prompt: Text("branche, tag ou commit"))
                                 .textFieldStyle(PaperFieldStyle())
+                                .textInputSuggestions {
+                                    ForEach(references.filter { $0.matches(ref) }.prefix(40)) { reference in
+                                        HStack(spacing: 8) {
+                                            Text(reference.name).font(Kami.mono(12))
+                                            Text(reference.kind.title).font(.system(size: 10.5)).foregroundStyle(Kami.inkFaint)
+                                            if !reference.detail.isEmpty {
+                                                Text(reference.detail).font(.system(size: 11)).foregroundStyle(Kami.inkSoft).lineLimit(1)
+                                            }
+                                        }
+                                        .textInputCompletion(reference.name)
+                                    }
+                                }
+                                .task(id: build.repository) { await loadReferences(repository: build.repository) }
                             Button("Déployer") { deployRef() }
                                 .buttonStyle(PaperButtonStyle(prominence: .filled(Kami.kinPaper)))
                                 .disabled(ref == (build.ref ?? ""))
@@ -1046,6 +1062,13 @@ private struct ServicePanel: View {
 
     private func name(_ id: String) -> String {
         map.nodes.first { $0.id == id }.map { $0.kind == .mac ? "Mac" : $0.name } ?? id
+    }
+
+    /// Références du dépôt du service, lues hors du fil de l'interface (git peut prendre un instant).
+    private func loadReferences(repository: String?) async {
+        guard let repository, let sheet = table.selectedSheet,
+              let path = table.reams(of: sheet).first(where: { $0.name == repository })?.path else { return }
+        references = await Task.detached { (try? GitRepository(path: path).references()) ?? [] }.value
     }
 
     private func deployRef() {

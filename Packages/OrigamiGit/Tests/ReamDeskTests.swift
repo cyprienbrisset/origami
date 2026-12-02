@@ -109,3 +109,18 @@ private func read(_ path: String) -> String? { try? String(contentsOfFile: path,
     #expect(checkout.path.hasSuffix("/apps/api"))
     #expect(read(checkout.path + "/app.txt") == "api main")
 }
+
+@Test func referencesListBranchesTagsAndRecentCommits() throws {
+    let repo = try TwoBranches()
+    try repo.run("tag", "v1.0")
+    let references = try GitRepository(path: repo.root).references()
+    let kinds = references.map(\.kind)
+    // Branches d'abord, puis tags, puis commits ; chaque groupe trié par récence.
+    #expect(kinds == kinds.sorted { $0.rank < $1.rank })
+    #expect(Set(references.filter { $0.kind == .branch }.map(\.name)) == ["main", "feature/x"])
+    #expect(references.contains { $0.kind == .tag && $0.name == "v1.0" && $0.detail == "main" })
+    let commit = try #require(references.first { $0.kind == .commit })
+    #expect(commit.name.count >= 7 && commit.detail == "main")
+    #expect(references.first { $0.name == "feature/x" }?.matches("FEAT") == true)
+    #expect(references.first { $0.name == "main" }?.matches("inconnu") == false)
+}

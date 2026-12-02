@@ -16,7 +16,7 @@ public actor Vat {
     public static let shared = Vat()
 
     /// Constructions simultanées au plus (au-delà, elles attendent leur tour).
-    public let limit: Int
+    public nonisolated let limit: Int
     /// Dossier des verrous entre processus (nil : verrou de ce processus seulement).
     public let lockDirectory: URL?
 
@@ -65,7 +65,21 @@ public actor Vat {
     }
 
     /// Moitié des cœurs du Mac, entre 2 et 6 : une construction occupe déjà plusieurs cœurs de la VM.
-    public static var defaultLimit: Int { min(max(ProcessInfo.processInfo.activeProcessorCount / 2, 2), 6) }
+    /// Et pas plus que la mémoire de la VM n'en tient (≈ 1,5 Gio par construction d'application Node,
+    /// Java ou Go) : au-delà, la VM touche toute sa mémoire, que Virtualization.framework ne rend
+    /// jamais au Mac, et les constructions se ralentissent en se disputant la mémoire.
+    public static var defaultLimit: Int {
+        let cores = min(max(ProcessInfo.processInfo.activeProcessorCount / 2, 2), 6)
+        guard let memory = vmMemoryMiB() else { return cores }
+        return max(1, min(cores, memory / 1536))
+    }
+
+    /// Mémoire de la VM du moteur Origami (`memoryMiB` de `~/.origami/engine.json`), si connue.
+    static func vmMemoryMiB(_ url: URL = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".origami/engine.json")) -> Int? {
+        guard let data = try? Data(contentsOf: url),
+              let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return nil }
+        return (object["memoryMiB"] as? NSNumber)?.intValue
+    }
 
     public static var defaultLockDirectory: URL? {
         FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".origami/run/builds")

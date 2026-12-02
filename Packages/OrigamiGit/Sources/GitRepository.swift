@@ -66,6 +66,33 @@ public struct GitRepository: Sendable {
         return hooks
     }
 
+    /// Références à proposer pour construire un service (autocomplétion) : branches locales, puis
+    /// distantes, puis tags, des plus récemment modifiées aux plus anciennes, puis les derniers commits
+    /// de la branche courante. `detail` : message du dernier commit, ou du commit lui-même.
+    public func references(commits: Int = 30) throws -> [GitReference] {
+        var result: [GitReference] = []
+        var seen = Set<String>()
+        let format = "%(refname)%09%(refname:short)%09%(contents:subject)"
+        let refs = try run(["for-each-ref", "--sort=-committerdate", "--format=\(format)", "refs/heads", "refs/remotes", "refs/tags"])
+        for line in refs.split(separator: "\n") {
+            let parts = line.split(separator: "\t", maxSplits: 2, omittingEmptySubsequences: false).map(String.init)
+            guard parts.count >= 2 else { continue }
+            let (full, name) = (parts[0], parts[1])
+            let kind: GitReference.Kind = full.hasPrefix("refs/heads/") ? .branch : full.hasPrefix("refs/tags/") ? .tag : .remoteBranch
+            // origin/HEAD n'est qu'un alias de la branche par défaut.
+            guard !name.hasSuffix("/HEAD"), name != "HEAD", seen.insert(name).inserted else { continue }
+            result.append(GitReference(name: name, kind: kind, detail: parts.count > 2 ? parts[2] : ""))
+        }
+        let log = (try? run(["log", "-n", String(commits), "--format=%h%x09%s"])) ?? ""
+        for line in log.split(separator: "\n") {
+            let parts = line.split(separator: "\t", maxSplits: 1, omittingEmptySubsequences: false).map(String.init)
+            guard let sha = parts.first, !sha.isEmpty, seen.insert(sha).inserted else { continue }
+            result.append(GitReference(name: sha, kind: .commit, detail: parts.count > 1 ? parts[1] : ""))
+        }
+        // Branches locales d'abord, puis distantes, tags et commits ; l'ordre de récence est gardé dans chaque groupe.
+        return result.enumerated().sorted { ($0.element.kind.rank, $0.offset) < ($1.element.kind.rank, $1.offset) }.map(\.element)
+    }
+
     func run(_ arguments: [String]) throws -> String {
         try Self.git(arguments, in: root)
     }
@@ -93,5 +120,48 @@ public struct GitRepository: Sendable {
             throw OrigamiError.storage("git \(arguments.first ?? "") : \(text.isEmpty ? "échec" : text)")
         }
         return String(decoding: data, as: UTF8.self)
+    }
+}
+
+/// Une référence Git proposée à l'autocomplétion.
+public struct GitReference: Hashable, Sendable, Identifiable {
+    public enum Kind: String, Sendable {
+        case branch, remoteBranch, tag, commit
+
+        var rank: Int {
+            switch self {
+            case .branch: 0
+            case .remoteBranch: 1
+            case .tag: 2
+            case .commit: 3
+            }
+        }
+
+        public var title: String {
+            switch self {
+            case .branch: "branche"
+            case .remoteBranch: "branche distante"
+            case .tag: "tag"
+            case .commit: "commit"
+            }
+        }
+    }
+
+    public let name: String
+    public let kind: Kind
+    public let detail: String
+    public var id: String { "\(kind.rawValue):\(name)" }
+
+    public init(name: String, kind: Kind, detail: String) {
+        self.name = name
+        self.kind = kind
+        self.detail = detail
+    }
+
+    /// Correspond à la saisie : préfixe ou sous-chaîne du nom, ou mot du message, sans tenir compte de la casse.
+    public func matches(_ text: String) -> Bool {
+        let wanted = text.trimmingCharacters(in: .whitespaces)
+        guard !wanted.isEmpty else { return true }
+        return name.localizedCaseInsensitiveContains(wanted) || detail.localizedCaseInsensitiveContains(wanted)
     }
 }

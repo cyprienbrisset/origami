@@ -1,5 +1,5 @@
 ---
-description: Référence des commandes origami up, down, plies, cost, sleep, wake et secret set.
+description: Référence des commandes origami up, build, down, plies, cost, sleep, wake et secret set.
 ---
 
 # up, down, plies, cost, sleep, wake, secret
@@ -42,6 +42,14 @@ Renseignez-les avec : origami secret set <nom>
 ```
 
 Voir [Plis et mutualisation](/concepts/plies).
+
+## origami build
+
+Construit en parallèle les images des branches (par défaut : la branche active), sans rien démarrer. Les constructions passent par la cuve : une image déjà construite, ou de même contenu dans le projet, n'est pas refaite ; autant de constructions à la fois que la mémoire de la VM (1,5 Gio chacune) et les cœurs le permettent. Voir [Constructions d'images](/concepts/builds).
+
+```text
+USAGE: origami build [--portfolio <portfolio>] [--project <project>] [<branches> ...]
+```
 
 ## origami down
 

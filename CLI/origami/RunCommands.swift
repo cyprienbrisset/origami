@@ -117,6 +117,63 @@ struct UpCommand: AsyncParsableCommand {
     }
 }
 
+struct BuildCommand: AsyncParsableCommand {
+    static let configuration = CommandConfiguration(
+        commandName: "build",
+        abstract: "Construire en parallèle les images de branches (par défaut : la branche active), sans rien démarrer.",
+        discussion: """
+        Toutes les images partent en même temps par la cuve d'Origami (autant de constructions que la mémoire \
+        de la VM et les cœurs le permettent), avec les caches de paquets du projet. Une image déjà construite, \
+        ou de même contenu, n'est pas reconstruite. Les secrets référencés doivent être renseignés.
+        """
+    )
+    @OptionGroup var workspace: Workspace
+    @Argument(help: "Branches dont construire les images.") var branches: [String] = []
+
+    func run() async throws {
+        let room = try Pressroom(workspace)
+        let wanted = branches.isEmpty ? [try room.origamist.activeFlap(of: room.sheet).name] : branches
+        let plan = try room.plan(for: room.ids(wanted))
+        guard !plan.builds.isEmpty else { return print("Aucune image à construire : ces branches n'utilisent que des images publiées.") }
+        let engine = DockerEngine(socketPath: EngineLocator.socketPath)
+        print("Construction de \(plan.builds.count) image(s), \(Vat.shared.limit) à la fois…")
+        let start = Date()
+        let results = await withTaskGroup(of: (PressPlan.Build, Result<Bool, Error>, TimeInterval).self) { group in
+            for build in plan.builds {
+                group.addTask {
+                    let began = Date()
+                    var labels = PressPlan.labels(sheet: plan.sheetID)
+                    labels[PressPlan.sourceRepositoryLabel] = build.repository
+                    if let sha = build.sha { labels[PressPlan.sourceSHALabel] = sha }
+                    do {
+                        let built = try await Vat.shared.provide(build, labels: labels, engine: engine)
+                        return (build, .success(built), Date().timeIntervalSince(began))
+                    } catch {
+                        return (build, .failure(error), Date().timeIntervalSince(began))
+                    }
+                }
+            }
+            var results: [(PressPlan.Build, Result<Bool, Error>, TimeInterval)] = []
+            for await result in group {
+                let (build, outcome, seconds) = result
+                switch outcome {
+                case .success(true): print(Style.green("  ✓ ") + "\(build.facetName)  " + Style.dim(String(format: "%.0f s", seconds)))
+                case .success(false): print(Style.dim("  · \(build.facetName)  déjà construite"))
+                case .failure(let error): print(Style.red("  ✗ \(build.facetName)  ") + Style.dim(Style.cleanLine(error.localizedDescription)))
+                }
+                results.append(result)
+            }
+            return results
+        }
+        let failures = results.filter { if case .failure = $0.1 { true } else { false } }.count
+        print(String(format: "%d construite(s), %d déjà là, %d en échec, en %.0f s.",
+                     results.filter { if case .success(true) = $0.1 { true } else { false } }.count,
+                     results.filter { if case .success(false) = $0.1 { true } else { false } }.count, failures,
+                     Date().timeIntervalSince(start)))
+        if failures > 0 { throw ExitCode.failure }
+    }
+}
+
 struct DownCommand: AsyncParsableCommand {
     static let configuration = CommandConfiguration(commandName: "down", abstract: "Arrêter des branches (par défaut : toutes).")
     @OptionGroup var workspace: Workspace

@@ -29,7 +29,18 @@ Rien n'est partagé **entre projets** : chaque projet est un domaine de confianc
 
 ## Constructions en parallèle
 
-`origami up` et l'import (`origami import --up`) lancent toutes les constructions en même temps, dans la limite de la moitié des cœurs du Mac (entre 2 et 6 constructions simultanées). Chaque conteneur n'attend que **son** image : Postgres, Redis ou Keycloak démarrent pendant que les services se construisent, puis chaque service part dès que son image est prête et que ses dépendances sont saines.
+`origami up`, `origami build` et l'import (`origami import --up`) lancent toutes les constructions en même temps, dans la limite de la moitié des cœurs du Mac (entre 2 et 6 constructions simultanées) **et de la mémoire de la VM** : une par tranche de 1,5 Gio (5 avec 8 Gio). Au-delà, la VM toucherait toute sa mémoire, que Virtualization.framework ne rend jamais au Mac, et les constructions se ralentiraient en se la disputant.
+
+`origami build [branches…]` construit les images sans rien démarrer :
+
+```text
+$ origami build
+Construction de 7 image(s), 5 à la fois…
+  ✓ ws-serv-audit  212 s
+  · ws-front-wakastart  déjà construite
+  …
+6 construite(s), 1 déjà là, 0 en échec, en 431 s.
+``` Chaque conteneur n'attend que **son** image : Postgres, Redis ou Keycloak démarrent pendant que les services se construisent, puis chaque service part dès que son image est prête et que ses dépendances sont saines.
 
 ## BuildKit et caches partagés
 

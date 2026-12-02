@@ -252,3 +252,12 @@ private let secrets = MemorySecretStore(["shop/npm-token": "npm-xyz"])
     #expect(Vat.isTransient(EngineError.api(500, "read: connection reset by peer")))
     #expect(!Vat.isTransient(EngineError.api(500, "RUN npm ci : exit 1 (missing script: build)")))
 }
+
+@Test func vatReadsTheVMMemoryToBoundParallelBuilds() throws {
+    let file = FileManager.default.temporaryDirectory.appendingPathComponent("engine-\(UUID().uuidString).json")
+    defer { try? FileManager.default.removeItem(at: file) }
+    try Data(#"{"memoryMiB": 8192, "cpus": 8}"#.utf8).write(to: file)
+    #expect(Vat.vmMemoryMiB(file) == 8192)
+    #expect(Vat.vmMemoryMiB(file.appendingPathExtension("absent")) == nil)
+    #expect(Vat.defaultLimit >= 1 && Vat.defaultLimit <= 6)
+}

@@ -43,6 +43,7 @@ Une **référence** désigne une branche, un tag ou un commit (identifiant compl
 | `origami snapshot [<branche>] [-m …] [--json]` | Fige en lecture seule les volumes d'une branche en marche (instantanés btrfs), rattachés à son commit courant ; point de contrôle Postgres avant l'instantané |
 | `origami snapshot list [--json]` | Instantanés de données : identifiant, commit, branche, volumes, taille exclusive |
 | `origami snapshot delete <id\|réf>` | Supprime un instantané et ses sous-volumes |
+| `origami build [branches…]` | Construit en parallèle les images des branches (par défaut : la branche active), sans rien démarrer ; une image déjà construite ou de même contenu n'est pas refaite |
 | `origami prune [--dry-run]` | Supprime les sous-volumes orphelins (aucun volume ne les référence ; jamais les instantanés) et les réseaux des projets sans aucun conteneur |
 | `origami tag [<nom> [<réf>]]` | Liste les tags, ou marque un commit |
 | `origami audit` | Journal d'audit chaîné (SHA-256) |
