@@ -14,15 +14,18 @@ public struct BuildRequest: Sendable, Hashable {
     public var labels: [String: String]
     /// Caches partagés des gestionnaires de paquets (BuildKit seulement, voir `SharedCaches`).
     public var sharedCaches: Bool = true
+    /// Dockerfile généré par Origami, envoyé sous le nom `dockerfile` (jamais écrit dans le dépôt).
+    public var dockerfileInline: String?
 
     public init(context: String, dockerfile: String = "Dockerfile", tag: String, args: [String: String] = [:],
-                target: String? = nil, labels: [String: String] = [:]) {
+                target: String? = nil, labels: [String: String] = [:], dockerfileInline: String? = nil) {
         self.context = context
         self.dockerfile = dockerfile
         self.tag = tag
         self.args = args
         self.target = target
         self.labels = labels
+        self.dockerfileInline = dockerfileInline
     }
 }
 
@@ -139,20 +142,51 @@ public struct BuildContext: Sendable {
 
     public static let maxEntries = 200_000
 
+    /// Exclusions appliquées à une recette générée quand le dépôt n'a pas de `.dockerignore` :
+    /// dépendances et sorties installées sur le Mac (binaires macOS), dossiers Git, et fichiers
+    /// `.env` locaux, qui ne doivent pas finir dans une image.
+    public static let generatedIgnore = """
+    **/.git
+    **/node_modules
+    **/.next
+    **/.nuxt
+    **/.svelte-kit
+    **/.turbo
+    **/.venv
+    **/venv
+    **/__pycache__
+    **/.pytest_cache
+    **/target
+    **/.gradle
+    **/vendor/bundle
+    **/.DS_Store
+    **/.env
+    **/.env.local
+    **/.env.*.local
+    """
+
     public let root: String
     public let entries: [Entry]
+    /// Dockerfile généré, ajouté à l'archive sous `inlinePath` (rien n'est écrit dans le dossier).
+    public let inlineDockerfile: Data?
+    public let inlinePath: String?
 
     /// Parcourt le contexte en respectant `.dockerignore`. Un lien symbolique dont la cible sort
-    /// du contexte est refusé ; le Dockerfile doit être dans le contexte.
-    public init(directory: String, dockerfile: String = "Dockerfile") throws {
+    /// du contexte est refusé ; le Dockerfile doit être dans le contexte. Avec `inline`, le
+    /// Dockerfile est ce texte, envoyé sous le nom `dockerfile` (un fichier du même nom est remplacé).
+    public init(directory: String, dockerfile: String = "Dockerfile", inline: String? = nil) throws {
         let root = URL(fileURLWithPath: directory).resolvingSymlinksInPath().standardizedFileURL.path
         self.root = root
-        let ignore = DockerIgnore((try? String(contentsOfFile: root + "/.dockerignore", encoding: .utf8)) ?? "")
+        let ignoreText = try? String(contentsOfFile: root + "/.dockerignore", encoding: .utf8)
+        let ignore = DockerIgnore(ignoreText ?? (inline == nil ? "" : Self.generatedIgnore))
         let dockerfilePath = URL(fileURLWithPath: root + "/" + dockerfile).standardizedFileURL.path
-        guard dockerfilePath.hasPrefix(root + "/"), FileManager.default.fileExists(atPath: dockerfilePath) else {
+        guard dockerfilePath.hasPrefix(root + "/"), inline != nil || FileManager.default.fileExists(atPath: dockerfilePath) else {
             throw BuildContextError.missingDockerfile(dockerfile)
         }
         let dockerfileRelative = String(dockerfilePath.dropFirst(root.count + 1))
+        let replaced = inline == nil ? nil : dockerfileRelative
+        inlineDockerfile = inline.map { Data($0.utf8) }
+        inlinePath = replaced
         // Le Dockerfile et le .dockerignore sont toujours envoyés, comme le fait la CLI Docker.
         let always: Set<String> = [dockerfileRelative, ".dockerignore"]
 
@@ -165,6 +199,8 @@ public struct BuildContext: Sendable {
                 let full = root + "/" + path
                 let attributes = try manager.attributesOfItem(atPath: full)
                 let type = attributes[.type] as? FileAttributeType
+                // Le Dockerfile généré remplace un fichier du même nom.
+                if path == replaced { continue }
                 let excluded = !always.contains(path) && ignore.excludes(path)
                 if excluded && !(type == .typeDirectory && ignore.hasExceptions) { continue }
                 guard entries.count < Self.maxEntries else { throw BuildContextError.tooLarge(Self.maxEntries) }
@@ -203,6 +239,10 @@ public struct BuildContext: Sendable {
         feed("dockerfile=\(dockerfile)")
         for key in args.keys.sorted() { feed("arg:\(key)=\(args[key]!)") }
         feed("target=\(target ?? "")")
+        if let inlineDockerfile, let inlinePath {
+            feed("inline:\(inlinePath)")
+            hasher.update(data: inlineDockerfile)
+        }
         for entry in entries {
             switch entry.kind {
             case .directory:
@@ -227,6 +267,11 @@ public struct BuildContext: Sendable {
         FileManager.default.createFile(atPath: url.path, contents: nil, attributes: [.posixPermissions: 0o600])
         let output = try FileHandle(forWritingTo: url)
         defer { try? output.close() }
+        if let inlinePath, let inlineDockerfile = replacing[inlinePath] ?? inlineDockerfile {
+            try TarWriter.header(path: inlinePath, type: "0", mode: 0o644, size: Int64(inlineDockerfile.count), into: output)
+            try output.write(contentsOf: inlineDockerfile)
+            try TarWriter.pad(Int64(inlineDockerfile.count), into: output)
+        }
         for entry in entries {
             switch entry.kind {
             case .directory:

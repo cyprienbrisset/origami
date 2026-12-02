@@ -119,7 +119,8 @@ private func configuration(in root: URL) throws -> WorkshopConfiguration {
     let message = Array("pli vallée".utf8)
     _ = write(client, message, message.count)
     var reply = [UInt8](repeating: 0, count: 64)
-    var timeout = timeval(tv_sec: 3, tv_usec: 0)
+    // 10 s : la suite lance en parallèle des tests Git qui occupent le pool partagé.
+    var timeout = timeval(tv_sec: 10, tv_usec: 0)
     setsockopt(client, SOL_SOCKET, SO_RCVTIMEO, &timeout, socklen_t(MemoryLayout<timeval>.size))
     let count = read(client, &reply, reply.count)
     close(client)

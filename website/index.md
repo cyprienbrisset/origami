@@ -52,7 +52,7 @@ features:
     link: /collaboration/requests
     linkText: Demandes de fusion
   - title: Import qui comprend l'architecture
-    details: Un dossier, un monorepo ou plusieurs dépôts GitHub. Compose, Dockerfile ou simple package.json, go.mod, pyproject — services, bases et liens déduits, schéma de connexion dessiné.
+    details: Un dossier, un monorepo ou plusieurs dépôts GitHub. Compose, Dockerfile ou simple code (Node.js, Python, Go, Ruby, PHP, Java, Rust) — la pile est reconnue, un Dockerfile généré au besoin, bases et liens déduits, schéma de connexion dessiné.
     link: /concepts/import
     linkText: Import et architecture
   - title: Bacs à sable pour les agents IA

@@ -147,7 +147,10 @@ struct CommandPalette: View {
                 table.presentation = .newRequest(source: table.selectedFlap?.name)
             },
             Entry(id: "compare", title: "Comparer deux branches…", subtitle: "⇧⌘D", symbol: "arrow.left.arrow.right") { table.presentation = .compare },
-            Entry(id: "import", title: "Importer depuis GitHub…", subtitle: "⇧⌘I", symbol: "square.and.arrow.down") { table.presentation = .importRepositories },
+            Entry(id: "import-folder", title: "Importer un dossier…", subtitle: "⌘O", symbol: "folder") {
+                if let folder = ImportSheet.chooseFolder() { table.presentation = .importFolder(folder) }
+            },
+            Entry(id: "import", title: "Importer depuis Git ou GitHub…", subtitle: "⇧⌘I", symbol: "square.and.arrow.down") { table.presentation = .importRepositories },
             Entry(id: "new-project", title: "Nouveau projet…", subtitle: "⌘N", symbol: "folder.badge.plus") { table.presentation = .newProject },
             Entry(id: "settings", title: "Réglages…", subtitle: "⌘,", symbol: "gearshape") { openSettings() },
         ]

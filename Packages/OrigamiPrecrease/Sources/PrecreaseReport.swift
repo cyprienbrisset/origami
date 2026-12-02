@@ -10,6 +10,62 @@ public struct PrecreaseReport: Codable, Hashable, Sendable {
         public var path: String
         public var composeFiles: [String] = []
         public var dockerfiles: [String] = []
+        /// Manifestes lus (`package.json`, `apps/api/pyproject.toml`…).
+        public var manifests: [String] = []
+        /// Organisation reconnue : `espaces de travail pnpm (pnpm-workspace.yaml)`, `Turborepo (turbo.json)`.
+        public var layout: [String] = []
+        /// Dossiers construits avec un Dockerfile généré par Origami.
+        public var generated: [String] = []
+    }
+
+    /// Pile technique d'un service, et ce qui l'a fait reconnaître.
+    public struct Stack: Codable, Hashable, Sendable {
+        public var service: String
+        public var repository: String
+        /// Dossier de l'application dans le dépôt.
+        public var folder: String
+        public var language: String
+        public var framework: String?
+        public var packageManager: String?
+        /// D'où vient l'image : `Compose`, `Dockerfile du dépôt`, `Dockerfile généré (node:22-slim)`.
+        public var recipe: String
+        public var command: [String] = []
+        public var port: Int?
+        /// Preuves : `apps/web/package.json : dependencies.next`.
+        public var evidence: [String] = []
+    }
+
+    /// Lien entre deux services : une variable de `from` désigne `to`.
+    public struct Link: Codable, Hashable, Sendable, Comparable {
+        public var from: String
+        public var to: String
+        /// Variable qui porte l'adresse (`DATABASE_URL`).
+        public var variable: String
+        /// Variable lue par le navigateur (`NEXT_PUBLIC_API_URL`) : l'adresse est celle publiée sur le Mac.
+        public var browser = false
+
+        public static func < (lhs: Link, rhs: Link) -> Bool { (lhs.from, lhs.to, lhs.variable) < (rhs.from, rhs.to, rhs.variable) }
+    }
+
+    /// Base de données ou service d'infrastructure (cache, file de messages, recherche, stockage).
+    public struct Datastore: Codable, Hashable, Sendable {
+        public var service: String
+        /// Type reconnu : `postgres`, `redis`, `kafka`…
+        public var kind: String
+        public var label: String
+        public var image: String
+        public var usedBy: [String] = []
+        public var inferred = false
+        /// Pourquoi il existe : image du fichier Compose, dépendance `pg`, variable `DATABASE_URL`.
+        public var evidence: [String] = []
+    }
+
+    /// Dossier reconnu qui n'est pas un service (librairie partagée, module sans point d'entrée).
+    public struct Library: Codable, Hashable, Sendable {
+        public var repository: String
+        public var folder: String
+        public var language: String
+        public var reason: String
     }
 
     public struct Service: Codable, Hashable, Sendable {
@@ -60,6 +116,12 @@ public struct PrecreaseReport: Codable, Hashable, Sendable {
     public var warnings: [String] = []
     /// Dossiers du Mac que les services monteraient : à accepter explicitement avant de créer le projet.
     public var hostMounts: [HostMount] = []
+    /// Architecture comprise : pile de chaque service, liens entre services, bases et services
+    /// d'infrastructure, librairies écartées.
+    public var stacks: [Stack] = []
+    public var links: [Link] = []
+    public var datastores: [Datastore] = []
+    public var libraries: [Library] = []
 
     public init() {}
 }

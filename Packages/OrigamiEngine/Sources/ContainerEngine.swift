@@ -341,15 +341,17 @@ public struct DockerEngine: ContainerEngine {
     // MARK: Construction
 
     public func build(_ request: BuildRequest) async throws -> [String] {
-        let context = try BuildContext(directory: request.context, dockerfile: request.dockerfile)
+        let context = try BuildContext(directory: request.context, dockerfile: request.dockerfile, inline: request.dockerfileInline)
         // BuildKit quand le moteur le propose (Docker ≥ 23) : étapes indépendantes en parallèle,
         // étapes identiques de constructions simultanées calculées une fois, caches partagés.
         let buildKit = await builderVersion() == "2"
         var replacing: [String: Data] = [:]
         if buildKit, request.sharedCaches,
-           let original = try? String(contentsOfFile: context.root + "/" + request.dockerfile, encoding: .utf8),
+           let original = request.dockerfileInline
+            ?? (try? String(contentsOfFile: context.root + "/" + request.dockerfile, encoding: .utf8)),
            let enriched = SharedCaches.enrich(original) {
-            let path = request.dockerfile.hasPrefix("./") ? String(request.dockerfile.dropFirst(2)) : request.dockerfile
+            let path = context.inlinePath
+                ?? (request.dockerfile.hasPrefix("./") ? String(request.dockerfile.dropFirst(2)) : request.dockerfile)
             replacing[path] = Data(enriched.utf8)
         }
         let archive = try context.archive(replacing: replacing)

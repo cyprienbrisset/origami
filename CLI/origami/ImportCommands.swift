@@ -23,10 +23,14 @@ extension ReamDesk {
 enum PrecreaseOutput {
     static func print(_ report: PrecreaseReport, project: String?) {
         for repository in report.repositories {
-            let found = repository.composeFiles.isEmpty
-                ? (repository.dockerfiles.isEmpty ? "rien de reconnu" : "Dockerfile : " + repository.dockerfiles.joined(separator: ", "))
-                : "Compose : " + repository.composeFiles.joined(separator: ", ")
-            Swift.print("\(Style.bold(repository.name))  \(Style.dim(Style.cleanLine(repository.path)))  \(Style.cleanLine(found))")
+            var found: [String] = []
+            if !repository.composeFiles.isEmpty { found.append("Compose : " + repository.composeFiles.joined(separator: ", ")) }
+            if !repository.dockerfiles.isEmpty { found.append("Dockerfile : " + repository.dockerfiles.joined(separator: ", ")) }
+            if !repository.generated.isEmpty { found.append("Dockerfile généré : " + repository.generated.joined(separator: ", ")) }
+            Swift.print("\(Style.bold(repository.name))  \(Style.dim(Style.cleanLine(repository.path)))  \(Style.cleanLine(found.isEmpty ? "rien de reconnu" : found.joined(separator: " · ")))")
+            if !repository.layout.isEmpty {
+                Swift.print("  " + Style.dim(Style.cleanLine("Monorepo : " + repository.layout.joined(separator: ", "))))
+            }
         }
         Swift.print("")
         Swift.print(Style.bold("Services"))
@@ -40,6 +44,7 @@ enum PrecreaseOutput {
             if !service.profiles.isEmpty { mark += Style.dim(" (profil \(service.profiles.joined(separator: ", ")))") }
             Swift.print("  \(service.name)\(mark)  \(Style.dim(Style.cleanLine(detail.joined(separator: " · "))))")
         }
+        printArchitecture(report)
         if !report.secrets.isEmpty {
             Swift.print("")
             Swift.print(Style.bold("Secrets à renseigner"))
@@ -75,6 +80,56 @@ enum PrecreaseOutput {
         }
     }
 
+    /// Architecture comprise : pile de chaque service et ses preuves, liens, bases, librairies.
+    static func printArchitecture(_ report: PrecreaseReport) {
+        if !report.stacks.isEmpty {
+            Swift.print("")
+            Swift.print(Style.bold("Piles reconnues"))
+            let width = report.stacks.map(\.service.count).max() ?? 0
+            for stack in report.stacks {
+                let pile = [stack.framework, stack.language, stack.packageManager].compactMap { $0 }.joined(separator: ", ")
+                var detail = [stack.folder == "." ? "racine" : stack.folder, stack.recipe]
+                if let port = stack.port { detail.append("port \(port)") }
+                let name = stack.service.padding(toLength: width, withPad: " ", startingAt: 0)
+                Swift.print("  \(Style.cleanLine(name))  \(Style.cleanLine(pile))  \(Style.dim(Style.cleanLine(detail.joined(separator: " · "))))")
+                if !stack.command.isEmpty {
+                    Swift.print("  \(String(repeating: " ", count: width))  " + Style.dim("commande : " + Style.cleanLine(stack.command.joined(separator: " "))))
+                }
+                for line in stack.evidence {
+                    Swift.print("  \(String(repeating: " ", count: width))  " + Style.dim("↳ " + Style.cleanLine(line)))
+                }
+            }
+        }
+        if !report.links.isEmpty {
+            Swift.print("")
+            Swift.print(Style.bold("Liens"))
+            for link in report.links {
+                let mark = link.browser ? Style.dim(" (navigateur)") : ""
+                Swift.print("  \(Style.cleanLine(link.from)) → \(Style.cleanLine(link.to))  \(Style.dim(Style.cleanLine(link.variable)))\(mark)")
+            }
+        }
+        if !report.datastores.isEmpty {
+            Swift.print("")
+            Swift.print(Style.bold("Bases et services d'infrastructure"))
+            for store in report.datastores {
+                let users = store.usedBy.isEmpty ? "" : " · utilisé par " + store.usedBy.joined(separator: ", ")
+                let mark = store.inferred ? Style.yellow(" (déduit)") : ""
+                Swift.print("  \(Style.cleanLine(store.service))\(mark)  \(Style.cleanLine(store.label))  \(Style.dim(Style.cleanLine(store.image + users)))")
+                for line in store.evidence where store.inferred {
+                    Swift.print("    " + Style.dim("↳ " + Style.cleanLine(line)))
+                }
+            }
+        }
+        if !report.libraries.isEmpty {
+            Swift.print("")
+            Swift.print(Style.bold("Librairies") + Style.dim("  (pas des services)"))
+            for library in report.libraries {
+                let place = library.folder == "." ? library.repository : "\(library.repository)/\(library.folder)"
+                Swift.print("  \(Style.cleanLine(place))  \(Style.dim(Style.cleanLine("\(library.language) · \(library.reason)")))")
+            }
+        }
+    }
+
     static func json(_ value: some Encodable) throws -> JSONValue {
         try CanonicalJSON.decode(JSONValue.self, from: CanonicalJSON.encode(value))
     }
@@ -85,8 +140,12 @@ enum PrecreaseOutput {
 struct AnalyzeCommand: ParsableCommand {
     static let configuration = CommandConfiguration(
         commandName: "analyze",
-        abstract: "Analyser un ou plusieurs dépôts (Compose, Dockerfile) sans rien créer.",
-        discussion: "Affiche la configuration qu'importerait `origami import` et son rapport. Aucun fichier n'est exécuté."
+        abstract: "Analyser un ou plusieurs dépôts (Compose, Dockerfile, manifestes) sans rien créer.",
+        discussion: """
+        Affiche la configuration qu'importerait `origami import` et l'architecture comprise : pile de chaque \
+        service (package.json, pyproject.toml, go.mod…), liens entre services, bases déduites, librairies. \
+        Aucun fichier n'est exécuté ni écrit dans les dossiers analysés.
+        """
     )
     @Argument(help: "Dossiers des dépôts.") var paths: [String]
     @Flag(help: "Sortie JSON : {config, report}.") var json = false
@@ -125,7 +184,9 @@ struct ImportCommand: AsyncParsableCommand {
         discussion: """
         Accepte https://…, git@hôte:chemin, owner/repo (GitHub) ou un dossier local. Les dépôts distants sont \
         clonés (--depth 1) dans <dossier>/<dépôt>, par défaut ~/Origami/<projet>/<dépôt>. L'architecture est \
-        déduite des fichiers Compose et des Dockerfile, puis commitée sur main. Les dépôts privés passent par \
+        déduite des fichiers Compose, des Dockerfile et, à défaut, des manifestes (package.json, pyproject.toml, \
+        go.mod, Gemfile, composer.json, pom.xml, Cargo.toml) : Origami génère alors un Dockerfile rangé dans la \
+        configuration, jamais dans le dossier. Le tout est commité sur main. Les dépôts privés passent par \
         vos identifiants Git (gestionnaire d'identifiants, agent SSH).
         """
     )

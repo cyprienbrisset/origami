@@ -69,7 +69,8 @@ public actor Vat {
         var labels = labels
         labels[PressPlan.fingerprintBuildLabel] = build.fingerprint
         _ = try await engine.build(BuildRequest(context: build.context, dockerfile: build.dockerfile, tag: build.canonical,
-                                                args: build.args, target: build.target, labels: labels))
+                                                args: build.args, target: build.target, labels: labels,
+                                                dockerfileInline: build.dockerfileInline))
         return true
     }
 
@@ -96,7 +97,7 @@ public actor Vat {
     }
 }
 
-/// Verrou exclusif sur un fichier (`flock`), pris hors de l'acteur pour ne pas le bloquer.
+/// Verrou exclusif sur un fichier (`flock`), attendu sans bloquer de fil.
 final class FileLock: @unchecked Sendable {
     private let descriptor: Int32
 
@@ -108,11 +109,10 @@ final class FileLock: @unchecked Sendable {
                                                 attributes: [.posixPermissions: 0o700])
         let descriptor = open(url.path, O_CREAT | O_RDWR | O_CLOEXEC, 0o600)
         guard descriptor >= 0 else { return nil } // dossier illisible : verrou de ce processus seulement
-        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
-            DispatchQueue.global().async {
-                flock(descriptor, LOCK_EX)
-                continuation.resume()
-            }
+        // Tentatives non bloquantes : attendre dans flock immobiliserait un fil du pool partagé.
+        while flock(descriptor, LOCK_EX | LOCK_NB) != 0 {
+            guard errno == EWOULDBLOCK || errno == EINTR else { break }
+            try await Task.sleep(for: .milliseconds(200))
         }
         return FileLock(descriptor: descriptor)
     }

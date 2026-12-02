@@ -140,3 +140,39 @@ private final class UploadRecorder: EngineTransport, @unchecked Sendable {
         return EngineResponse(status: 200, body: Data(body.utf8))
     }
 }
+
+@Test func generatedDockerfileIsAddedToTheArchiveWithoutTouchingTheFolder() throws {
+    let folder = try ContextFolder([
+        "package.json": "{}",
+        "src/index.js": "1",
+        "node_modules/x/index.js": "x",
+        ".env": "SECRET=1",
+        ".env.example": "SECRET=",
+        "Dockerfile.origami": "FROM ancien",
+    ])
+    let inline = "FROM node:22-slim\nCOPY . .\n"
+    let context = try BuildContext(directory: folder.root, dockerfile: "Dockerfile.origami", inline: inline)
+    // Sans .dockerignore, les dépendances et les .env locaux restent sur le Mac.
+    #expect(context.entries.map(\.path) == [".env.example", "package.json", "src", "src/index.js"])
+    let archive = try context.archive()
+    defer { try? FileManager.default.removeItem(at: archive) }
+    #expect(try listing(archive) == [".env.example", "Dockerfile.origami", "package.json", "src/", "src/index.js"])
+    #expect(try String(contentsOfFile: folder.root + "/Dockerfile.origami", encoding: .utf8) == "FROM ancien")
+    let other = try BuildContext(directory: folder.root, dockerfile: "Dockerfile.origami", inline: inline + "EXPOSE 3000\n")
+    #expect(try context.fingerprint(dockerfile: "Dockerfile.origami") != other.fingerprint(dockerfile: "Dockerfile.origami"))
+    // Un .dockerignore du dépôt reste la règle.
+    try folder.write(".dockerignore", "src\n")
+    #expect(try BuildContext(directory: folder.root, dockerfile: "Dockerfile.origami", inline: inline).entries.map(\.path)
+        == [".dockerignore", ".env", ".env.example", "node_modules", "node_modules/x", "node_modules/x/index.js", "package.json"])
+}
+
+@Test func buildSendsTheGeneratedDockerfile() async throws {
+    let folder = try ContextFolder(["main.go": "package main"])
+    let transport = UploadRecorder()
+    let engine = DockerEngine(socketPath: "/tmp/test.sock", transport: transport)
+    transport.body = #"{"stream":"ok\n"}"#
+    _ = try await engine.build(BuildRequest(context: folder.root, dockerfile: "Dockerfile.origami", tag: "origami/x-api:1",
+                                            dockerfileInline: "FROM golang:1.23\n"))
+    #expect(transport.uploadedEntries == ["Dockerfile.origami", "main.go"])
+    #expect(try #require(transport.request).path.contains("dockerfile=Dockerfile.origami"))
+}

@@ -11,7 +11,7 @@ Une branche de plus ne coûte presque rien : ni en mémoire, ni en disque.
 [![Intel & Apple Silicon](https://img.shields.io/badge/Intel%20%26%20Apple%20Silicon-oui-2C8FC9?style=flat-square)](#installation)
 [![Docker API](https://img.shields.io/badge/Docker%20API-1.51-2A4D9E?style=flat-square&logo=docker&logoColor=white)](https://cyprienbrisset.github.io/origami/engine/docker)
 [![MCP](https://img.shields.io/badge/MCP-32%20outils-7A4E9E?style=flat-square)](https://cyprienbrisset.github.io/origami/ai/tools)
-[![Tests](https://img.shields.io/badge/tests-300%20réussis-3F8F4E?style=flat-square)](scripts/test.sh)
+[![Tests](https://img.shields.io/badge/tests-323%20réussis-3F8F4E?style=flat-square)](scripts/test.sh)
 [![Statut](https://img.shields.io/badge/statut-alpha-D39A12?style=flat-square)](https://cyprienbrisset.github.io/origami/help/roadmap)
 
 [Documentation](https://cyprienbrisset.github.io/origami/) · [Prise en main](https://cyprienbrisset.github.io/origami/guide/quick-start) · [Pliage profond](https://cyprienbrisset.github.io/origami/concepts/deep-folding) · [Données par branche](https://cyprienbrisset.github.io/origami/concepts/branch-data) · [Référence](https://cyprienbrisset.github.io/origami/reference/cli) · [Tests e2e](https://cyprienbrisset.github.io/origami/ai/e2e) · [Pour les IA](https://cyprienbrisset.github.io/origami/ai/overview) · [Architecture](https://cyprienbrisset.github.io/origami/help/architecture) · [PRD](docs/PRD.md)
@@ -42,7 +42,7 @@ Docker Desktop et OrbStack font tourner des conteneurs. Origami fait la même ch
 | **Lien Git** | `origami.json` dans le dépôt de code : chaque `git commit` ou `git checkout` est suivi par Origami grâce aux hooks |
 | **Pliage profond** | Hibernation des branches inactives (conteneurs gelés, mémoire dans zram) et réveil à la première connexion sur un port publié, poids CPU (branche active 1000, fond 100), mémoire juste suffisante (`memory.high` guidé par la PSI), KSM guidé, ballon mémoire rendu à macOS, coût marginal de chaque branche (`origami cost`, outil MCP `branch_cost`) |
 | **Données par branche** | Volumes copie-à-l'écriture (sous-volumes btrfs), instantanés liés aux commits (`origami snapshot`, ou « Figer les données » et l'onglet Données dans l'app), `restore --with-data`, `checkout -b … --with-data`, volumes épinglés à leur branche, essais et bacs à sable sur les données réelles, diff de schéma Postgres dans les demandes de fusion |
-| **Import GitHub** | `origami import owner/repo…` : architecture déduite des fichiers Compose (overrides, `extends`, profils) et Dockerfile, monorepo et multi-dépôts, bases déduites, ports en conflit réaffectés, dossiers du Mac montés sur accord explicite (`--allow-host-mounts`), secrets jamais copiés ; une branche Git et des limites mémoire/CPU par service ; schéma de connexion (`origami graph`) |
+| **Import d'un dossier ou de GitHub** | `origami import ~/code/projet` ou `owner/repo…` (app : Fichier › Importer un dossier…) : architecture déduite des fichiers Compose (overrides, `extends`, profils), des Dockerfile (`Dockerfile.dev`, `api.Dockerfile`) et, à défaut, des manifestes (Node.js, Python, Go, Ruby, PHP, Java, Rust : framework, gestionnaire de paquets, port, Dockerfile généré rangé dans la configuration, jamais dans le dossier), monorepo (workspaces npm/yarn/pnpm, Turborepo, Nx ; librairies écartées) et multi-dépôts, liens entre services (front → API, `localhost` réécrit), bases et services d'infrastructure déduits des variables et des dépendances (PostgreSQL, MySQL, MongoDB, Redis, RabbitMQ, Kafka, Elasticsearch, OpenSearch, MinIO), bases déduites, ports en conflit réaffectés, dossiers du Mac montés sur accord explicite (`--allow-host-mounts`), secrets jamais copiés ; une branche Git et des limites mémoire/CPU par service ; schéma de connexion (`origami graph`) |
 | **Logique GitHub** | Demandes de fusion avec vérifications (conflits, validité, essai d'exécution, revues), commentaires sur une ressource, approbation, changements demandés, branches protégées |
 | **Mutualisation** | Plis partagés entre branches, mémoire dense (KSM et ASLR désactivée : 6 conteneurs Python passent de 130 à 70 Mo) |
 | **Accès IA** | Serveur MCP (`origami mcp`, 32 outils), bacs à sable éphémères avec URL, sorties JSON, actions signées `agent:<nom>` |
@@ -157,7 +157,7 @@ Douze modules Swift, chacun avec ses tests. Le détail est dans [Architecture](h
 ## Développement
 
 ```bash
-./scripts/test.sh                                   # 300 tests (Swift Testing)
+./scripts/test.sh                                   # 323 tests (Swift Testing)
 ./scripts/demo.sh /tmp/demo.sqlite                  # catalogue de démonstration
 open -n --env ORIGAMI_PORTFOLIO=/tmp/demo.sqlite build/Origami.app
 ```
@@ -182,6 +182,7 @@ open -n --env ORIGAMI_PORTFOLIO=/tmp/demo.sqlite build/Origami.app
 - [x] Volumes copie-à-l'écriture, instantanés de données liés aux commits, diff de schéma Postgres
 - [x] Pliage profond : hibernation, réveil à la connexion, mémoire juste suffisante, zram, ballon, coût par branche
 - [x] Import de dépôts GitHub (monorepo et multi-dépôts) avec détection de l'architecture, schéma de connexion des services
+- [x] Import d'un dossier sans Compose ni Dockerfile : piles reconnues par leurs manifestes, Dockerfile généré, liens et bases déduits des dépendances
 - [ ] Exécution Kubernetes
 - [ ] Build `release` et distribution signée
 - [ ] Assistance Apple Intelligence sur l'appareil (Apple Silicon) : messages de commit, demandes de fusion, conflits, diagnostic des échecs… ([PRD §22](docs/PRD.md#22-apple-intelligence--assistance-sur-lappareil-jalon-envisagé))

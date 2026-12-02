@@ -154,7 +154,11 @@ struct OrigamiCommands: Commands {
         CommandGroup(replacing: .newItem) {
             Button("Nouveau projet…") { table.presentation = .newProject }
                 .keyboardShortcut("n")
-            Button("Importer depuis GitHub…") { table.presentation = .importRepositories }
+            Button("Importer un dossier…") {
+                if let folder = ImportSheet.chooseFolder() { table.presentation = .importFolder(folder) }
+            }
+            .keyboardShortcut("o")
+            Button("Importer depuis Git ou GitHub…") { table.presentation = .importRepositories }
                 .keyboardShortcut("i", modifiers: [.command, .shift])
             Button("Nouvelle branche…") { table.presentation = .newFlap(from: nil) }
                 .keyboardShortcut("b", modifiers: [.command, .shift])

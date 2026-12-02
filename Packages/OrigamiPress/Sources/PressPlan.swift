@@ -61,6 +61,8 @@ public struct PressPlan: Sendable {
         /// Arguments, secrets résolus : ne jamais les afficher.
         public let args: [String: String]
         public let target: String?
+        /// Dockerfile généré par l'import (dépôt sans Dockerfile), ajouté au contexte à la construction.
+        public var dockerfileInline: String? = nil
     }
 
     public let sheetID: UUID
@@ -337,7 +339,7 @@ public struct PressPlan: Sendable {
         let root = URL(fileURLWithPath: checkout.path).resolvingSymlinksInPath().standardizedFileURL.path
         let context = URL(fileURLWithPath: root + "/" + recipe.context).resolvingSymlinksInPath().standardizedFileURL.path
         guard context == root || context.hasPrefix(root + "/") else { throw BuildContextError.outside(recipe.context) }
-        let fingerprint = try BuildContext(directory: context, dockerfile: recipe.dockerfile)
+        let fingerprint = try BuildContext(directory: context, dockerfile: recipe.dockerfile, inline: recipe.dockerfileInline)
             .fingerprint(dockerfile: recipe.dockerfile, args: recipe.args, target: recipe.target)
         let version = (checkout.sha.map { String($0.prefix(12)) } ?? "wd") + "-" + fingerprint.prefix(12)
         // Un argument `secret:` est résolu avec les secrets du projet : son image ne sort pas du projet.
@@ -348,7 +350,7 @@ public struct PressPlan: Sendable {
             fingerprint: String(shared.prefix(32)),
             facetName: facet, repository: checkout.repository, ref: recipe.ref, sha: checkout.sha,
             context: context, dockerfile: recipe.dockerfile,
-            args: recipe.args.mapValues(resolve), target: recipe.target
+            args: recipe.args.mapValues(resolve), target: recipe.target, dockerfileInline: recipe.dockerfileInline
         )
     }
 

@@ -39,7 +39,7 @@ L'application SwiftUI, la CLI `origami` et le serveur MCP sont trois façades su
 | `OrigamiEngine` | Client de l'API Docker sur socket Unix (`ContainerEngine`, `DockerEngine`), construction d'images (`BuildContext`, `.dockerignore`, tar en flux), `PatternTracer` (import de conteneurs existants), agent invité (`WorkshopDesk`), pliage profond (`DeepFolder`, `Flattener`, `Hemline`, `Crimper`, `BalloonGauge`, `FlapCost`) | Core, Domain |
 | `OrigamiPress` | Matérialisation : `PressPlan`, `Press`, `Trial`, `Sandboxes`, coffre de secrets (Keychain) | Branching, Engine |
 | `OrigamiGit` | `GitRepository` (lecture par `git`, sans shell), `GitBridge` : branches Git ↔ branches Origami ; `ReamDesk` (commit d'un dépôt pour une construction), `ReamAddress`, clone | Branching |
-| `OrigamiPrecrease` | Pré-pliage : analyse de dépôts (Compose via Yams, Dockerfile, `.env`) en `Sketch` + `PrecreaseReport` ; `PrecreaseEdits` | Domain, Yams |
+| `OrigamiPrecrease` | Pré-pliage : analyse de dépôts (Compose via Yams, Dockerfile, manifestes des applications, `.env`) en `Sketch` + `PrecreaseReport` (architecture comprise : piles, liens, bases, librairies) ; Dockerfile généré (`Mould`) ; `PrecreaseEdits` | Domain, Yams |
 | `OrigamiPrefold` | Import en trois temps pour la CLI et l'app : `Prefolder.prepare`, `Precreaser.analyze`, `Prefolder.apply` → `ImportOutcome` | Precrease, Git, Press |
 | `OrigamiVirtualization` | `Workshop` (VM), `WorkshopConfiguration`, `SocketRelay`, `PortForwarder` | Core |
 
@@ -67,6 +67,9 @@ Le code emprunte son vocabulaire à l'origami ; la CLI et l'interface parlent le
 | `Workshop` | atelier (la VM) |
 | `Ream` / `ReamDesk` | dépôt de code lié à un projet / établi qui en fournit un commit |
 | `PaperStock` / `Precreaser` / `Precrease` | dépôt à analyser / analyse (pré-pliage) / configuration proposée et rapport |
+| `Fiber` / `FiberReader` / `FiberSurvey` | pile d'une application (la fibre du papier) / lecteur de manifestes / applications et librairies d'un dépôt |
+| `Mould` | moule du papetier : Dockerfile généré pour une application qui n'en a pas |
+| `Kit` | service standard ajouté (base, cache, file, recherche, stockage) |
 | `Prefolder` | import (préparer, analyser, créer) |
 | `FoldMap` | schéma de connexion d'une configuration |
 | `WorkshopDesk` | agent invité `origami-guestd` (l'établi de l'atelier) |
@@ -163,7 +166,9 @@ Les configurations ne contiennent que des noms (`secret:db-password`). `PressPla
 
 `Precreaser` lit des dépôts sans rien exécuter : chaque lecture passe par `PaperStock`, qui refuse tout chemin hors de la racine (`..`, chemin absolu, lien symbolique qui sort) et ne parcourt pas les dossiers de dépendances. Le YAML est lu par Yams en arbre (`FoldingPaper`) : taille bornée (1 Mio), profondeur bornée, nombre de nœuds borné **après** expansion des alias (contre les « billion laughs ») ; les scalaires restent du texte (`22:22` n'est pas un nombre sexagésimal). Les messages d'erreur YAML ne citent que la position, jamais la ligne.
 
-Les flans (`Blank`, un par service lu) sont assemblés : noms nettoyés, préfixés en cas de collision (dépôt, ou dossier dans un monorepo) avec réécriture des noms d'hôte dans l'environnement du même fichier ; services standard déduits (`Kit` : postgres, mysql, mongo, redis, rabbitmq) ou réutilisés si un service de la même famille d'image existe. Le registre des secrets (`SecretLedger`) remplace toute valeur sensible par `secret:<nom>` et toute recopie entière ou mot de passe d'URL de cette valeur ; les valeurs ne quittent jamais le registre. La configuration proposée est validée par `Sketch.crease` avant d'être rendue.
+Les flans (`Blank`, un par service lu) sont assemblés : noms nettoyés, préfixés en cas de collision (dépôt, ou dossier dans un monorepo) avec réécriture des noms d'hôte dans l'environnement du même fichier ; services standard déduits (`Kit` : postgres, mysql, mongo, redis, rabbitmq, kafka, elasticsearch, opensearch, minio) ou réutilisés si un service de la même famille d'image existe.
+
+Sans Compose, `FiberReader` lit les manifestes (`package.json`, `pyproject.toml`, `go.mod`, `Gemfile`, `composer.json`, `pom.xml`, `Cargo.toml`, espaces de travail npm/yarn/pnpm) : chaque application devient une `Fiber` (langage, framework, gestionnaire, port, commande, preuves, services attendus d'après ses dépendances), chaque librairie est écartée. Une application sans Dockerfile reçoit le texte d'un Dockerfile écrit par `Mould`, rangé dans `spec.build.dockerfileInline` : `BuildContext` l'ajoute à l'archive envoyée au moteur, et l'empreinte de l'image en tient compte ; le dossier n'est jamais modifié. Un nom de dossier ou de script hors de `[A-Za-z0-9._@+/:-]` n'entre jamais dans un Dockerfile généré. L'assemblage relie ensuite les services (`wire`) : une variable qui désigne un autre service devient un lien du rapport et une dépendance de démarrage (sans cycle), et une adresse `localhost:<port>` d'un fichier d'exemple vise le service qui publie ce port (son nom pour un serveur, le port publié pour une variable lue par le navigateur). Le registre des secrets (`SecretLedger`) remplace toute valeur sensible par `secret:<nom>` et toute recopie entière ou mot de passe d'URL de cette valeur ; les valeurs ne quittent jamais le registre. La configuration proposée est validée par `Sketch.crease` avant d'être rendue.
 
 `Prefolder` enchaîne l'import pour la CLI et l'app : `prepare` (adresses, clone `--depth 1` sans hook, progression), `Precreaser.analyze`, puis `apply` (retouches `PrecreaseEdits`, projet, commit, dépôts liés, secrets saisis rangés dans le coffre, construction service par service et démarrage).
 

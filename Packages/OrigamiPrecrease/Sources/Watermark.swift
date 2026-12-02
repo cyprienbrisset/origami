@@ -116,6 +116,16 @@ final class SecretLedger {
         return name
     }
 
+    /// Retient une valeur sensible qui ne sera pas utilisée telle quelle (mot de passe d'exemple
+    /// remplacé par celui d'un service ajouté) : ses recopies ailleurs restent reconnues et remplacées.
+    func witness(variable: String, value: String?) {
+        guard let value, !value.isEmpty, !Watermark.isPlaceholder(value), name(forValue: value) == nil else { return }
+        var name = Watermark.secretName(variable)
+        while valueByName[name] != nil { name += "-2" }
+        valueByName[name] = value
+        sensitiveNames.insert(name)
+    }
+
     func use(_ name: String, usage: String) {
         uses.insert(Use(name: name, usage: usage))
     }

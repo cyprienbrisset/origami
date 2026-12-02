@@ -39,7 +39,9 @@ Ce qui se passe :
 2. L'architecture est déduite (voir [Import et architecture](/concepts/import)).
 3. Le projet est créé et la configuration commitée sur `main`, avec un message qui liste les dépôts et leurs SHA : `Import : shop-front (https://github.com/acme/shop-front @ 3f9a1c2), shop-api (…)`.
 4. Les dépôts sont liés au projet (nom, chemin, adresse, branche suivie, SHA importé).
-5. Le rapport est affiché : services (avec leur profil éventuel), ports, dépendances, secrets à renseigner, dossiers du Mac montés, éléments déduits, clés non reprises et avertissements (ports en conflit réaffectés, bases candidates…).
+5. Le rapport est affiché : services (avec leur profil éventuel), ports, dépendances, architecture (piles reconnues et leurs preuves, liens, bases et services d'infrastructure, librairies), secrets à renseigner, dossiers du Mac montés, éléments déduits, clés non reprises et avertissements (ports en conflit réaffectés, bases candidates…).
+
+Un dossier local est lu sur place et n'est jamais modifié : pour une application sans Dockerfile, le Dockerfile généré est rangé dans la configuration (`spec.build.dockerfileInline`) et ajouté au contexte à la construction.
 
 S'il y a des dossiers du Mac montés et que `--allow-host-mounts` manque, rien n'est créé : la commande s'arrête avec `Confirmation requise : dossiers du Mac montés par l'import (…) ; acceptez-les explicitement`. Lancez d'abord `origami analyze` pour voir la liste.
 
@@ -58,7 +60,15 @@ origami analyze ~/code/shop
 origami analyze ~/code/front ~/code/back --json   # {config, report}
 ```
 
-La sortie a la même forme que le rapport d'`import`. `--json` renvoie la configuration proposée (`config`, format de `origami show`) et le rapport (`report` : `repositories`, `services`, `secrets`, `inferred`, `ignored`, `warnings`).
+La sortie a la même forme que le rapport d'`import`. `--json` renvoie la configuration proposée (`config`, format de `origami show`) et le rapport (`report` : `repositories`, `services`, `stacks`, `links`, `datastores`, `libraries`, `secrets`, `inferred`, `ignored`, `warnings`, `hostMounts`).
+
+| Clé du rapport | Contenu |
+|---|---|
+| `repositories[]` | `composeFiles`, `dockerfiles`, `manifests` lus, `layout` (monorepo : `espaces de travail pnpm (pnpm-workspace.yaml)`, `Turborepo (turbo.json)`), `generated` (dossiers au Dockerfile généré) |
+| `stacks[]` | `service`, `folder`, `language`, `framework`, `packageManager`, `recipe` (`Compose (…)`, `Dockerfile du dépôt (…)`, `Dockerfile généré (node:22-slim)`), `command`, `port`, `evidence` |
+| `links[]` | `from`, `to`, `variable`, `browser` (variable lue par le navigateur) |
+| `datastores[]` | `service`, `kind` (`postgres`, `redis`, `kafka`…), `label`, `image`, `usedBy`, `inferred`, `evidence` |
+| `libraries[]` | `repository`, `folder`, `language`, `reason` |
 
 ## origami graph
 

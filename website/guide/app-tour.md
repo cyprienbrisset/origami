@@ -169,6 +169,8 @@ Toute opération sensible sur une branche protégée (fusion, revert, restore, r
 |---|---|
 | `⌘K` | Aller à… : palette de commandes (branches de tous les projets, vues, démarrer ou arrêter la branche, figer ses données, l'endormir, importer, Réglages) |
 | `⌘N` | Nouveau projet… |
+| `⌘O` | Importer un dossier… (architecture comprise, dossier jamais modifié) |
+| `⇧⌘I` | Importer depuis Git ou GitHub… |
 | `⇧⌘B` | Nouvelle branche… |
 | `⌘S` | Enregistrer une version… |
 | `⇧⌘M` | Nouvelle demande de fusion… |

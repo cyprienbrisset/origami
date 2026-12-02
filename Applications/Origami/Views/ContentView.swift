@@ -129,6 +129,7 @@ struct ContentView: View {
                 case .compare: CompareSheet()
                 case .newRequest(let source): NewRequestSheet(initialSource: source)
                 case .importRepositories: ImportSheet().environment(desk)
+                case .importFolder(let path): ImportSheet(folder: path).environment(desk)
                 }
             }
             .environment(table)
