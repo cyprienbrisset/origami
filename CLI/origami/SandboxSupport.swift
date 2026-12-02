@@ -66,9 +66,17 @@ enum SandboxSupport {
                                                        directory: request.agent ? nil : FileManager.default.currentDirectoryPath)
                 // Un agent ne choisit qu'un worktree du dépôt même du service : jamais un dossier
                 // quelconque du Mac, dont une construction (`COPY .`) recopierait le contenu.
-                if request.agent, case .folder(let path) = override, !ReamDesk.sharesRepository(path, with: try desk.ream(recipe.repository)) {
-                    throw SandboxProblem(.invalidFolder, "Dossier refusé pour \(service) : un agent ne peut donner qu'un worktree du dépôt du service.",
-                                         fix: ["git worktree add <dossier> <branche> (dans le dépôt du service)"])
+                if request.agent, case .folder(let path) = override {
+                    let ream = try desk.ream(recipe.repository)
+                    if !ReamDesk.sharesRepository(path, with: ream) {
+                        // Le dépôt du service est le clone d'Origami, pas une copie de travail ailleurs sur le
+                        // Mac (même si elle a le même remote) : donner son chemin et les deux façons de s'y ramener.
+                        throw SandboxProblem(.invalidFolder,
+                                             "Dossier refusé pour \(service) : un agent ne peut donner qu'un worktree du clone Origami du service (\(ream.path)), pas une autre copie du dépôt.",
+                                             details: ["clone Origami de \(service) : \(ream.path)", "dossier donné : \(path)"],
+                                             fix: ["git -C \(ream.path) fetch \(path) <branche>:<branche>   puis services: {\"\(service)\": \"<branche>\"} (ref locale)",
+                                                   "git -C \(ream.path) worktree add <dossier> <branche>   puis services: {\"\(service)\": \"<dossier>\"}"])
+                    }
                 }
                 overrides[service] = override
             }

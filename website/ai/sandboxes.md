@@ -97,7 +97,12 @@ origami sandbox up feature/x --service api=./wt --service web=v2.1  # répétabl
 | Chemin (`/…`, `~/…`, `./…`) | Dossier existant **sous le dossier personnel**, liens résolus, `..` refusé. Il n'est jamais modifié : la construction en lit une archive. Pour un dépôt lié qui est un sous-dossier d'un monorepo, le même sous-dossier du dossier fourni est utilisé s'il existe |
 | Autre texte | Référence Git résolue dans le **dépôt local**, sans `fetch` : branche locale d'abord, puis tag, SHA (abrégé accepté), branche distante déjà récupérée |
 
-Un dossier fourni par un agent (MCP) doit en plus être un chemin absolu et un **worktree du dépôt même du service** : un agent ne peut pas faire construire (et donc recopier dans une image) un dossier quelconque du Mac.
+Un dossier fourni par un agent (MCP) doit en plus être un chemin absolu et un **worktree du clone Origami du service** : un agent ne peut pas faire construire (et donc recopier dans une image) un dossier quelconque du Mac. Une autre copie du même dépôt (celle de votre espace de travail, même remote) ne suffit pas ; l'erreur `invalidFolder` donne le chemin du clone et les deux façons d'y amener une branche :
+
+```bash
+git -C <clone> fetch <votre copie> <branche>:<branche>   # puis services: {"api": "<branche>"}
+git -C <clone> worktree add <dossier> <branche>         # puis services: {"api": "<dossier>"}
+```
 
 ## Bac à sable partiel
 

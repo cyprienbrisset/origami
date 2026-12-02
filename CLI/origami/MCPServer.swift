@@ -147,7 +147,7 @@ final class MCPServer {
     /// Paramètres communs à sandbox_create et sandbox_check.
     static let sandboxShape: [String: JSONValue] = [
         "project": project, "ref": string("Référence (défaut : branche active)"),
-        "services": .object(["type": "object", "description": "Service → source à construire : chemin absolu d'un worktree du dépôt du service, ou référence Git locale (non poussée). Ex. {\"api\": \"/Users/moi/src/api-wt\"}"]),
+        "services": .object(["type": "object", "description": "Service → source à construire : chemin absolu d'un worktree du clone Origami du service (pas d'une autre copie du dépôt : l'erreur invalidFolder donne le chemin du clone), ou branche locale de ce clone (non poussée ; y amener la sienne avec git -C <clone> fetch <copie> <branche>:<branche>). Ex. {\"api\": \"/Users/moi/src/api-wt\"}"]),
         "only": strings("Seulement ces services, leurs dependsOn et les bases ou l'infrastructure qu'ils utilisent ; pas les autres services applicatifs qu'ils citent"),
         "devSecrets": .object(["type": "boolean", "description": "Générer TOUS les secrets (le trousseau n'est jamais lu) : bac à sable isolé, seul admis par sandbox_exec et sandbox_http"]),
         "secretsFrom": string("Refusé pour un agent : un humain peut lancer origami sandbox up … --secrets-from <.env>"),
