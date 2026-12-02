@@ -103,6 +103,11 @@ enum ContainerTerminal {
 struct ServiceLogs: View {
     @Environment(EngineDesk.self) private var desk
     let container: Container
+    /// Hauteur de la zone des lignes (nil : toute la place disponible, dans la fenêtre des journaux).
+    var height: CGFloat? = 220
+    /// Dernières lignes relues.
+    var tail: Int = 300
+    @State private var expanded = false
 
     @State private var lines: [LogLine] = []
     @State private var filter = ""
@@ -130,6 +135,12 @@ struct ServiceLogs: View {
                 .buttonStyle(.plain)
                 .foregroundStyle(Kami.inkSoft)
                 .help("Copier les lignes affichées")
+                if height != nil {
+                    Button { expanded = true } label: { Image(systemName: "arrow.up.left.and.arrow.down.right") }
+                        .buttonStyle(.plain)
+                        .foregroundStyle(Kami.inkSoft)
+                        .help("Ouvrir les journaux dans une fenêtre")
+                }
             }
             ScrollViewReader { proxy in
                 ScrollView([.vertical, .horizontal]) {
@@ -145,7 +156,8 @@ struct ServiceLogs: View {
                     }
                     .padding(8)
                 }
-                .frame(height: 220)
+                .frame(height: height)
+                .frame(maxHeight: height == nil ? .infinity : nil)
                 .background(RoundedRectangle(cornerRadius: 6).fill(Color.black.opacity(0.25)))
                 .onChange(of: lines.count) {
                     if follow, !shown.isEmpty { proxy.scrollTo(shown.count - 1, anchor: .bottom) }
@@ -156,15 +168,37 @@ struct ServiceLogs: View {
                     .font(.system(size: 11.5)).foregroundStyle(Kami.inkFaint)
             }
         }
+        .sheet(isPresented: $expanded) { LogsWindow(container: container) }
         .task(id: container.id) {
             while !Task.isCancelled {
                 // Mise à jour seulement si le journal a changé : 300 lignes redessinées toutes les
                 // 2 s ralentissaient tout le panneau.
-                if let engine = desk.engine, let fetched = try? await engine.logs(container: container.id, tail: 300), fetched != lines {
+                if let engine = desk.engine, let fetched = try? await engine.logs(container: container.id, tail: tail), fetched != lines {
                     lines = fetched
                 }
                 try? await Task.sleep(for: .seconds(2))
             }
         }
+    }
+}
+
+/// Journaux d'un conteneur dans une fenêtre : 2 000 dernières lignes, même filtre et même suivi.
+struct LogsWindow: View {
+    let container: Container
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text(container.name).font(Kami.title(18))
+                Text(container.isRunning ? "en marche" : "arrêté").font(.system(size: 11.5)).foregroundStyle(Kami.inkFaint)
+                Spacer()
+                Button("Fermer") { dismiss() }.keyboardShortcut(.cancelAction)
+            }
+            ServiceLogs(container: container, height: nil, tail: 2000)
+        }
+        .padding(18)
+        .frame(minWidth: 820, idealWidth: 1100, minHeight: 520, idealHeight: 720)
+        .background(Kami.sheet)
     }
 }

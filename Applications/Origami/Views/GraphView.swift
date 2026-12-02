@@ -22,6 +22,9 @@ struct GraphView: View {
     @State private var fitScale: CGFloat = 1
 
     static let zoomRange: ClosedRange<CGFloat> = 0.25...2.5
+    /// Largeur du panneau du service, réglée en tirant son bord gauche (gardée d'une session à l'autre).
+    @AppStorage("schema.panelWidth") private var panelWidth: Double = 310
+    @State private var panelDragStart: Double?
 
     /// Marge autour de la grille du noyau.
     static let inset = CGPoint(x: 40, y: 56)
@@ -56,11 +59,11 @@ struct GraphView: View {
                            shape: shape, chosen: arranged.1, free: free)
                     if proxy.size.width >= 700, let node = map.nodes.first(where: { $0.id == current }),
                        node.kind == .service || node.kind == .datastore {
-                        Divider()
+                        panelHandle(maximum: proxy.size.width - 320)
                         ServicePanel(node: node, map: visible, flap: flap, container: container(node.name, pattern: pattern, sheet: sheet),
                                      secrets: Self.secrets(of: node, in: full), project: sheet.name)
                             .id("\(node.id)-\(flap.headCreaseID)")
-                            .frame(width: 310)
+                            .frame(width: min(panelWidth, max(260, proxy.size.width - 320)))
                             .background(Kami.sheet)
                     }
                 }
@@ -131,6 +134,29 @@ struct GraphView: View {
                 }
             }
         }
+    }
+
+    /// Bord gauche du panneau : on le tire pour l'élargir ou le rétrécir (260 points au moins, et
+    /// toujours de la place pour le schéma) ; double-clic : largeur d'origine.
+    private func panelHandle(maximum: CGFloat) -> some View {
+        Rectangle()
+            .fill(Kami.board)
+            .frame(width: 1)
+            .overlay {
+                Color.clear
+                    .frame(width: 9)
+                    .contentShape(Rectangle())
+                    .onHover { inside in if inside { NSCursor.resizeLeftRight.push() } else { NSCursor.pop() } }
+                    .gesture(DragGesture(minimumDistance: 1)
+                        .onChanged { value in
+                            let start = panelDragStart ?? panelWidth
+                            panelDragStart = start
+                            panelWidth = min(Double(max(maximum, 260)), max(260, start - value.translation.width))
+                        }
+                        .onEnded { _ in panelDragStart = nil })
+                    .onTapGesture(count: 2) { panelWidth = 310 }
+                    .help("Tirer pour élargir le panneau ; double-clic pour revenir à sa largeur d'origine")
+            }
     }
 
     /// Zoom : moins, pourcentage (retour à 100 %), plus, ajuster ; ⌘−, ⌘0, ⌘+.
