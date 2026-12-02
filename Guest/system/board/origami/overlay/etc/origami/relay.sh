@@ -1,7 +1,7 @@
 #!/bin/sh
 # Expose l'API Docker à l'hôte sur le port vsock 2375 (relayé vers ~/.origami/run/docker.sock).
 # Seul l'hôte peut s'y connecter : Virtualization.framework réserve les connexions entrantes au
-# processus origami-engine, et le vsock en boucle locale est interdit (etc/modprobe.d/origami.conf).
+# processus origami-engine, et le vsock en boucle locale est interdit (CONFIG_VSOCKETS_LOOPBACK absent du noyau).
 # Refus de démarrer si le module de boucle locale est malgré tout présent.
 if [ -d /sys/module/vsock_loopback ]; then
     echo "origami[relay]: vsock_loopback chargé, API Docker non exposée" >&2

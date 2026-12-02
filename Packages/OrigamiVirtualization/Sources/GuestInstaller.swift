@@ -4,7 +4,9 @@ import Foundation
 /// l'installe dans `~/.origami/guest` au démarrage s'il manque ou s'il diffère (mise à jour de l'app).
 /// Une installation neuve démarre ainsi sans `scripts/build-guest.sh`.
 public enum GuestInstaller {
-    public static let files = ["vmlinuz", "initramfs"]
+    public static let files = ["vmlinuz", "rootfs.img"]
+    /// Fichiers de l'ancien système invité (Alpine), retirés à l'installation du nouveau.
+    static let obsolete = ["initramfs"]
 
     /// Dossier `guest` des ressources de l'application qui contient l'exécutable, s'il existe.
     public static func bundledGuest(executable: URL) -> URL? {
@@ -33,6 +35,7 @@ public enum GuestInstaller {
             }
             installed.append(name)
         }
+        for name in obsolete { try? manager.removeItem(at: target.appendingPathComponent(name)) }
         return installed
     }
 }

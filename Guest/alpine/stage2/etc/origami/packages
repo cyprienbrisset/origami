@@ -1,9 +1,0 @@
-docker
-socat
-e2fsprogs
-btrfs-progs
-iptables
-ip6tables
-ca-certificates
-squashfs-tools
-conntrack-tools

@@ -13,6 +13,7 @@ private func temporaryDirectory() throws -> URL {
 private func configuration(in root: URL) throws -> WorkshopConfiguration {
     let kernel = root.appendingPathComponent("vmlinuz")
     FileManager.default.createFile(atPath: kernel.path, contents: Data("noyau".utf8))
+    FileManager.default.createFile(atPath: root.appendingPathComponent("rootfs.img").path, contents: Data(count: 4096))
     var configuration = WorkshopConfiguration.standard(home: root)
     configuration.kernelPath = kernel.path
     configuration.initialRamdiskPath = nil
@@ -308,18 +309,36 @@ private func configuration(in root: URL) throws -> WorkshopConfiguration {
     try FileManager.default.createDirectory(at: resources, withIntermediateDirectories: true)
     try FileManager.default.createDirectory(at: bundle.appendingPathComponent("MacOS"), withIntermediateDirectories: true)
     try Data("noyau-1".utf8).write(to: resources.appendingPathComponent("vmlinuz"))
-    try Data("image-1".utf8).write(to: resources.appendingPathComponent("initramfs"))
+    try Data("systeme-1".utf8).write(to: resources.appendingPathComponent("rootfs.img"))
 
     let source = try #require(GuestInstaller.bundledGuest(executable: bundle.appendingPathComponent("MacOS/origami-engine")))
     let target = root.appendingPathComponent("home/.origami/guest")
-    #expect(try GuestInstaller.install(from: source, to: target) == ["vmlinuz", "initramfs"])
+    // Ancien système invité (Alpine) : son image de démarrage est retirée.
+    try FileManager.default.createDirectory(at: target, withIntermediateDirectories: true)
+    try Data("ancien".utf8).write(to: target.appendingPathComponent("initramfs"))
+    #expect(try GuestInstaller.install(from: source, to: target) == ["vmlinuz", "rootfs.img"])
+    #expect(!FileManager.default.fileExists(atPath: target.appendingPathComponent("initramfs").path))
     #expect(try GuestInstaller.install(from: source, to: target).isEmpty)
     try Data("noyau-2".utf8).write(to: resources.appendingPathComponent("vmlinuz"))
     #expect(try GuestInstaller.install(from: source, to: target) == ["vmlinuz"])
     #expect(try String(contentsOf: target.appendingPathComponent("vmlinuz"), encoding: .utf8) == "noyau-2")
     // Ressources incomplètes : rien d'embarqué.
-    try FileManager.default.removeItem(at: resources.appendingPathComponent("initramfs"))
+    try FileManager.default.removeItem(at: resources.appendingPathComponent("rootfs.img"))
     #expect(GuestInstaller.bundledGuest(executable: bundle.appendingPathComponent("MacOS/origami-engine")) == nil)
+}
+
+@Test func systemImageBootsWithoutInitramfsFromAReadOnlyThirdDisk() throws {
+    let root = try temporaryDirectory()
+    var config = try configuration(in: root)
+    try FileManager.default.removeItem(atPath: config.systemImagePath)
+    config.initialRamdiskPath = root.appendingPathComponent("initramfs").path
+    #expect(!config.usesSystemImage)
+    #expect(!config.effectiveCommandLine.contains("root="))
+    try Data(count: 4096).write(to: URL(fileURLWithPath: config.systemImagePath))
+    #expect(config.usesSystemImage)
+    #expect(config.effectiveCommandLine.contains("root=/dev/vdc rootfstype=squashfs ro init=/sbin/origami-init"))
+    // L'ancienne image de démarrage n'est plus exigée.
+    try config.validate()
 }
 
 @Test func diskSynchronizationDefaultsToFsyncAndIsRead() throws {

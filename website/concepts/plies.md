@@ -86,7 +86,7 @@ Avec un moteur à jour, chaque volume d'Origami est un **sous-volume btrfs** du 
 
 Si une base Postgres de la branche source tourne, Origami y lance d'abord un `CHECKPOINT`. Pour MySQL, MariaDB et les autres services, l'instantané est cohérent comme après un arrêt brutal : la base rejoue son journal au démarrage.
 
-Sans disque des volumes (moteur ancien), ou pour un volume créé avant, les données sont **copiées** par un conteneur éphémère `alpine:3.22` (`cp -a`) :
+Sans disque des volumes (moteur ancien), ou pour un volume créé avant, les données sont **copiées** par un conteneur éphémère `busybox:1.37-glibc` (`cp -a`) :
 
 ```text
   données copiées : origami-shop-main-pgdata → origami-shop-feature-cache-pgdata

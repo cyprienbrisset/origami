@@ -14,7 +14,10 @@ struct EngineCommand: AsyncParsableCommand {
 }
 
 enum Paths {
-    static let root = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".origami")
+    /// ORIGAMI_ENGINE_ROOT : un autre dossier, pour faire tourner un second moteur d'essai (autre VM,
+    /// autres disques, autre socket) à côté de celui de tous les jours.
+    static let root = ProcessInfo.processInfo.environment["ORIGAMI_ENGINE_ROOT"].map { URL(fileURLWithPath: $0) }
+        ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".origami")
     static let configuration = root.appendingPathComponent("engine.json")
     static let socket = root.appendingPathComponent("run/docker.sock").path
     /// Agent invité (origami-guestd), relayé comme l'API Docker : droits 600, utilisateur seul.
@@ -44,7 +47,7 @@ struct Run: AsyncParsableCommand {
     func run() async throws {
         // Système invité embarqué dans l'app : installé ou mis à jour avant de lire la configuration.
         if let bundled = GuestInstaller.bundledGuest(executable: URL(fileURLWithPath: CommandLine.arguments[0])) {
-            let target = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".origami/guest")
+            let target = Paths.root.appendingPathComponent("guest")
             let installed = try GuestInstaller.install(from: bundled, to: target)
             if !installed.isEmpty { print("Système invité installé : \(installed.joined(separator: ", "))") }
         }

@@ -31,7 +31,7 @@ public struct Press: Sendable {
     /// Cuve des constructions d'images, commune à toutes les presses du processus.
     let vat: Vat
     /// Image utilisée pour copier les données d'un volume vers un autre.
-    public static let copyImage = "alpine:3.22"
+    public static let copyImage = "busybox:1.37-glibc"
     /// Étiquette d'un volume porté par un sous-volume btrfs (valeur : nom du sous-volume).
     public static let subvolumeLabel = "dev.origami.subvolume"
 

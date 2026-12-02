@@ -36,12 +36,12 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 </dict>
 </plist>
 PLIST
-# Système invité (noyau et image de démarrage, scripts/build-guest.sh) embarqué : le moteur l'installe
+# Système invité (noyau et image système, scripts/build-guest.sh) embarqué : le moteur l'installe
 # dans ~/.origami/guest au premier démarrage, ou le met à jour s'il a changé.
 GUEST=${ORIGAMI_GUEST_DIR:-$HOME/.origami/guest}
-if [ -f "$GUEST/vmlinuz" ] && [ -f "$GUEST/initramfs" ]; then
-    mkdir -p "$APP/Contents/Resources/guest"
-    cp "$GUEST/vmlinuz" "$GUEST/initramfs" "$APP/Contents/Resources/guest/"
+if [ -f "$GUEST/vmlinuz" ] && [ -f "$GUEST/rootfs.img" ]; then
+    rm -rf "$APP/Contents/Resources/guest" && mkdir -p "$APP/Contents/Resources/guest"
+    cp "$GUEST/vmlinuz" "$GUEST/rootfs.img" "$APP/Contents/Resources/guest/"
 else
     echo "Attention : système invité absent ($GUEST) : l'application ne l'embarque pas (scripts/build-guest.sh)." >&2
 fi

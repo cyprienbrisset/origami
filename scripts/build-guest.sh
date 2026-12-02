@@ -1,76 +1,56 @@
 #!/bin/sh
-# Construit le système invité du moteur Origami (noyau + image de démarrage).
-#   ./scripts/build-guest.sh            → ~/.origami/guest/{vmlinuz,initramfs}
-# Téléchargements vérifiés par SHA-256, mis en cache dans .vm/cache.
+# Construit le système invité du moteur Origami : noyau Linux LTS et système glibc minimal
+# (Buildroot LTS), Docker en binaires statiques officiels, outils Go d'Origami.
+#   ./scripts/build-guest.sh            → ~/.origami/guest/{vmlinuz,rootfs.img}
+# La construction tourne dans un conteneur Linux (DOCKER_HOST, par défaut le moteur Origami s'il
+# tourne). Téléchargements vérifiés par SHA-256 ; dossiers de travail et cache dans un volume Docker.
 set -eu
 cd "$(dirname "$0")/.."
 
-ALPINE_BRANCH=v3.22
-ALPINE_VERSION=3.22.8
-case "$(uname -m)" in
-    x86_64) ARCH=x86_64 ;;
-    arm64)  ARCH=aarch64 ;;
-    *) echo "Architecture non prise en charge : $(uname -m)" >&2; exit 1 ;;
+DOCKER_VERSION=28.5.2
+case "${ARCH:-$(uname -m)}" in
+    x86_64) ARCH=x86_64 GOARCH=amd64 DOCKER_SHA=ea90cfd12e1eeb12aa1c971741adb8bd4ed88e2a574eaac13f5029a1dbc6300d ;;
+    arm64|aarch64) ARCH=aarch64 GOARCH=arm64 DOCKER_SHA=9e4f82996ab790724094475ebed33a736434bfe5d45231b676fef22ffb80044d ;;
+    *) echo "Architecture non prise en charge : $ARCH" >&2; exit 1 ;;
 esac
-# Empreintes publiées dans latest-releases.yaml d'Alpine.
-case "$ARCH" in
-    x86_64)
-        NETBOOT_SHA=04fb106812cebcc2afa5241d535654f4ac03a5e9d78a7c6586845f40ec4acd7a
-        ROOTFS_SHA=2d7f46af9b7e86ad64ebeba3fe9b75b62dd5b259e708afb2ab21268f627696e5 ;;
-    aarch64)
-        NETBOOT_SHA="${NETBOOT_SHA:?renseigner l'empreinte aarch64}"
-        ROOTFS_SHA="${ROOTFS_SHA:?renseigner l'empreinte aarch64}" ;;
-esac
-
-BASE="https://dl-cdn.alpinelinux.org/alpine/$ALPINE_BRANCH/releases/$ARCH"
-CACHE=.vm/cache
-WORK=.vm/build
 OUT="${ORIGAMI_GUEST_DIR:-$HOME/.origami/guest}"
+CACHE=.vm/cache
+# Dossier partagé avec le conteneur : sous le dossier personnel, que le moteur Origami partage avec la VM.
+STAGE="$PWD/.vm/stage-$ARCH"
+RESULT="$PWD/.vm/result-$ARCH"
+if [ -z "${DOCKER_HOST:-}" ] && [ -S "$HOME/.origami/run/docker.sock" ]; then
+    export DOCKER_HOST="unix://$HOME/.origami/run/docker.sock"
+fi
 mkdir -p "$CACHE" "$OUT"
-rm -rf "$WORK" && mkdir -p "$WORK/overlay/origami"
+rm -rf "$STAGE" "$RESULT" && mkdir -p "$STAGE/bin" "$RESULT" && chmod 777 "$RESULT"
 
-fetch() { # fichier empreinte
-    if [ ! -f "$CACHE/$1" ] || ! echo "$2  $CACHE/$1" | shasum -a 256 -c - >/dev/null 2>&1; then
-        echo "Téléchargement de $1"
-        curl -fL --progress-bar -o "$CACHE/$1.part" "$BASE/$1"
-        mv "$CACHE/$1.part" "$CACHE/$1"
-    fi
-    echo "$2  $CACHE/$1" | shasum -a 256 -c - >/dev/null || { echo "Empreinte invalide pour $1" >&2; exit 1; }
-}
-
-fetch "alpine-netboot-$ALPINE_VERSION-$ARCH.tar.gz" "$NETBOOT_SHA"
-fetch "alpine-minirootfs-$ALPINE_VERSION-$ARCH.tar.gz" "$ROOTFS_SHA"
-
-tar -xzf "$CACHE/alpine-netboot-$ALPINE_VERSION-$ARCH.tar.gz" -C "$WORK" boot/vmlinuz-virt boot/initramfs-virt boot/modloop-virt
-
-# Surcouche ajoutée à l'initramfs Alpine : notre /init, le système de base, les modules et la configuration.
-cp Guest/alpine/init "$WORK/overlay/init"
-cp "$CACHE/alpine-minirootfs-$ALPINE_VERSION-$ARCH.tar.gz" "$WORK/overlay/origami/minirootfs.tar.gz"
-cp "$WORK/boot/modloop-virt" "$WORK/overlay/origami/modloop.squashfs"
-cp -R Guest/alpine/stage2 "$WORK/overlay/origami/stage2"
-# Empreinte de l'image du système (construite dans l'invité au premier démarrage) : une autre
-# version d'Alpine, une autre liste de paquets ou un autre format d'image la refait.
-ROOTFS_FORMAT=1
-printf '%s\n' "$( (echo "$ALPINE_VERSION $ARCH $ROOTFS_FORMAT"; cat Guest/alpine/stage2/etc/origami/packages) | shasum -a 256 | cut -c1-12)" \
-    > "$WORK/overlay/origami/stage2/etc/origami/rootfs-stamp"
+tarball="$CACHE/docker-$DOCKER_VERSION-$ARCH.tgz"
+if [ ! -f "$tarball" ] || ! echo "$DOCKER_SHA  $tarball" | shasum -a 256 -c - >/dev/null 2>&1; then
+    echo "Téléchargement de Docker $DOCKER_VERSION ($ARCH)"
+    curl -fL --progress-bar -o "$tarball.part" "https://download.docker.com/linux/static/stable/$ARCH/docker-$DOCKER_VERSION.tgz"
+    mv "$tarball.part" "$tarball"
+fi
+echo "$DOCKER_SHA  $tarball" | shasum -a 256 -c - >/dev/null || { echo "Empreinte invalide pour $tarball" >&2; exit 1; }
+cp "$tarball" "$STAGE/docker.tgz"
 
 # Outils Go d'Origami (fusion mémoire KSM, runtime OCI, agent invité), compilés pour l'invité.
-# btrfs-progs (volumes copie-à-l'écriture) est installé par boot.sh depuis les paquets Alpine,
-# comme Docker, et gardé dans le cache apk du disque de données.
-case "$ARCH" in x86_64) GOARCH=amd64 ;; aarch64) GOARCH=arm64 ;; esac
-mkdir -p "$WORK/overlay/origami/stage2/usr/local/bin"
 for tool in ksm-exec origami-runc guestd; do
     case "$tool" in ksm-exec) name=origami-ksm-exec ;; guestd) name=origami-guestd ;; *) name=$tool ;; esac
-    ( cd "Guest/$tool" && GOOS=linux GOARCH=$GOARCH CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" \
-        -o "../../$WORK/overlay/origami/stage2/usr/local/bin/$name" . )
+    ( cd "Guest/$tool" && GOOS=linux GOARCH=$GOARCH CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o "$STAGE/bin/$name" . )
 done
-chmod 755 "$WORK/overlay/init"
+# Version du système : contenu de l'arbre Buildroot, des outils et de Docker.
+VERSION=$( (find Guest/system Guest/ksm-exec Guest/origami-runc Guest/guestd -type f ! -path '*/.*' | LC_ALL=C sort | xargs shasum -a 256; echo "$DOCKER_SHA") \
+    | shasum -a 256 | cut -c1-12)
+echo "$VERSION" > "$STAGE/version"
 
-# Le noyau accepte plusieurs archives cpio concaténées : la nôtre, ajoutée en dernier, remplace /init.
-# Non compressée : modloop et système de base le sont déjà, le noyau n'a qu'à la copier.
-( cd "$WORK/overlay" && find . | cpio -o -H newc --quiet ) > "$WORK/overlay.cpio"
-cat "$WORK/boot/initramfs-virt" "$WORK/overlay.cpio" > "$OUT/initramfs"
-cp "$WORK/boot/vmlinuz-virt" "$OUT/vmlinuz"
+docker build -q -t origami/guest-builder Guest/system/builder >/dev/null
+docker run --rm -v origami-guest-build:/build -v "$PWD/Guest/system:/external:ro" -v "$STAGE:/stage:ro" \
+    -v "$RESULT:/out" -v "$PWD/Guest/system/builder/build.sh:/usr/local/bin/build-guest:ro" \
+    origami/guest-builder build-guest "$ARCH"
 
-echo "Système invité prêt dans $OUT :"
+cp "$RESULT/vmlinuz" "$OUT/vmlinuz.tmp" && mv "$OUT/vmlinuz.tmp" "$OUT/vmlinuz"
+cp "$RESULT/rootfs.img" "$OUT/rootfs.img.tmp" && mv "$OUT/rootfs.img.tmp" "$OUT/rootfs.img"
+echo "$VERSION" > "$OUT/version"
+rm -f "$OUT/initramfs"
+echo "Système invité $VERSION prêt dans $OUT :"
 ls -lh "$OUT"

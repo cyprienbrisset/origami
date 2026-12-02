@@ -60,7 +60,7 @@ public struct SocketWorkshopDesk: WorkshopDesk {
     }
 
     public static var standardPath: String {
-        FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".origami/run/guestd.sock").path
+        EngineLocator.root.appendingPathComponent("run/guestd.sock").path
     }
 
     /// Établi du moteur Origami, si son socket existe (un moteur ancien ne le publie pas).

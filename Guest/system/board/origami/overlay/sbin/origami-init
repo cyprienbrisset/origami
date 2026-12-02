@@ -1,0 +1,41 @@
+#!/bin/sh
+# Origami — premier processus de l'invité (init=/sbin/origami-init).
+#
+# Le noyau a monté le système, une image squashfs en lecture seule (disque virtio dédié), comme
+# racine. On la recouvre d'une surcouche en mémoire pour que tout reste inscriptible (/etc, /var…),
+# on y range le disque de données, puis on bascule et l'init BusyBox lance boot.sh (inittab).
+# Ni initramfs, ni extraction, ni installation de paquets : le système est déjà complet.
+mount -t proc proc /proc
+mount -t sysfs sys /sys
+mount -t devtmpfs dev /dev 2>/dev/null
+
+log() { echo "origami[init]: [$(cut -d" " -f1 /proc/uptime) s] $*" > /dev/console; }
+fail() { log "ÉCHEC : $*"; exec /bin/sh; }
+
+log "démarrage du noyau $(uname -r)"
+# Racine d'origine (squashfs) vue telle quelle, surcouche en mémoire au-dessus.
+mount --bind / /.origami/lower || fail "liaison de la racine"
+mount -t tmpfs -o mode=755,size=80% upper /.origami/upper || fail "tmpfs de la surcouche"
+mkdir -p /.origami/upper/root /.origami/upper/work
+mount -t overlay overlay -o lowerdir=/.origami/lower,upperdir=/.origami/upper/root,workdir=/.origami/upper/work \
+    /.origami/root || fail "surcouche de la racine"
+
+NEW=/.origami/root
+cp /proc/cmdline "$NEW/etc/origami/cmdline"
+# Disque de données : monté ici s'il est déjà formaté (sinon boot.sh le formate au premier démarrage).
+if mount -t ext4 -o noatime /dev/vda "$NEW/var/lib/origami" 2>/dev/null; then
+    log "disque de données monté"
+fi
+# Préchargement des gros binaires de Docker pendant la suite du démarrage : lus au lancement de
+# dockerd, ils retardaient l'API d'environ 1 s.
+( cd / && cat usr/bin/dockerd usr/bin/containerd usr/bin/containerd-shim-runc-v2 usr/bin/runc \
+    usr/bin/docker-proxy usr/sbin/xtables-nft-multi >/dev/null 2>&1 ) &
+
+for fs in dev proc sys; do mount --move /$fs "$NEW/$fs"; done
+# Surcouche et racine d'origine restent montées (référencées par la nouvelle racine) ; elles
+# restent visibles sous /.origami.
+mount --move /.origami/upper "$NEW/.origami/upper"
+cd "$NEW" || fail "nouvelle racine"
+pivot_root . .origami/base || fail "bascule de la racine"
+log "bascule vers le système Origami"
+exec chroot . /sbin/init < dev/console > dev/console 2>&1

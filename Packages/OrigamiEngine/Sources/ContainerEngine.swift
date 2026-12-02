@@ -462,9 +462,15 @@ public enum EngineLocator {
         public let socketPath: String
     }
 
+    /// Dossier du moteur : `~/.origami`, ou ORIGAMI_ENGINE_ROOT pour viser un moteur d'essai.
+    public static var root: URL {
+        ProcessInfo.processInfo.environment["ORIGAMI_ENGINE_ROOT"].map { URL(fileURLWithPath: $0) }
+            ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".origami")
+    }
+
     /// Socket du moteur Origami.
     public static var socketPath: String {
-        FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".origami/run/docker.sock").path
+        root.appendingPathComponent("run/docker.sock").path
     }
 
     /// Dossiers du Mac partagés avec la VM (`shares` de `~/.origami/engine.json`), chemins réels ;

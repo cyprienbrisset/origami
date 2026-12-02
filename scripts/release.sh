@@ -8,7 +8,7 @@
 #   - Contents/MacOS/Origami         l'app ;
 #   - Contents/MacOS/origami-engine  le moteur (entitlement de virtualisation) ;
 #   - Contents/Helpers/origami       la CLI (menu Origami › Installer la commande origami…) ;
-#   - Contents/Resources/guest       le système invité (noyau + image de démarrage), installé par le
+#   - Contents/Resources/guest       le système invité (noyau + image système), installé par le
 #                                    moteur dans ~/.origami/guest au premier démarrage.
 # Signature ad hoc : sur un autre Mac, ouvrir l'app par clic droit › Ouvrir la première fois (ou
 # xattr -dr com.apple.quarantine /Applications/Origami.app). Une signature Developer ID et la
@@ -21,7 +21,7 @@ CONFIG=${CONFIG:-release}
 OUT=build/release
 GUEST=${ORIGAMI_GUEST_DIR:-$HOME/.origami/guest}
 
-[ -f "$GUEST/vmlinuz" ] && [ -f "$GUEST/initramfs" ] \
+[ -f "$GUEST/vmlinuz" ] && [ -f "$GUEST/rootfs.img" ] \
     || { echo "Système invité absent ($GUEST) : lancez d'abord ./scripts/build-guest.sh" >&2; exit 1; }
 
 ./scripts/bundle-app.sh "$CONFIG" >/dev/null
@@ -44,7 +44,7 @@ fi
 # Contrôles : signature valide, moteur avec l'entitlement de virtualisation, invité et CLI présents.
 codesign --verify --deep --strict "$APP"
 codesign -d --entitlements - "$APP/Contents/MacOS/origami-engine" 2>&1 | grep -q com.apple.security.virtualization
-[ -x "$APP/Contents/Helpers/origami" ] && [ -f "$APP/Contents/Resources/guest/initramfs" ]
+[ -x "$APP/Contents/Helpers/origami" ] && [ -f "$APP/Contents/Resources/guest/rootfs.img" ]
 # L'exécutable de l'app est bien l'app (et non la CLI, homonyme à la casse près).
 [ "$(shasum "$APP/Contents/MacOS/Origami" | cut -c1-40)" != "$(shasum "$APP/Contents/Helpers/origami" | cut -c1-40)" ] \
     || { echo "Contents/MacOS/Origami est la CLI : bundle invalide" >&2; exit 1; }

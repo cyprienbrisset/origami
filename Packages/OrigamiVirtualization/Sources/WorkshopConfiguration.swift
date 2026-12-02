@@ -20,6 +20,8 @@ public struct WorkshopConfiguration: Sendable, Codable, Equatable {
     public var cpus: Int
     public var memoryMiB: UInt64
     public var kernelPath: String
+    /// Image de démarrage de l'ancien système invité (Alpine). Ignorée dès que l'image système
+    /// (`systemImagePath`) est là ; gardée pour lire les configurations existantes.
     public var initialRamdiskPath: String?
     public var commandLine: String
     /// Disque de données (image brute) : images, conteneurs et volumes.
@@ -110,7 +112,7 @@ public struct WorkshopConfiguration: Sendable, Codable, Equatable {
             cpus: min(max(cores / 2, 2), 8),
             memoryMiB: 4096,
             kernelPath: root.appendingPathComponent("guest/vmlinuz").path,
-            initialRamdiskPath: root.appendingPathComponent("guest/initramfs").path,
+            initialRamdiskPath: nil,
             // origami.home : chemin du dossier personnel, monté au même endroit dans la VM.
             commandLine: "console=hvc0 quiet origami.home=\(home.path)",
             dataDiskPath: root.appendingPathComponent("data/disk.img").path,
@@ -121,6 +123,15 @@ public struct WorkshopConfiguration: Sendable, Codable, Equatable {
         )
     }
 
+    /// Image du système invité (squashfs, `scripts/build-guest.sh`), à côté du noyau : attachée en
+    /// lecture seule comme troisième disque (/dev/vdc) et montée comme racine par le noyau.
+    public var systemImagePath: String {
+        URL(fileURLWithPath: kernelPath).deletingLastPathComponent().appendingPathComponent("rootfs.img").path
+    }
+
+    /// Vrai si l'image système est installée : démarrage sans image de démarrage (initramfs).
+    public var usesSystemImage: Bool { FileManager.default.fileExists(atPath: systemImagePath) }
+
     /// Emplacement par défaut du disque des volumes : à côté du disque de données.
     static func volumesDiskPath(besides dataDiskPath: String) -> String {
         URL(fileURLWithPath: dataDiskPath).deletingLastPathComponent().appendingPathComponent("volumes.img").path
@@ -128,9 +139,10 @@ public struct WorkshopConfiguration: Sendable, Codable, Equatable {
 
     /// Ligne de commande effectivement transmise au noyau de l'invité.
     public var effectiveCommandLine: String {
-        // psi=1 : le noyau Alpine « virt » désactive la PSI par défaut ; le pliage profond (M2,
-        // juste assez de mémoire) lit memory.pressure de chaque conteneur.
-        let line = "\(commandLine) psi=1 origami.zram=\(zramPercent) origami.cache=\(pageCacheMiB)"
+        // Racine : l'image système, en lecture seule ; origami-init la recouvre d'une surcouche en mémoire.
+        let root = usesSystemImage ? " root=/dev/vdc rootfstype=squashfs ro init=/sbin/origami-init" : ""
+        // psi=1 : le pliage profond (M2, juste assez de mémoire) lit memory.pressure de chaque conteneur.
+        let line = "\(commandLine)\(root) psi=1 origami.zram=\(zramPercent) origami.cache=\(pageCacheMiB)"
         return denseMemory ? "\(line) origami.dense=1" : line
     }
 
@@ -209,7 +221,8 @@ public struct WorkshopConfiguration: Sendable, Codable, Equatable {
                 throw OrigamiError.invalidManifest("la racine du disque ne peut pas être partagée avec la VM")
             }
         }
-        for path in [kernelPath] + [initialRamdiskPath].compactMap({ $0 }) + shares.map(\.path) {
+        let boot = usesSystemImage ? [systemImagePath] : [initialRamdiskPath ?? systemImagePath]
+        for path in [kernelPath] + boot + shares.map(\.path) {
             guard FileManager.default.fileExists(atPath: path) else { throw OrigamiError.notFound(path) }
         }
     }
@@ -253,7 +266,7 @@ public struct WorkshopConfiguration: Sendable, Codable, Equatable {
         configuration.memorySize = memoryMiB * 1024 * 1024
 
         let bootLoader = VZLinuxBootLoader(kernelURL: URL(fileURLWithPath: kernelPath))
-        bootLoader.initialRamdiskURL = initialRamdiskPath.map(URL.init(fileURLWithPath:))
+        bootLoader.initialRamdiskURL = usesSystemImage ? nil : initialRamdiskPath.map(URL.init(fileURLWithPath:))
         bootLoader.commandLine = effectiveCommandLine
         configuration.bootLoader = bootLoader
 
@@ -263,6 +276,12 @@ public struct WorkshopConfiguration: Sendable, Codable, Equatable {
         let volumes = try VZDiskImageStorageDeviceAttachment(url: URL(fileURLWithPath: volumesDiskPath), readOnly: false,
                                                              cachingMode: .automatic, synchronizationMode: diskSynchronization.mode)
         configuration.storageDevices = [VZVirtioBlockDeviceConfiguration(attachment: disk), VZVirtioBlockDeviceConfiguration(attachment: volumes)]
+        // /dev/vdc : le système (squashfs), en lecture seule ; jamais modifié par l'invité.
+        if usesSystemImage {
+            let system = try VZDiskImageStorageDeviceAttachment(url: URL(fileURLWithPath: systemImagePath), readOnly: true,
+                                                                cachingMode: .cached, synchronizationMode: .none)
+            configuration.storageDevices.append(VZVirtioBlockDeviceConfiguration(attachment: system))
+        }
 
         let network = VZVirtioNetworkDeviceConfiguration()
         network.attachment = VZNATNetworkDeviceAttachment()
