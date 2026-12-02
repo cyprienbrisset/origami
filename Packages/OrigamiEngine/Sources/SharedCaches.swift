@@ -5,8 +5,10 @@ import Foundation
 /// Les services d'un même projet installent souvent les mêmes dépendances (vingt services NestJS,
 /// le même `pnpm install` presque à l'identique) : chaque construction les retélécharge. Avant
 /// l'envoi, Origami ajoute à chaque `RUN` qui appelle un gestionnaire de paquets un montage de cache
-/// BuildKit (`--mount=type=cache`), commun à toutes les constructions du moteur : un paquet n'est
-/// téléchargé qu'une fois pour tous les services, toutes les branches et tous les projets.
+/// BuildKit (`--mount=type=cache`), commun aux constructions d'un même projet : un paquet n'est
+/// téléchargé qu'une fois pour tous ses services et toutes ses branches. Un cache n'est jamais
+/// partagé entre projets : une construction peut écrire dans le cache (module Go, jar Maven, roue pip
+/// réutilisés sans vérification), un dépôt tiers importé ne doit pas pouvoir piéger les autres projets.
 ///
 /// Seule la copie envoyée au moteur change, jamais le Dockerfile du dépôt. Le cache ne change pas le
 /// résultat (les fichiers installés sont les mêmes) : l'image et son empreinte restent celles du
@@ -32,7 +34,9 @@ public enum SharedCaches {
     ]
 
     /// Dockerfile enrichi, ou nil s'il n'y a rien à ajouter.
-    public static func enrich(_ dockerfile: String) -> String? {
+    /// - Parameter scope: domaine de confiance du cache (le projet), dans son identifiant.
+    public static func enrich(_ dockerfile: String, scope: String) -> String? {
+        let scope = String(scope.lowercased().map { $0.isLetter || $0.isNumber ? $0 : "-" }.prefix(48))
         var changed = false
         var user = "root"
         var lines: [String] = []
@@ -53,7 +57,7 @@ public enum SharedCaches {
                 let body = trimmed.dropFirst(3)
                 if !body.contains("--mount=type=cache") {
                     let mounts = managers.filter { body.contains($0.pattern) }
-                        .map { "--mount=type=cache,id=origami-\($0.id),target=\($0.target),sharing=shared" }
+                        .map { "--mount=type=cache,id=origami-\(scope)-\($0.id),target=\($0.target),sharing=shared" }
                     if !mounts.isEmpty {
                         let indent = instruction.prefix { $0 == " " || $0 == "\t" }
                         lines.append(indent + "RUN " + mounts.joined(separator: " ") + body)

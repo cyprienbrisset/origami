@@ -12,13 +12,15 @@ public struct BuildRequest: Sendable, Hashable {
     public var args: [String: String]
     public var target: String?
     public var labels: [String: String]
-    /// Caches partagés des gestionnaires de paquets (BuildKit seulement, voir `SharedCaches`).
-    public var sharedCaches: Bool = true
+    /// Caches partagés des gestionnaires de paquets (BuildKit seulement, voir `SharedCaches`), au sein
+    /// de ce domaine de confiance (le projet) ; nil : aucun cache ajouté.
+    public var cacheScope: String?
     /// Dockerfile généré par Origami, envoyé sous le nom `dockerfile` (jamais écrit dans le dépôt).
     public var dockerfileInline: String?
 
     public init(context: String, dockerfile: String = "Dockerfile", tag: String, args: [String: String] = [:],
-                target: String? = nil, labels: [String: String] = [:], dockerfileInline: String? = nil) {
+                target: String? = nil, labels: [String: String] = [:], dockerfileInline: String? = nil, cacheScope: String? = nil) {
+        self.cacheScope = cacheScope
         self.context = context
         self.dockerfile = dockerfile
         self.tag = tag

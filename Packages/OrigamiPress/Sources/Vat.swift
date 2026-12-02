@@ -4,10 +4,10 @@ import OrigamiEngine
 /// La cuve : constructions d'images partagées par toutes les branches, tous les services et tous
 /// les projets (en papeterie, la cuve contient la pâte commune dont on tire chaque feuille).
 ///
-/// Une image construite porte un nom canonique tiré de son seul contenu (`origami/vat:<empreinte>` :
-/// contexte, Dockerfile, arguments, cible), puis le nom lisible du service (`origami/<projet>-<service>:…`)
-/// en alias. Deux branches au même contenu, deux services au même Dockerfile, deux projets qui
-/// partagent un dépôt : une seule construction. Pendant qu'elle tourne, les autres demandes de la
+/// Une image construite porte un nom canonique tiré de son contenu dans son projet
+/// (`origami/vat:<empreinte>` : contexte, Dockerfile, arguments, cible), puis le nom lisible du service
+/// (`origami/<projet>-<service>:…`) en alias. Deux branches au même contenu, deux services au même
+/// Dockerfile : une seule construction. Rien n'est partagé entre projets (domaines de confiance). Pendant qu'elle tourne, les autres demandes de la
 /// même image l'attendent au lieu d'en lancer une seconde, dans ce processus (app, CLI, MCP) comme
 /// entre processus (verrou par empreinte). Le nombre de constructions simultanées est borné.
 public actor Vat {
@@ -70,7 +70,7 @@ public actor Vat {
         labels[PressPlan.fingerprintBuildLabel] = build.fingerprint
         _ = try await engine.build(BuildRequest(context: build.context, dockerfile: build.dockerfile, tag: build.canonical,
                                                 args: build.args, target: build.target, labels: labels,
-                                                dockerfileInline: build.dockerfileInline))
+                                                dockerfileInline: build.dockerfileInline, cacheScope: build.project))
         return true
     }
 

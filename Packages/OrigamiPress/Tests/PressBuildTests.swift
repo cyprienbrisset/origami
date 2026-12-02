@@ -194,31 +194,27 @@ private let secrets = MemorySecretStore(["shop/npm-token": "npm-xyz"])
 }
 
 @Test func identicalServicesShareOneBuildFromTheVat() async throws {
-    // Deux services (et deux projets) au même Dockerfile et au même contexte : une construction.
+    // Deux services d'un projet au même Dockerfile et au même contexte : une construction.
+    // Un autre projet construit la sienne (domaines de confiance distincts).
     let root = try folder(["api/Dockerfile": "FROM alpine", "api/app.txt": "même contenu"])
     let desk = FolderDesk(folders: ["app": root])
-    func plain(_ name: String) -> CreasePattern {
-        let spec: [String: JSONValue] = ["build": .object(["source": .object(["repo": .string("app")]), "context": .string("api")])]
-        return CreasePattern(kind: .full, facets: [Facet(id: UUID(), kind: .container, name: name, spec: .object(spec))])
-    }
+    func spec() -> JSONValue { .object(["build": .object(["source": .object(["repo": .string("app")]), "context": .string("api")])]) }
+    let twins = CreasePattern(kind: .full, facets: [Facet(id: UUID(), kind: .container, name: "api", spec: spec()),
+                                                    Facet(id: UUID(), kind: .container, name: "worker", spec: spec())])
     let engine = FakeEngine()
-    let vat = Vat(limit: 2, lockDirectory: nil)
-    let press = Press(engine: engine, vat: vat)
+    let press = Press(engine: engine, vat: Vat(limit: 2, lockDirectory: nil))
     let shop = try PressPlan.make(project: "shop", sheetID: UUID(), flaps: [flap: "main"], active: flap,
-                                  patterns: [flap: plain("api")], secrets: secrets, sources: desk)
+                                  patterns: [flap: twins], secrets: secrets, sources: desk)
+    #expect(shop.builds.count == 2 && shop.builds[0].canonical == shop.builds[1].canonical)
+    let report = try await press.apply(shop)
+    #expect(engine.builds.count == 1 && engine.builds[0].tag == shop.builds[0].canonical)
+    #expect(engine.builds[0].cacheScope == "shop")
+    #expect(!report.built.isEmpty)
+    // Chaque service trouve l'image sous son propre nom.
+    for build in shop.builds { #expect(engine.aliases[build.tag] == build.canonical) }
     let blog = try PressPlan.make(project: "blog", sheetID: UUID(), flaps: [flap: "main"], active: flap,
-                                  patterns: [flap: plain("worker")], secrets: secrets, sources: desk)
-    #expect(shop.builds[0].canonical == blog.builds[0].canonical)
-    #expect(shop.builds[0].tag != blog.builds[0].tag)
-    async let first = press.apply(shop)
-    async let second = press.apply(blog)
-    let reports = try await [first, second]
-    #expect(engine.builds.count == 1)
-    #expect(engine.builds[0].tag == shop.builds[0].canonical)
-    #expect(reports.map(\.built.count).reduce(0, +) >= 1)
-    // Chaque service trouve son image sous son propre nom.
-    #expect(engine.aliases[shop.builds[0].tag] == shop.builds[0].canonical)
-    #expect(engine.aliases[blog.builds[0].tag] == shop.builds[0].canonical)
+                                  patterns: [flap: twins], secrets: secrets, sources: desk)
+    #expect(blog.builds[0].canonical != shop.builds[0].canonical)
 }
 
 @Test func secretArgumentsKeepTheImageInsideItsProject() throws {

@@ -45,10 +45,12 @@ public struct PressPlan: Sendable {
     public struct Build: Sendable, Hashable {
         /// Étiquette déterministe : `origami/<projet>-<service>:<sha court|wd>-<empreinte>`.
         public let tag: String
-        /// Empreinte du contenu (contexte, Dockerfile, arguments, cible) et nom canonique qui en
-        /// découle (`origami/vat:<empreinte>`) : partagé par toutes les branches et tous les services
-        /// au même contenu (voir `Vat`).
+        /// Empreinte du contenu (contexte, Dockerfile, arguments, cible) dans son projet, et nom
+        /// canonique qui en découle (`origami/vat:<empreinte>`) : partagé par toutes les branches et tous
+        /// les services du projet au même contenu (voir `Vat`).
         public let fingerprint: String
+        /// Projet : domaine de confiance des caches de construction et des images partagées.
+        public let project: String
         public var canonical: String { "origami/vat:\(fingerprint)" }
         public let facetName: String
         public let repository: String
@@ -342,12 +344,12 @@ public struct PressPlan: Sendable {
         let fingerprint = try BuildContext(directory: context, dockerfile: recipe.dockerfile, inline: recipe.dockerfileInline)
             .fingerprint(dockerfile: recipe.dockerfile, args: recipe.args, target: recipe.target)
         let version = (checkout.sha.map { String($0.prefix(12)) } ?? "wd") + "-" + fingerprint.prefix(12)
-        // Un argument `secret:` est résolu avec les secrets du projet : son image ne sort pas du projet.
-        let shared = recipe.args.values.contains { $0.contains("secret:") }
-            ? Digest.sha256(project + "\u{0}" + fingerprint) : fingerprint
+        // Une image ne sort pas de son projet : ses arguments `secret:` y sont résolus, et ses caches de
+        // construction y sont propres (un dépôt tiers importé ne peut rien piéger ailleurs).
+        let shared = Digest.sha256(project + "\u{0}" + fingerprint)
         return Build(
             tag: "origami/\(dns(project))-\(dns(facet)):\(version)",
-            fingerprint: String(shared.prefix(32)),
+            fingerprint: String(shared.prefix(32)), project: project,
             facetName: facet, repository: checkout.repository, ref: recipe.ref, sha: checkout.sha,
             context: context, dockerfile: recipe.dockerfile,
             args: recipe.args.mapValues(resolve), target: recipe.target, dockerfileInline: recipe.dockerfileInline
