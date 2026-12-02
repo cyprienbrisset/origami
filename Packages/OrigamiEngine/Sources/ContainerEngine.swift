@@ -331,7 +331,7 @@ public struct DockerEngine: ContainerEngine {
     // MARK: Construction
 
     public func build(_ request: BuildRequest) async throws -> [String] {
-        let context = try BuildContext(directory: request.context, dockerfile: request.dockerfile)
+        let context = try BuildContext(directory: request.context, dockerfile: request.dockerfile, inline: request.dockerfileInline)
         let archive = try context.archive()
         defer { try? FileManager.default.removeItem(at: archive) }
         var query = "t=\(Self.escape(request.tag))&dockerfile=\(Self.escape(request.dockerfile))&rm=1&forcerm=1"

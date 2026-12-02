@@ -89,6 +89,9 @@ public struct SourceCheckout: Sendable, Hashable {
 ///            "context": "apps/api", "dockerfile": "Dockerfile", "args": { "NODE": "22" }, "target": "runtime" }
 /// ```
 ///
+/// Un dépôt sans Dockerfile reçoit une recette générée : `dockerfileInline` porte le texte du
+/// Dockerfile, `dockerfile` le nom sous lequel il est envoyé avec le contexte.
+///
 /// Sans `ref`, l'image est construite depuis le dossier de travail du dépôt ; avec, depuis le commit désigné.
 public struct BuildRecipe: Hashable, Sendable {
     public var repository: String?
@@ -99,15 +102,20 @@ public struct BuildRecipe: Hashable, Sendable {
     public var dockerfile: String
     public var args: [String: String]
     public var target: String?
+    /// Dockerfile écrit par Origami (`spec.build.dockerfileInline`) pour un dépôt qui n'en a pas :
+    /// son texte rejoint le contexte au moment de construire, sous le nom `dockerfile`, sans jamais
+    /// être écrit dans le dépôt (l'équivalent de `dockerfile_inline` dans Compose).
+    public var dockerfileInline: String?
 
     public init(repository: String? = nil, ref: String? = nil, context: String = ".", dockerfile: String = "Dockerfile",
-                args: [String: String] = [:], target: String? = nil) {
+                args: [String: String] = [:], target: String? = nil, dockerfileInline: String? = nil) {
         self.repository = repository
         self.ref = ref
         self.context = context
         self.dockerfile = dockerfile
         self.args = args
         self.target = target
+        self.dockerfileInline = dockerfileInline
     }
 
     /// Lit `spec.build` d'une spec de conteneur ; nil s'il est absent, erreur lisible s'il est invalide.
@@ -120,6 +128,10 @@ public struct BuildRecipe: Hashable, Sendable {
         context = object["context"]?.stringValue ?? "."
         dockerfile = object["dockerfile"]?.stringValue ?? "Dockerfile"
         target = object["target"]?.stringValue
+        if let inline = object["dockerfileInline"] {
+            guard let text = inline.stringValue, !text.isEmpty else { throw BuildRecipeError("spec.build.dockerfileInline doit être un texte non vide") }
+            dockerfileInline = text
+        }
         var args: [String: String] = [:]
         for (key, value) in object["args"]?.objectValue ?? [:] {
             guard let text = value.stringValue else { throw BuildRecipeError("spec.build.args.\(key) doit être un texte") }
@@ -147,6 +159,7 @@ public struct BuildRecipe: Hashable, Sendable {
         if !source.isEmpty { object["source"] = .object(source) }
         if !args.isEmpty { object["args"] = .object(args.mapValues(JSONValue.string)) }
         if let target { object["target"] = .string(target) }
+        if let dockerfileInline { object["dockerfileInline"] = .string(dockerfileInline) }
         return .object(object)
     }
 }

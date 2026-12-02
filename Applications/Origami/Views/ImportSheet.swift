@@ -1,3 +1,4 @@
+import AppKit
 import OrigamiBranching
 import OrigamiCore
 import OrigamiDomain
@@ -9,8 +10,9 @@ import SwiftUI
 
 // MARK: - Session d'import
 
-/// Un import depuis GitHub, du choix des dépôts au projet créé : préparation (clonage), analyse
-/// de l'architecture, retouches de l'utilisateur, création puis démarrage éventuel.
+/// Un import, du choix des sources (dossiers du Mac, dépôts Git ou GitHub) au projet créé :
+/// préparation (clonage des dépôts distants), analyse de l'architecture, retouches de
+/// l'utilisateur, création puis démarrage éventuel. Un dossier local est lu, jamais modifié.
 @MainActor
 @Observable
 final class ImportSession {
@@ -42,14 +44,21 @@ final class ImportSession {
     }
 
     func addDraft() {
-        let address = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+        add(draft)
+        draft = ""
+    }
+
+    func add(_ text: String) {
+        let address = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !address.isEmpty, !addresses.contains(address) else { return }
         addresses.append(address)
-        draft = ""
         if project.isEmpty {
-            // Nom de projet proposé à partir du premier dépôt : acme/shop-api → shop-api.
+            // Nom de projet proposé à partir du premier dépôt : acme/shop-api → shop-api,
+            // ~/Code/Mon Site → mon-site.
             let last = address.split(separator: "/").last.map(String.init) ?? address
-            project = last.replacingOccurrences(of: ".git", with: "").lowercased()
+            let mapped = last.replacingOccurrences(of: ".git", with: "").lowercased()
+                .map { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-" || $0 == "_") ? $0 : "-" }
+            project = String(mapped).split(separator: "-").joined(separator: "-")
         }
     }
 
@@ -99,13 +108,33 @@ final class ImportSession {
 
 // MARK: - Feuille
 
-/// « Importer depuis GitHub » : un monorepo ou plusieurs dépôts ; Origami lit les fichiers
-/// compose et les Dockerfile, propose une configuration, l'utilisateur la retouche, puis déploie.
+/// « Importer un projet » : un dossier du Mac, un monorepo ou plusieurs dépôts ; Origami lit les
+/// fichiers Compose, les Dockerfile et les manifestes (package.json, pyproject.toml, go.mod…),
+/// propose une configuration, l'utilisateur la retouche, puis déploie.
 struct ImportSheet: View {
     @Environment(FoldingTable.self) private var table
     @Environment(EngineDesk.self) private var desk
     @Environment(\.dismiss) private var dismiss
-    @State private var session = ImportSession()
+    @State private var session: ImportSession
+
+    /// `folder` : dossier déjà choisi (menu « Importer un dossier… »).
+    init(folder: String? = nil) {
+        let session = ImportSession()
+        if let folder { session.add(folder) }
+        _session = State(initialValue: session)
+    }
+
+    /// Panneau d'ouverture : un dossier du Mac à importer (lu sur place, jamais modifié).
+    static func chooseFolder() -> String? {
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.allowsMultipleSelection = false
+        panel.prompt = "Importer"
+        panel.message = "Choisissez le dossier d'un projet : Origami en lit l'architecture sans rien y écrire."
+        guard panel.runModal() == .OK, let url = panel.url else { return nil }
+        return url.resolvingSymlinksInPath().path
+    }
 
     var body: some View {
         HStack(spacing: 0) {
@@ -132,8 +161,8 @@ struct ImportSheet: View {
 
     private var sources: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text("Importer depuis GitHub").font(Kami.mincho(22, bold: true))
-            Text("Un monorepo ou plusieurs dépôts. Origami lit les fichiers compose et les Dockerfile pour comprendre l'architecture, puis déploie le nécessaire.")
+            Text("Importer un projet").font(Kami.mincho(22, bold: true))
+            Text("Un dossier du Mac, un dépôt GitHub ou Git, un monorepo ou plusieurs dépôts. Origami lit les fichiers Compose, les Dockerfile et les manifestes (package.json, pyproject.toml, go.mod…) pour comprendre l'architecture, puis déploie le nécessaire.")
                 .font(.system(size: 12.5))
                 .foregroundStyle(Kami.inkSoft)
                 .fixedSize(horizontal: false, vertical: true)
@@ -165,9 +194,16 @@ struct ImportSheet: View {
                     TextField("", text: $session.draft, prompt: Text("owner/repo, URL ou dossier local"))
                         .textFieldStyle(PaperFieldStyle())
                         .onSubmit { session.addDraft() }
-                    Button("Ajouter") { session.addDraft() }
+                    HStack(spacing: 8) {
+                        Button("Ajouter") { session.addDraft() }
+                            .buttonStyle(PaperButtonStyle())
+                            .disabled(session.draft.trimmingCharacters(in: .whitespaces).isEmpty)
+                        Button("Choisir un dossier…") {
+                            if let folder = Self.chooseFolder() { session.add(folder) }
+                        }
                         .buttonStyle(PaperButtonStyle())
-                        .disabled(session.draft.trimmingCharacters(in: .whitespaces).isEmpty)
+                        .help("Un dossier du Mac : lu sur place, rien n'y est écrit")
+                    }
                 }
             }
             Spacer()
@@ -176,7 +212,7 @@ struct ImportSheet: View {
                 .font(.system(size: 12.5))
                 .disabled(desk.engine == nil)
                 .help(desk.engine == nil ? "Le moteur est arrêté : le projet sera créé sans démarrer" : "Construire les images et démarrer main")
-            Text("Clonés dans ~/Origami/\(session.project.isEmpty ? "<projet>" : session.project). Dépôts privés : vos identifiants git.")
+            Text("Dépôts distants clonés dans ~/Origami/\(session.project.isEmpty ? "<projet>" : session.project) (dépôts privés : vos identifiants git). Un dossier du Mac est lu sur place, jamais modifié.")
                 .font(.system(size: 11))
                 .foregroundStyle(Kami.inkFaint)
         }
@@ -189,8 +225,9 @@ struct ImportSheet: View {
         VStack(alignment: .leading, spacing: 16) {
             Text("Ce qu'Origami va faire").font(Kami.mincho(17, bold: true))
             ForEach(Array([
-                "Cloner chaque dépôt (ou utiliser un dossier local).",
-                "Lire les fichiers compose et les Dockerfile, y compris dans les sous-dossiers d'un monorepo.",
+                "Cloner chaque dépôt distant, ou lire un dossier du Mac sur place.",
+                "Lire les fichiers Compose, les Dockerfile et les manifestes (package.json, pyproject.toml, go.mod, Gemfile, composer.json, pom.xml, Cargo.toml), y compris dans un monorepo.",
+                "Comprendre l'architecture : piles, liens entre services, bases à ajouter ; un Dockerfile est généré dans la configuration pour une application qui n'en a pas.",
                 "Proposer une configuration : services, ports, dépendances, volumes, secrets à renseigner.",
                 "Vous laisser la retoucher, puis créer le projet, construire les images et démarrer.",
             ].enumerated()), id: \.offset) { index, step in
@@ -328,6 +365,8 @@ private struct ReviewView: View {
                         }
                     }
 
+                    ArchitectureView(report: report)
+
                     // Services : inclure, renommer, ports, branche Git propre.
                     VStack(alignment: .leading, spacing: 6) {
                         sectionTitle("Services")
@@ -411,6 +450,101 @@ private struct ReviewView: View {
 
     private func note(_ text: String, color: Color) -> some View {
         Text(text).font(.system(size: 12)).foregroundStyle(color).fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+/// L'architecture comprise, en lecture : pile de chaque service et ses preuves, liens entre
+/// services, bases et services d'infrastructure, librairies écartées.
+private struct ArchitectureView: View {
+    let report: PrecreaseReport
+    @State private var showsEvidence = false
+
+    var body: some View {
+        let layout = report.repositories.flatMap { repository in repository.layout.map { "\(repository.name) : \($0)" } }
+        if !report.stacks.isEmpty || !report.links.isEmpty || !report.datastores.isEmpty {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(alignment: .firstTextBaseline) {
+                    title("Architecture")
+                    Spacer()
+                    if report.stacks.contains(where: { !$0.evidence.isEmpty }) {
+                        Button(showsEvidence ? "Masquer les preuves" : "Voir les preuves") { showsEvidence.toggle() }
+                            .buttonStyle(.plain)
+                            .font(.system(size: 11.5))
+                            .foregroundStyle(Kami.kin)
+                    }
+                }
+                ForEach(layout, id: \.self) { line in
+                    Text(line).font(.system(size: 12)).foregroundStyle(Kami.inkSoft)
+                }
+                ForEach(report.stacks, id: \.service) { stack in
+                    VStack(alignment: .leading, spacing: 3) {
+                        HStack(alignment: .firstTextBaseline, spacing: 10) {
+                            Text(stack.service).font(.system(size: 12.5, weight: .semibold)).frame(width: 120, alignment: .leading)
+                            Text([stack.framework, stack.language, stack.packageManager].compactMap { $0 }.joined(separator: " · "))
+                                .font(.system(size: 12.5))
+                            Spacer()
+                            Text(stack.port.map { "port \($0)" } ?? "").font(Kami.mono(11)).foregroundStyle(Kami.inkFaint)
+                        }
+                        HStack(spacing: 10) {
+                            Color.clear.frame(width: 120, height: 1)
+                            Text("\(stack.folder == "." ? stack.repository : "\(stack.repository)/\(stack.folder)") · \(stack.recipe)")
+                                .font(Kami.mono(11)).foregroundStyle(Kami.inkSoft).lineLimit(1).truncationMode(.middle)
+                        }
+                        if showsEvidence {
+                            ForEach(stack.evidence, id: \.self) { line in
+                                HStack(spacing: 10) {
+                                    Color.clear.frame(width: 120, height: 1)
+                                    Text("↳ \(line)").font(Kami.mono(10.5)).foregroundStyle(Kami.inkFaint)
+                                }
+                            }
+                        }
+                    }
+                }
+                if !report.links.isEmpty {
+                    VStack(alignment: .leading, spacing: 3) {
+                        title("Liens")
+                        ForEach(report.links, id: \.self) { link in
+                            HStack(spacing: 8) {
+                                Text("\(link.from) → \(link.to)").font(.system(size: 12)).frame(width: 220, alignment: .leading)
+                                Text(link.variable).font(Kami.mono(11)).foregroundStyle(Kami.inkSoft)
+                                if link.browser {
+                                    Text("navigateur").font(.system(size: 11)).foregroundStyle(Kami.inkFaint)
+                                        .help("Variable lue par le navigateur : elle garde l'adresse publiée sur le Mac")
+                                }
+                            }
+                        }
+                    }
+                }
+                if !report.datastores.isEmpty {
+                    VStack(alignment: .leading, spacing: 3) {
+                        title("Bases et services d'infrastructure")
+                        ForEach(report.datastores, id: \.service) { store in
+                            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                                Text(store.service).font(.system(size: 12, weight: .semibold)).frame(width: 120, alignment: .leading)
+                                Text(store.label).font(.system(size: 12))
+                                if store.inferred {
+                                    Text("ajouté").font(.system(size: 11)).foregroundStyle(Kami.paper(2).face)
+                                }
+                                Text(store.usedBy.isEmpty ? "" : "utilisé par \(store.usedBy.joined(separator: ", "))")
+                                    .font(.system(size: 11.5)).foregroundStyle(Kami.inkSoft)
+                                Spacer()
+                            }
+                            .help(store.evidence.joined(separator: "\n"))
+                        }
+                    }
+                }
+                if !report.libraries.isEmpty {
+                    Text("Librairies (pas des services) : " + report.libraries.map { $0.folder == "." ? $0.repository : $0.folder }.joined(separator: ", "))
+                        .font(.system(size: 11.5)).foregroundStyle(Kami.inkFaint).fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .padding(12)
+            .background(Kami.board.opacity(0.6), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        }
+    }
+
+    private func title(_ text: String) -> some View {
+        Text(text).font(.system(size: 11.5, weight: .semibold)).foregroundStyle(Kami.inkFaint)
     }
 }
 

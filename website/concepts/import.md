@@ -1,10 +1,19 @@
 ---
-description: Comment Origami comprend l'architecture d'un ou plusieurs dépôts (Compose, Dockerfile, monorepo, multi-repo), construit les images depuis la bonne branche Git et dessine le schéma de connexion.
+description: Comment Origami comprend l'architecture d'un dossier ou de dépôts (Compose, Dockerfile, package.json, pyproject.toml, go.mod…, monorepo, multi-repo), génère un Dockerfile quand il manque, relie les services, construit les images depuis la bonne branche Git et dessine le schéma de connexion.
 ---
 
 # Import et architecture
 
-`origami import` part de dépôts de code et en tire un projet prêt à démarrer. Il lit les fichiers que vous avez déjà — `compose.yaml`, `Dockerfile`, `.env.example` — sans jamais rien exécuter, puis commite la configuration détectée. Référence des commandes : [import, analyze, graph, service](/reference/import).
+`origami import` part d'un dossier de votre Mac ou de dépôts de code et en tire un projet prêt à démarrer. Il lit les fichiers que vous avez déjà — `compose.yaml`, `Dockerfile`, `package.json`, `pyproject.toml`, `go.mod`, `.env.example`… — sans jamais rien exécuter ni rien écrire dans vos dossiers, puis commite la configuration détectée. Référence des commandes : [import, analyze, graph, service](/reference/import).
+
+| Le dossier contient | Origami en tire |
+|---|---|
+| un fichier Compose | ses services, tels quels (voir [Fichiers Compose](#fichiers-compose)) |
+| des Dockerfile, sans Compose | un service par Dockerfile, ports d'`EXPOSE` |
+| seulement le code d'une application | sa pile (Next.js, Django, Rails…), un **Dockerfile généré**, son port, ses bases |
+| un monorepo | une application par dossier membre, les librairies écartées |
+
+Dans tous les cas, le rapport montre l'**architecture comprise** : la pile de chaque service et ce qui l'a fait reconnaître, les liens entre services, les bases et services d'infrastructure, les librairies.
 
 ## Ce qui est lu
 
@@ -52,9 +61,112 @@ Dossiers du Mac montés  (à accepter : --allow-host-mounts)
   web  /Users/me/Origami/shop/front/src → /app/src  lecture et écriture
 ```
 
+Avec un fichier Compose, Origami ne génère rien : il signale seulement ce que le fichier laisse de côté, un Dockerfile qu'il ne construit pas ou une application qu'il ne couvre pas.
+
+```text
+Avertissements
+  shop/docs-site (Astro) n'est pas construit par le fichier Compose : non importé
+```
+
 ### Dockerfile seuls
 
 Sans fichier Compose, chaque `Dockerfile` (racine, `apps/*`, `services/*`…) devient un service nommé d'après son dossier, avec les ports d'`EXPOSE`. Les variables d'exemple (`.env.example`) complètent le tableau : `DATABASE_URL=postgres://…` ajoute un service postgres standard, `REDIS_URL` un redis, et les variables sont réécrites pour pointer dessus. Ces ajouts sont signalés comme **déduits**. Si un autre dépôt du projet a déjà une base du même type, elle est réutilisée.
+
+Les noms courants sont reconnus :
+
+| Fichier | Service |
+|---|---|
+| `Dockerfile` | le dossier (ou le dépôt, à la racine) |
+| `Dockerfile.dev`, `Dockerfile.development`, `Dockerfile.local` | le dossier ; préféré aux autres variantes du même dossier |
+| `Dockerfile.prod`, `Dockerfile.ci`… | le dossier, seulement s'il n'y a ni variante de développement ni `Dockerfile` ; sinon signalé |
+| `api.Dockerfile`, `worker.dockerfile` | `api`, `worker` |
+
+### Une application sans Dockerfile {#manifestes}
+
+Un dossier qui ne contient que du code est compris lui aussi. Origami lit ses manifestes, reconnaît la pile, et écrit un Dockerfile de développement : installation des dépendances avec le bon gestionnaire, puis serveur de développement à l'écoute de toutes les interfaces.
+
+| Pile | Lu dans | Frameworks (port par défaut) |
+|---|---|---|
+| Node.js | `package.json`, fichier de verrouillage, `.nvmrc` | Next.js, Nuxt, NestJS, Remix, Express, Fastify, Koa, hapi, Hono, Create React App (3000) · Vite, SvelteKit (5173) · Astro (4321) · Angular (4200) · Gatsby (8000) |
+| Python | `pyproject.toml`, `requirements.txt`, `Pipfile`, `manage.py` | Django, FastAPI (8000) · Flask (5000) |
+| Go | `go.mod`, `main.go`, `cmd/*/main.go` | Gin, Echo, chi, Gorilla (8080) · Fiber (3000) |
+| Ruby | `Gemfile`, `.ruby-version` | Rails (3000) · Sinatra, Rack (9292) |
+| PHP | `composer.json` | Laravel, Symfony, Slim (8000) |
+| Java | `pom.xml`, `build.gradle` | Spring Boot, Quarkus (8080, ou `server.port`) |
+| Rust | `Cargo.toml` | Axum, Poem (3000) · Actix Web (8080) · Rocket (8000) |
+
+Le gestionnaire de paquets vient du champ `packageManager` ou du fichier de verrouillage (`pnpm-lock.yaml` → pnpm, `yarn.lock` → yarn, `uv.lock` → uv, `poetry.lock` → poetry…). Le port vient d'un script (`next dev -p 4000`), sinon de `PORT` dans `.env.example`, sinon du framework.
+
+**Où vit le Dockerfile généré ?** Dans la configuration du projet (`spec.build.dockerfileInline`), pas dans votre dossier. Au moment de construire, Origami l'ajoute au contexte envoyé au moteur sous le nom `Dockerfile.origami`. Il se lit avec `origami show`, se retouche et se versionne comme le reste de la configuration. Sans `.dockerignore` dans le dossier, la construction écarte `node_modules`, `.venv`, `target`, `.git` et les fichiers `.env` locaux.
+
+```dockerfile
+# Dockerfile généré par Origami pour apps/web (Next.js, Node.js).
+# Le dépôt n'en contient pas : ce texte vit dans la configuration du projet, pas dans le dépôt.
+FROM node:22-slim
+RUN corepack enable
+WORKDIR /app
+COPY . .
+RUN pnpm install --frozen-lockfile
+WORKDIR /app/apps/web
+ENV HOST=0.0.0.0 PORT=3000
+EXPOSE 3000
+CMD ["pnpm", "run", "dev"]
+```
+
+### Monorepos
+
+Les espaces de travail npm et yarn (`workspaces` du `package.json`) et pnpm (`pnpm-workspace.yaml`) sont lus ; Turborepo, Nx, Lerna et Rush sont signalés. Chaque application membre s'installe depuis la racine (là où est le fichier de verrouillage) et se lance dans son dossier. Sans espace de travail déclaré, les conventions `apps/*` et `services/*` suffisent.
+
+Une **librairie** n'est pas un service : un paquet de `packages/*` ou `libs/*` sans framework web, un paquet qui n'a qu'un script de compilation (`tsup --watch`), une crate Rust sans `main.rs`, un module Go sans `package main`. Les librairies sont listées à part dans le rapport.
+
+### Bases, files et stockage déduits
+
+Origami ajoute les services d'infrastructure dont les applications ont besoin. Il les reconnaît à trois endroits :
+
+| Indice | Exemples | Service ajouté |
+|---|---|---|
+| variable d'adresse | `DATABASE_URL=postgres://…`, `REDIS_URL`, `MONGODB_URI`, `RABBITMQ_URL`, `KAFKA_BROKERS`, `ELASTICSEARCH_URL`, `S3_ENDPOINT` | le service du même type |
+| variable d'hôte | `DB_HOST` (avec `DB_CONNECTION=pgsql` ou `DB_PORT=3306`), `POSTGRES_HOST`, `REDIS_HOST` | idem ; `DB_PORT`, `DB_USERNAME`, `DB_PASSWORD`, `DB_DATABASE` suivent |
+| dépendance | `pg`, `mysql2`, `mongoose`, `ioredis`, `bullmq`, `amqplib`, `kafkajs`, `@elastic/elasticsearch`, `minio`, `provider` de Prisma, `psycopg`, `pymongo`, moteur des `DATABASES` de Django, gems `pg` et `sidekiq`, modules Go `pgx` et `go-redis`, `spring-boot-starter-data-redis`… | idem, avec une variable proposée (`DATABASE_URL`, `REDIS_URL`…) |
+
+Services disponibles : PostgreSQL, MySQL, MongoDB, Redis, RabbitMQ, Kafka (un nœud KRaft), Elasticsearch, OpenSearch (sécurité désactivée : pour le développement), MinIO. Leurs mots de passe sont des secrets à renseigner, jamais des valeurs écrites dans la configuration.
+
+### Liens entre services
+
+Une variable dont la valeur désigne un autre service relie les deux : `API_URL=http://api:8080`, `DB_HOST=db`. Le rapport liste ces liens et le service démarre après sa cible, même sans `depends_on` dans le Compose.
+
+Les fichiers d'exemple sont écrits pour le Mac : `API_URL=http://localhost:4000`. Sans Compose, Origami cherche le service qui publie ce port et réécrit l'adresse :
+
+| Variable | Valeur d'exemple | Dans le projet |
+|---|---|---|
+| appelée par le serveur (`API_URL`) | `http://localhost:4000/v1` | `http://api:4000/v1` |
+| lue par le navigateur (`NEXT_PUBLIC_API_URL`, `VITE_API_URL`, `REACT_APP_*`, `NUXT_PUBLIC_*`, `PUBLIC_*`) | `http://localhost:4000` | inchangée : le navigateur tourne sur le Mac, où le port est publié |
+
+Si deux services publient ce port, ou si c'est le service lui-même, l'adresse n'est pas touchée.
+
+```text
+Piles reconnues
+  api  Express, Node.js, pnpm  apps/api · Dockerfile généré (node:22-slim) · port 4000
+       commande : pnpm run dev
+       ↳ apps/api/package.json : dependencies.express
+       ↳ pnpm-lock.yaml → pnpm
+       ↳ membre de l'espace de travail
+  web  Next.js, Node.js, pnpm  apps/web · Dockerfile généré (node:22-slim) · port 3000
+       commande : pnpm run dev
+       ↳ apps/web/package.json : dependencies.next
+
+Liens
+  api → postgres  DATABASE_URL
+  web → api  API_INTERNAL_URL
+  web → api  NEXT_PUBLIC_API_URL (navigateur)
+
+Bases et services d'infrastructure
+  postgres (déduit)  PostgreSQL  postgres:17-alpine · utilisé par api
+    ↳ dépendance pg (apps/api/package.json)
+
+Librairies  (pas des services)
+  acme/packages/ui  Node.js · paquet partagé (packages)
+```
 
 ### Plusieurs dépôts
 
@@ -64,7 +176,7 @@ Quand des variables (`DATABASE_URL`…) pourraient désigner plusieurs bases can
 
 ### Dans l'app
 
-« Importer depuis GitHub » accepte un monorepo ou plusieurs dépôts (`owner/repo`, URL ou dossier local). Après l'analyse, l'écran « Ce qu'Origami a compris » permet, avant de créer le projet, d'écarter un service, de changer ses ports publiés, de choisir la branche Git d'un service (sinon celle de son dépôt) et d'accepter les dossiers du Mac montés. Les secrets ne s'y saisissent pas : ils se renseignent ensuite, service par service, dans le schéma.
+**Fichier › Importer un dossier…** (⌘O) ouvre le panneau de choix d'un dossier du Mac ; **Importer depuis Git ou GitHub…** (⇧⌘I) accepte un monorepo ou plusieurs dépôts (`owner/repo`, URL), et le bouton **Choisir un dossier…** y ajoute des dossiers locaux. Après l'analyse, l'écran « Ce qu'Origami a compris » montre l'architecture (piles, liens, bases ajoutées, librairies ; « Voir les preuves » détaille ce qui a fait reconnaître chaque pile) et permet, avant de créer le projet, d'écarter un service, de changer ses ports publiés, de choisir la branche Git d'un service (sinon celle de son dépôt) et d'accepter les dossiers du Mac montés. Les secrets ne s'y saisissent pas : ils se renseignent ensuite, service par service, dans le schéma.
 
 ## Secrets
 
@@ -79,7 +191,7 @@ Voir [Secrets](/concepts/secrets).
 
 ## Sécurité de la lecture
 
-Le contenu d'un dépôt est traité comme non fiable : aucune commande n'est lancée, aucun chemin ne sort du dépôt (`..`, chemin absolu, lien symbolique qui sort), les fichiers YAML sont limités à 1 Mio et les alias développés sont bornés. Le clone se fait sans hook et sans protocole autre que HTTPS et SSH.
+Le contenu d'un dépôt est traité comme non fiable : aucune commande n'est lancée, rien n'est écrit dans le dossier (le Dockerfile généré vit dans la configuration), un nom de dossier ou de script inattendu n'entre jamais dans un Dockerfile généré, aucun chemin ne sort du dépôt (`..`, chemin absolu, lien symbolique qui sort), les fichiers YAML sont limités à 1 Mio et les alias développés sont bornés. Le clone se fait sans hook et sans protocole autre que HTTPS et SSH.
 
 ## Construire depuis une branche Git
 

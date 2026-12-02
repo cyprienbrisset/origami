@@ -11,6 +11,14 @@ struct Blank {
         var dockerfile: String = "Dockerfile"
         var args: [String: String] = [:]
         var target: String?
+        /// Dockerfile généré par Origami (dépôt sans Dockerfile), jamais écrit dans le dépôt.
+        var inline: String?
+    }
+
+    /// Variable voisine d'une variable d'hôte (`DB_PASSWORD` à côté de `DB_HOST`).
+    struct CredentialLink: Hashable {
+        var kit: Kit
+        var role: Kit.Credential
     }
 
     var name: String
@@ -42,7 +50,18 @@ struct Blank {
     var dependsOn: [String] = []
     /// Variables à relier à un service standard (`DATABASE_URL` → postgres), remplies à l'assemblage.
     var links: [String: Kit] = [:]
+    /// Variables d'hôte (`DB_HOST`) à relier au nom d'un service standard.
+    var hostLinks: [String: Kit] = [:]
+    /// Variables voisines d'une variable d'hôte, remplies avec les identifiants du service standard.
+    var credentialLinks: [String: CredentialLink] = [:]
     var inferred = false
+    /// Pile technique lue dans les manifestes (package.json, pyproject.toml…), si elle est connue.
+    var fiber: Fiber?
+    /// Les adresses `localhost:<port>` de l'environnement viennent d'un fichier d'exemple écrit pour
+    /// le Mac : elles peuvent être redirigées vers le service qui écoute sur ce port.
+    var rewritesLocalhost = false
+    /// Fichier d'exemple dont viennent les variables (`apps/api/.env.example`).
+    var exampleFile: String?
 }
 
 /// Ensemble des flans d'un fichier (ou d'un dépôt sans compose) et des volumes/réseaux qu'il déclare.

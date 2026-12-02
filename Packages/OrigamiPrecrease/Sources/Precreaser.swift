@@ -3,8 +3,9 @@ import OrigamiCore
 import OrigamiDomain
 
 /// Le pré-pliage : avant de plier, on marque les plis préparatoires. `Precreaser` lit un ou
-/// plusieurs dépôts (Compose, Dockerfile, fichiers d'exemple) et en tire une configuration
-/// (`Sketch`) et un rapport. Il ne lance rien et ne lit rien hors des dépôts.
+/// plusieurs dépôts (Compose, Dockerfile, manifestes des applications, fichiers d'exemple) et en
+/// tire une configuration (`Sketch`) et un rapport qui décrit l'architecture comprise. Il ne lance
+/// rien, ne lit rien hors des dépôts et n'y écrit jamais.
 public enum Precreaser {
     public static func analyze(_ stocks: [PaperStock]) throws -> Precrease {
         var report = PrecreaseReport()
@@ -23,20 +24,46 @@ public enum Precreaser {
             var entry = PrecreaseReport.Repository(name: stock.name, path: stock.root)
             let composeFiles = chooseComposeFiles(in: stock, report: &report)
             entry.composeFiles = composeFiles.flatMap { [$0] + (ComposeReader.override(of: $0, in: stock).map { [$0] } ?? []) }
+            // Manifestes : piles, monorepo, librairies. Ils expliquent l'architecture dans tous les cas,
+            // et donnent un Dockerfile généré aux applications qui n'en ont pas.
+            let survey = FiberReader(stock: stock).survey()
+            entry.manifests = survey.manifests
+            entry.layout = survey.layout
+            report.libraries += survey.libraries.map {
+                .init(repository: stock.name, folder: $0.folder, language: $0.language.rawValue, reason: $0.library ?? "librairie")
+            }
             if composeFiles.isEmpty {
-                entry.dockerfiles = stock.files { $0 == "Dockerfile" }
-                for file in entry.dockerfiles {
-                    if let blank = try DockerfileReader(stock: stock, file: file, ledger: ledger).read(into: &report) {
-                        sets.append(BlankSet(blanks: [blank]))
-                    }
+                let chosen = chooseDockerfiles(in: stock, report: &report)
+                entry.dockerfiles = chosen.map { $0.file }
+                for (file, name) in chosen {
+                    let reader = DockerfileReader(stock: stock, file: file, ledger: ledger, name: name, fiber: survey.fiber(at: file.folder))
+                    if let blank = try reader.read(into: &report) { sets.append(BlankSet(blanks: [blank])) }
+                }
+                // Applications sans Dockerfile dans leur dossier : recette générée par Origami.
+                let covered = Set(chosen.map { $0.file.folder })
+                for fiber in survey.apps where !covered.contains(fiber.folder) {
+                    sets.append(BlankSet(blanks: [try Mould.blank(for: fiber, stock: stock, ledger: ledger, report: &report)]))
+                    entry.generated.append(fiber.folder)
                 }
             } else {
+                var composeSets: [BlankSet] = []
                 for file in composeFiles {
-                    sets.append(try ComposeReader(stock: stock, file: file, ledger: ledger).read(into: &report))
+                    composeSets.append(try ComposeReader(stock: stock, file: file, ledger: ledger).read(into: &report))
                 }
+                // La pile de chaque service construit, pour le rapport (sa recette reste celle du Compose).
+                for index in composeSets.indices {
+                    for position in composeSets[index].blanks.indices {
+                        if let build = composeSets[index].blanks[position].build {
+                            composeSets[index].blanks[position].fiber = survey.fiber(at: build.context)
+                                ?? survey.fiber(at: build.context.joined(build.dockerfile).folder)
+                        }
+                    }
+                }
+                signalOutsideCompose(stock: stock, sets: composeSets, survey: survey, report: &report)
+                sets += composeSets
             }
-            if composeFiles.isEmpty && entry.dockerfiles.isEmpty {
-                report.warnings.append("\(stock.name) : aucun fichier Compose ni Dockerfile")
+            if composeFiles.isEmpty && entry.dockerfiles.isEmpty && entry.generated.isEmpty {
+                report.warnings.append("\(stock.name) : aucun fichier Compose, Dockerfile ni application reconnue (package.json, pyproject.toml, go.mod…)")
             }
             report.repositories.append(entry)
         }
@@ -87,6 +114,45 @@ public enum Precreaser {
         return chosen
     }
 
+    /// Dockerfile retenus d'un dépôt sans Compose : un par service et par dossier. `Dockerfile`,
+    /// `Dockerfile.dev` et `api.Dockerfile` sont reconnus ; entre variantes d'un même service,
+    /// celle de développement l'emporte, puis le Dockerfile ordinaire. Les autres sont signalées.
+    static func chooseDockerfiles(in stock: PaperStock, report: inout PrecreaseReport) -> [(file: String, name: String?)] {
+        let all = stock.files(where: DockerfileName.matches)
+        let groups = Dictionary(grouping: all) { file in
+            "\(file.folder)\u{0}\(DockerfileName.parts((file as NSString).lastPathComponent).service ?? "")"
+        }
+        var chosen: [(file: String, name: String?)] = []
+        for (_, files) in groups.sorted(by: { $0.key < $1.key }) {
+            let ranked = files.sorted {
+                let left = DockerfileName.rank(DockerfileName.parts(($0 as NSString).lastPathComponent).variant)
+                let right = DockerfileName.rank(DockerfileName.parts(($1 as NSString).lastPathComponent).variant)
+                return (left, $0) < (right, $1)
+            }
+            guard let file = ranked.first else { continue }
+            chosen.append((file, DockerfileName.parts((file as NSString).lastPathComponent).service.map { resourceName($0) }))
+            for other in ranked.dropFirst() {
+                report.ignored.append(.init(file: "\(stock.name)/\(other)", key: "*", reason: "variante écartée : \(file) retenu"))
+            }
+        }
+        return chosen.sorted { $0.file < $1.file }
+    }
+
+    /// Avec un fichier Compose, les Dockerfile qu'il ne construit pas et les applications qu'il ne
+    /// couvre pas sont signalés : ils ne sont pas importés, mais l'utilisateur doit le savoir.
+    static func signalOutsideCompose(stock: PaperStock, sets: [BlankSet], survey: FiberSurvey, report: inout PrecreaseReport) {
+        let builds = sets.flatMap(\.blanks).compactMap(\.build)
+        let used = Set(builds.map { $0.context.joined($0.dockerfile) })
+        for file in stock.files(where: DockerfileName.matches) where !used.contains(file) {
+            report.ignored.append(.init(file: "\(stock.name)/\(file)", key: "*", reason: "Dockerfile non utilisé par le fichier Compose : service à ajouter au besoin"))
+        }
+        let contexts = Set(builds.flatMap { [$0.context, $0.context.joined($0.dockerfile).folder] })
+        for fiber in survey.apps where !contexts.contains(fiber.folder) {
+            let stack = fiber.framework ?? fiber.language.rawValue
+            report.warnings.append("\(stock.name)/\(fiber.folder) (\(stack)) n'est pas construit par le fichier Compose : non importé")
+        }
+    }
+
     /// Nom de ressource valide tiré d'un nom lu dans un dépôt.
     static func resourceName(_ text: String, fallback: String = "service") -> String {
         let mapped = text.lowercased().map { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "." || $0 == "_" || $0 == "-") ? $0 : "-" }
@@ -108,6 +174,8 @@ struct Assembly {
     private var serviceNames: [String: [String: String]] = [:]
     private var volumeNames: [String: [String: String]] = [:]
     private var networkNames: [String: [String: String]] = [:]
+    /// Preuves des services standard ajoutés, par nom définitif.
+    private var kitEvidence: [String: [String]] = [:]
 
     init(sets: [BlankSet], ledger: SecretLedger) {
         self.sets = sets
@@ -187,6 +255,8 @@ struct Assembly {
         // Ports de l'hôte : deux services ne peuvent pas publier le même port sur le Mac. Le premier
         // (par nom) le garde, les suivants reçoivent le premier port libre au-dessus, signalé.
         let requested = Set(blanks.flatMap { blank in blank.ports.compactMap { PortTab.parse(.string($0))?.first?.host } })
+        // Ports demandés avant tout décalage : c'est sur eux que les adresses `localhost:<port>` comptent.
+        let requestedTabs = blanks.map { $0.ports.map { PortTab.parse(.string($0))?.first } }
         var takenPorts = Set<Int>()
         for index in blanks.indices.sorted(by: { finalName(blanks[$0]) < finalName(blanks[$1]) }) {
             blanks[index].ports = blanks[index].ports.map { entry in
@@ -202,6 +272,9 @@ struct Assembly {
             }
         }
 
+        // 5. Liens entre services (variables qui désignent un autre service).
+        wire(&blanks, requested: requestedTabs, report: &report)
+
         for blank in blanks.sorted(by: { finalName($0) < finalName($1) }) {
             let name = finalName(blank)
             var spec: [String: JSONValue] = [:]
@@ -209,8 +282,10 @@ struct Assembly {
             if let image = blank.image { spec["image"] = .string(image) }
             if let build = blank.build {
                 spec["build"] = BuildRecipe(repository: blank.repository, ref: refs[blank.repository] ?? nil, context: build.context,
-                                            dockerfile: build.dockerfile, args: build.args, target: build.target).jsonValue
+                                            dockerfile: build.dockerfile, args: build.args, target: build.target,
+                                            dockerfileInline: build.inline).jsonValue
             }
+            describe(blank, name: name, report: &report)
             if !blank.resources.isEmpty { spec["resources"] = .object(blank.resources.mapValues(JSONValue.string)) }
             if !blank.ports.isEmpty { spec["ports"] = .array(blank.ports.map(JSONValue.string)) }
             if !blank.env.isEmpty { spec["env"] = .object(blank.env.mapValues(JSONValue.string)) }
@@ -247,7 +322,9 @@ struct Assembly {
             facets.append(FacetSketch(kind: .container, name: name, spec: .object(spec), dependsOn: dependsOn.isEmpty ? nil : dependsOn.sorted()))
 
             var build: String?
-            if let value = blank.build { build = "\(blank.repository):\(value.context)/\(value.dockerfile)" }
+            if let value = blank.build {
+                build = value.inline == nil ? "\(blank.repository):\(value.context)/\(value.dockerfile)" : "\(blank.repository):\(value.context) (Dockerfile généré)"
+            }
             report.services.append(.init(
                 name: name, repository: blank.inferred ? nil : blank.repository, source: blank.inferred ? "déduit" : blank.source,
                 image: blank.image, build: build, ports: blank.ports,
@@ -265,16 +342,203 @@ struct Assembly {
         serviceNames[blank.scope]?[blank.name] ?? blank.name
     }
 
+    // MARK: Architecture
+
+    /// Préfixes des variables lues par le navigateur : l'adresse doit être celle publiée sur le Mac.
+    static let browserPrefixes = ["NEXT_PUBLIC_", "VITE_", "REACT_APP_", "NUXT_PUBLIC_", "PUBLIC_", "EXPO_PUBLIC_", "GATSBY_", "VUE_APP_", "NG_APP_"]
+    static let loopbackHosts: Set<String> = ["localhost", "127.0.0.1", "0.0.0.0", "host.docker.internal"]
+    /// Segments de nom d'une adresse vue par le navigateur, même côté serveur : origine CORS,
+    /// URL de retour d'authentification, adresse publique du site.
+    static let publicSegments = ["ORIGIN", "ORIGINS", "CORS", "REDIRECT", "CALLBACK", "FRONTEND", "NEXTAUTH", "SITE", "PUBLIC", "CLIENT", "WEB"]
+    /// Frameworks dont le service est une interface ouverte dans le navigateur.
+    static let frontFrameworks: Set<String> = ["Next.js", "Nuxt", "Remix", "Astro", "SvelteKit", "Angular", "Gatsby", "Create React App", "Vite"]
+
+    /// Variable lue par le navigateur, ou adresse telle que le navigateur la voit.
+    static func isBrowserFacing(_ key: String) -> Bool {
+        let upper = key.uppercased()
+        if browserPrefixes.contains(where: upper.hasPrefix) { return true }
+        let segments = upper.split { $0 == "_" || $0 == "-" || $0 == "." }.map(String.init)
+        return segments.contains(where: publicSegments.contains)
+    }
+
+    /// Hôte et port désignés par une valeur, avec leur place dans le texte : URL (`http://api:8080/v1`),
+    /// `hôte:port`, ou nom seul pour une variable d'hôte (`API_HOST=api`).
+    struct Endpoint {
+        var host: String
+        var port: Int?
+        var hostRange: Range<String.Index>
+        var portRange: Range<String.Index>?
+    }
+
+    static func endpoint(in value: String, key: String) -> Endpoint? {
+        var start = value.startIndex
+        if let scheme = value.range(of: "://") {
+            start = scheme.upperBound
+        } else {
+            let upper = key.uppercased()
+            let hostKey = ["_HOST", "_HOSTNAME", "_SERVER", "_ADDR", "_ADDRESS"].contains(where: upper.hasSuffix)
+            guard value.range(of: #"^[A-Za-z0-9._-]+(:[0-9]{1,5})?$"#, options: .regularExpression) != nil,
+                  hostKey || value.contains(":") else { return nil }
+        }
+        let end = value[start...].firstIndex { "/?#".contains($0) } ?? value.endIndex
+        var hostStart = start
+        if let at = value[start..<end].lastIndex(of: "@") { hostStart = value.index(after: at) }
+        let authority = value[hostStart..<end]
+        guard !authority.isEmpty, !authority.contains(","), !authority.hasPrefix("[") else { return nil }
+        if let colon = authority.firstIndex(of: ":") {
+            let portRange = value.index(after: colon)..<end
+            return Endpoint(host: String(value[hostStart..<colon]), port: Int(value[portRange]), hostRange: hostStart..<colon, portRange: portRange)
+        }
+        return Endpoint(host: String(authority), port: nil, hostRange: hostStart..<end, portRange: nil)
+    }
+
+    /// Liens d'architecture : une variable dont la valeur désigne un autre service relie les deux
+    /// (`API_URL=http://api:8080`, `DB_HOST=postgres`), et l'appelant démarre après sa cible. Sans
+    /// Compose, les adresses `localhost:<port>` des fichiers d'exemple (écrits pour le Mac) visent le
+    /// service qui publie ce port sur le Mac : son nom et son port de conteneur pour un appel de
+    /// serveur à serveur, le port publié pour une variable lue par le navigateur (`NEXT_PUBLIC_*`…).
+    /// `requested` : ports de chaque flan tels que demandés, avant les décalages de l'assemblage.
+    private mutating func wire(_ blanks: inout [Blank], requested: [[PortTab?]], report: inout PrecreaseReport) {
+        var positions: [String: Int] = [:]
+        var listeners: [Int: [(position: Int, host: Int?, container: Int)]] = [:]
+        for position in blanks.indices {
+            positions[finalName(blanks[position])] = positions[finalName(blanks[position])] ?? position
+            for (offset, original) in requested[position].enumerated() {
+                guard let original else { continue }
+                let ports = blanks[position].ports
+                let current = offset < ports.count ? PortTab.parse(.string(ports[offset]))?.first : nil
+                listeners[original.host ?? original.container, default: []]
+                    .append((position, current?.host ?? original.host, original.container))
+            }
+        }
+        func resolved(_ position: Int) -> Set<String> {
+            Set(blanks[position].dependsOn.compactMap { local in
+                serviceNames[blanks[position].scope]?[local] ?? (local.hasPrefix("container/") ? String(local.dropFirst("container/".count)) : nil)
+            })
+        }
+        func reaches(_ start: String, _ goal: String) -> Bool {
+            var seen: Set<String> = []
+            var queue = [start]
+            while let current = queue.popLast() {
+                if current == goal { return true }
+                guard seen.insert(current).inserted, let position = positions[current] else { continue }
+                queue += resolved(position)
+            }
+            return false
+        }
+
+        var links = Set<PrecreaseReport.Link>()
+        var pending: [(position: Int, target: String, key: String)] = []
+        for position in blanks.indices {
+            let name = finalName(blanks[position])
+            for key in blanks[position].env.keys.sorted() {
+                guard let value = blanks[position].env[key], let endpoint = Self.endpoint(in: value, key: key) else { continue }
+                var browser = Self.isBrowserFacing(key)
+                var target: String?
+                if positions[endpoint.host] != nil, endpoint.host != name {
+                    target = endpoint.host
+                    if browser {
+                        report.warnings.append("\(name).\(key) vise \(endpoint.host) : si le navigateur lit cette variable, utiliser l'adresse publiée sur le Mac (http://localhost:<port>)")
+                    }
+                } else if blanks[position].rewritesLocalhost, Self.loopbackHosts.contains(endpoint.host.lowercased()), let port = endpoint.port {
+                    let all = listeners[port] ?? []
+                    let others = all.filter { $0.position != position }
+                    // Le service lui-même écoute sur ce port, ou plusieurs candidats : on ne devine pas.
+                    guard others.count == 1, others.count == all.count, let listener = others.first else { continue }
+                    let targetName = finalName(blanks[listener.position])
+                    // L'adresse d'un front (origine CORS, URL de retour…) est celle que voit le navigateur.
+                    // Sauf variable explicitement interne (`FRONTEND_INTERNAL_URL`) : un appel de serveur à serveur.
+                    let segments = key.uppercased().split { $0 == "_" || $0 == "-" || $0 == "." }
+                    if segments.contains("INTERNAL") || segments.contains("SERVER") {
+                        browser = false
+                    } else if let framework = blanks[listener.position].fiber?.framework, Self.frontFrameworks.contains(framework) {
+                        browser = true
+                    }
+                    var rewritten = value
+                    if browser {
+                        if let published = listener.host, published != port, let range = endpoint.portRange {
+                            rewritten.replaceSubrange(range, with: String(published))
+                        }
+                    } else {
+                        // Le port d'abord (plus loin dans le texte), puis l'hôte : les positions restent justes.
+                        if listener.container != port, let range = endpoint.portRange {
+                            rewritten.replaceSubrange(range, with: String(listener.container))
+                        }
+                        rewritten.replaceSubrange(endpoint.hostRange, with: targetName)
+                    }
+                    if rewritten != value {
+                        blanks[position].env[key] = rewritten
+                        let destination = browser ? "localhost:\(listener.host ?? port), port publié de \(targetName)" : "\(targetName):\(listener.container)"
+                        report.inferred.append("\(name).\(key) : \(endpoint.host):\(port) → \(destination)")
+                    }
+                    target = targetName
+                }
+                guard let target else { continue }
+                links.insert(.init(from: name, to: target, variable: key, browser: browser))
+                if !browser { pending.append((position, target, key)) }
+            }
+        }
+        // Appel de serveur à serveur : la cible démarre d'abord, sauf dépendance circulaire. Un front
+        // dépend de son API plutôt que l'inverse : les dépendances vers un front passent en dernier.
+        func isFront(_ name: String) -> Bool {
+            positions[name].flatMap { blanks[$0].fiber?.framework }.map(Self.frontFrameworks.contains) ?? false
+        }
+        let ordered = pending.sorted {
+            (isFront($0.target) ? 1 : 0, $0.position, $0.key) < (isFront($1.target) ? 1 : 0, $1.position, $1.key)
+        }
+        for (position, target, key) in ordered {
+            let name = finalName(blanks[position])
+            guard !resolved(position).contains(target), !reaches(target, name) else { continue }
+            blanks[position].dependsOn.append("container/\(target)")
+            report.inferred.append("\(name) dépend de \(target) (\(key))")
+        }
+        report.links = links.sorted()
+    }
+
+    /// Architecture dans le rapport : pile d'un service construit, ou base et service d'infrastructure.
+    private func describe(_ blank: Blank, name: String, report: inout PrecreaseReport) {
+        if let fiber = blank.fiber, let build = blank.build {
+            let recipe: String
+            if build.inline != nil {
+                recipe = "Dockerfile généré (\(fiber.image))"
+            } else if DockerfileName.matches((blank.source as NSString).lastPathComponent) {
+                recipe = "Dockerfile du dépôt (\(blank.source))"
+            } else {
+                recipe = "Compose (\(blank.source))"
+            }
+            let published = blank.ports.lazy.compactMap { PortTab.parse(.string($0))?.first?.container }.first
+            report.stacks.append(.init(
+                service: name, repository: blank.repository, folder: fiber.folder, language: fiber.language.rawValue,
+                framework: fiber.framework, packageManager: fiber.packageManager, recipe: recipe,
+                command: build.inline != nil ? fiber.command : (blank.command ?? []),
+                port: build.inline != nil ? fiber.port : published, evidence: fiber.evidence
+            ))
+        }
+        if let image = blank.image, let kit = Kit.allCases.first(where: { $0.matches(image: image) }) {
+            let evidence = blank.inferred ? (Array(NSOrderedSet(array: kitEvidence[name] ?? [])) as? [String] ?? [])
+                : ["image \(image) (\(blank.repository)/\(blank.source))"]
+            report.datastores.append(.init(
+                service: name, kind: kit.rawValue, label: kit.label, image: image,
+                usedBy: Set(report.links.filter { $0.to == name }.map(\.from)).sorted(), inferred: blank.inferred, evidence: evidence
+            ))
+        }
+    }
+
     // MARK: Déductions
 
+    /// Services standard voulus par un flan : adresses, variables d'hôte et leurs voisines.
+    private static func kits(of blank: Blank) -> Set<Kit> {
+        Set(blank.links.values).union(blank.hostLinks.values).union(blank.credentialLinks.values.map(\.kit))
+    }
+
     private mutating func infer(_ blanks: inout [Blank], extraVolumes: inout Set<String>, taken: inout Set<String>, report: inout PrecreaseReport) throws {
-        let needed = Set(blanks.flatMap(\.links.values)).sorted()
+        let needed = Set(blanks.flatMap { Self.kits(of: $0) }).sorted()
         guard !needed.isEmpty else { return }
         for kit in needed {
             // Un service existant du même type (image postgres…) est réutilisé. S'il y en a plusieurs,
             // on préfère celui d'un fichier Compose d'infrastructure pure (aucun service construit,
             // comme un dépôt « infra locale » partagé), puis le premier ; les autres sont signalés.
-            let candidates = blanks.filter { !$0.links.values.contains(kit) && $0.image.map(kit.matches) == true }
+            let candidates = blanks.filter { !Self.kits(of: $0).contains(kit) && $0.image.map(kit.matches) == true }
             let scopes = Dictionary(grouping: blanks, by: \.scope)
             let infraScopes = Set(scopes.filter { _, members in
                 members.allSatisfy { $0.build == nil } && !members.allSatisfy(\.inferred)
@@ -301,58 +565,55 @@ struct Assembly {
                 target = Blank(name: name, repository: "", source: "déduit", scope: "déduit:\(name)", folder: ".")
                 target.image = kit.image
                 target.inferred = true
-                let volume = "\(name)-data"
-                target.volumeMounts[kit.dataPath] = volume
-                volumeNames[target.scope] = [volume: volume]
-                extraVolumes.insert(volume)
-                serviceNames[target.scope] = [name: name]
-                switch kit {
-                case .postgres:
-                    let password = ledger.register(variable: "POSTGRES_PASSWORD", value: nil, owner: name, usage: "\(name).env.POSTGRES_PASSWORD")
-                    target.env = ["POSTGRES_USER": "postgres", "POSTGRES_PASSWORD": "secret:\(password)", "POSTGRES_DB": "app"]
-                case .mysql:
-                    let password = ledger.register(variable: "MYSQL_ROOT_PASSWORD", value: nil, owner: name, usage: "\(name).env.MYSQL_ROOT_PASSWORD")
-                    target.env = ["MYSQL_ROOT_PASSWORD": "secret:\(password)", "MYSQL_DATABASE": "app"]
-                default:
-                    break
+                target.command = kit.command
+                if let dataPath = kit.dataPath {
+                    let volume = "\(name)-data"
+                    target.volumeMounts[dataPath] = volume
+                    volumeNames[target.scope] = [volume: volume]
+                    extraVolumes.insert(volume)
                 }
-                let users = blanks.filter { $0.links.values.contains(kit) }.flatMap { blank in
-                    blank.links.filter { $0.value == kit }.map { "\(finalName(blank)).\($0.key)" }
+                serviceNames[target.scope] = [name: name]
+                let ledger = ledger
+                target.env = kit.environment(host: name) { variable in
+                    "secret:" + ledger.register(variable: variable, value: nil, owner: name, usage: "\(name).env.\(variable)")
+                }
+                let users = blanks.filter { Self.kits(of: $0).contains(kit) }.flatMap { blank in
+                    let keys = blank.links.filter { $0.value == kit }.map(\.key) + blank.hostLinks.filter { $0.value == kit }.map(\.key)
+                    return keys.map { "\(finalName(blank)).\($0)" }
                 }.sorted()
                 report.inferred.append("\(name) (\(kit.image)) ajouté pour \(users.joined(separator: ", "))")
+                // Pourquoi ce service existe : dépendances des applications, variables d'exemple.
+                for blank in blanks where Self.kits(of: blank).contains(kit) {
+                    if let evidence = blank.fiber?.kits[kit] { kitEvidence[name, default: []].append(evidence) }
+                    let keys = blank.links.filter { $0.value == kit }.map(\.key) + blank.hostLinks.filter { $0.value == kit }.map(\.key)
+                    // La variable proposée pour une dépendance a déjà sa preuve ; les autres viennent de l'exemple.
+                    for key in keys.sorted() where blank.fiber?.kits[kit] == nil || key != kit.variable {
+                        kitEvidence[name, default: []].append("variable \(key)" + (blank.exampleFile.map { " (\(blank.repository)/\($0))" } ?? ""))
+                    }
+                }
                 blanks.append(target)
             }
             let host = finalName(target)
+            let secrets = Set(target.env.values.filter { $0.hasPrefix("secret:") })
             for index in blanks.indices {
-                for (key, linked) in blanks[index].links where linked == kit {
-                    blanks[index].env[key] = Self.url(kit, host: host, env: target.env)
-                    blanks[index].dependsOn.append("container/\(host)")
-                    for case let reference? in [target.env["POSTGRES_PASSWORD"], target.env["MYSQL_ROOT_PASSWORD"]] where reference.hasPrefix("secret:") {
+                var filled: [String: String] = [:]
+                for (key, linked) in blanks[index].links where linked == kit { filled[key] = kit.url(host: host, env: target.env) }
+                for (key, linked) in blanks[index].hostLinks where linked == kit { filled[key] = host }
+                for (key, link) in blanks[index].credentialLinks where link.kit == kit { filled[key] = kit.credential(link.role, env: target.env) }
+                guard !filled.isEmpty else { continue }
+                for (key, value) in filled {
+                    blanks[index].env[key] = value
+                    for reference in secrets where value.contains(reference) {
                         ledger.use(String(reference.dropFirst("secret:".count)), usage: "\(finalName(blanks[index])).env.\(key)")
                     }
                 }
+                blanks[index].dependsOn.append("container/\(host)")
             }
         }
     }
 
     static func url(_ kit: Kit, host: String, env: [String: String]) -> String {
-        switch kit {
-        case .postgres:
-            let user = env["POSTGRES_USER"] ?? "postgres"
-            let password = env["POSTGRES_PASSWORD"].map { ":\($0)" } ?? ""
-            return "postgres://\(user)\(password)@\(host):\(kit.port)/\(env["POSTGRES_DB"] ?? user)"
-        case .mysql:
-            let password = env["MYSQL_ROOT_PASSWORD"].map { ":\($0)" } ?? ""
-            return "mysql://root\(password)@\(host):\(kit.port)/\(env["MYSQL_DATABASE"] ?? "app")"
-        case .mongo:
-            return "mongodb://\(host):\(kit.port)/app"
-        case .redis:
-            return "redis://\(host):\(kit.port)"
-        case .rabbitmq:
-            let user = env["RABBITMQ_DEFAULT_USER"] ?? "guest"
-            let password = env["RABBITMQ_DEFAULT_PASS"] ?? "guest"
-            return "amqp://\(user):\(password)@\(host):\(kit.port)"
-        }
+        kit.url(host: host, env: env)
     }
 
     // MARK: Noms d'hôte

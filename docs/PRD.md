@@ -606,6 +606,8 @@ Les utilisateurs manipulent des notions familières de Git (branche, commit, mer
 | Couche d'exécution partagée ou propre à une branche | `Ply`, `PlyPlanner` | Le pli de papier : une épaisseur (*ply* : une couche) |
 | Environnement matérialisé (à venir) | `FoldedModel` | Le modèle plié, prêt à être exposé |
 | Snapshot de données | `Imprint` | L'empreinte laissée par le modèle |
+| Pile technique d'une application importée | `Fiber`, `FiberReader` | La fibre : ce dont le papier est fait |
+| Dockerfile généré à l'import | `Mould` | Le moule du papetier, qui donne sa forme à la feuille |
 
 ## 5. Stockage hybride
 

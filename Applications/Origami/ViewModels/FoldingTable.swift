@@ -30,12 +30,15 @@ enum Presentation: Identifiable {
     case interlock(source: String?)
     case compare
     case newRequest(source: String?)
-    /// Import de dépôts GitHub (monorepo ou multi-dépôts).
+    /// Import de dépôts (GitHub, Git ou dossiers du Mac ; monorepo ou multi-dépôts).
     case importRepositories
+    /// Import d'un dossier du Mac choisi dans le panneau d'ouverture.
+    case importFolder(String)
 
     var id: String {
         switch self {
         case .importRepositories: "importRepositories"
+        case .importFolder(let path): "importFolder-\(path)"
         case .newProject: "newProject"
         case .newFlap(let from): "newFlap-\(from ?? "")"
         case .editor(let flap): "editor-\(flap.id)"

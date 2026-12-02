@@ -51,7 +51,10 @@ struct Sidebar: View {
                     Text("Projets")
                     Spacer()
                     Menu {
-                        Button("Importer depuis GitHub…") { table.presentation = .importRepositories }
+                        Button("Importer un dossier…") {
+                            if let folder = ImportSheet.chooseFolder() { table.presentation = .importFolder(folder) }
+                        }
+                        Button("Importer depuis Git ou GitHub…") { table.presentation = .importRepositories }
                         Button("Projet vide…") { table.presentation = .newProject }
                     } label: { Image(systemName: "plus") }
                     .menuStyle(.borderlessButton)

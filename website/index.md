@@ -55,8 +55,8 @@ features:
     details: Volumes copie-à-l'écriture btrfs, branchés en moins d'une seconde. Instantanés liés aux commits, restore --with-data, diff de schéma Postgres dans les demandes de fusion.
     link: /concepts/branch-data
     linkText: Données par branche
-  - title: Import depuis GitHub
-    details: Monorepo ou multi-dépôts, Compose (overrides, profils) et Dockerfile. Ports en conflit réaffectés, une branche Git par service, schéma de connexion à la Railway.
+  - title: Import d'un dossier ou de GitHub
+    details: Compose, Dockerfile ou simple code (Node.js, Python, Go, Ruby, PHP, Java, Rust) — la pile est reconnue, un Dockerfile généré au besoin, bases et liens déduits. Monorepos, multi-dépôts, une branche Git par service, schéma de connexion à la Railway.
     link: /concepts/import
     linkText: Import et architecture
   - title: Agents IA

@@ -99,3 +99,12 @@ private func container(_ spec: [String: JSONValue]) -> CreasePattern {
     #expect(Ream.redactedRemote("https://a:b@c@github.com/x") == "https://github.com/x")
     #expect(Ream.redactedRemote("ssh://git@host:22/repo") == "ssh://host:22/repo")
 }
+
+@Test func buildRecipeKeepsAGeneratedDockerfile() throws {
+    let recipe = BuildRecipe(repository: "web", context: ".", dockerfile: "Dockerfile.origami", dockerfileInline: "FROM node:22-slim\n")
+    #expect(recipe.jsonValue.objectValue?["dockerfileInline"] == .string("FROM node:22-slim\n"))
+    #expect(try BuildRecipe(spec: .object(["build": recipe.jsonValue])) == recipe)
+    #expect(throws: OrigamiError.self) {
+        try container(["build": .object(["dockerfileInline": .string("")])]).validate()
+    }
+}

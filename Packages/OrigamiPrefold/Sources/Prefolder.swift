@@ -180,7 +180,8 @@ public struct Prefolder {
                 labels[PressPlan.sourceRepositoryLabel] = build.repository
                 if let sha = build.sha { labels[PressPlan.sourceSHALabel] = sha }
                 _ = try await engine.build(BuildRequest(context: build.context, dockerfile: build.dockerfile, tag: build.tag,
-                                                        args: build.args, target: build.target, labels: labels))
+                                                        args: build.args, target: build.target, labels: labels,
+                                                        dockerfileInline: build.dockerfileInline))
                 outcome.built.append(build.tag)
             } catch {
                 outcome.buildErrors[build.facetName] = error.localizedDescription

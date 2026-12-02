@@ -470,7 +470,7 @@ public enum PrecreaseError: Error, LocalizedError, Equatable {
         switch self {
         case .unreadable(let file, let reason): "\(file) : \(reason)"
         case .notADirectory(let path): "\(path) n'est pas un dossier"
-        case .nothingFound(let path): "aucun fichier Compose ni Dockerfile dans \(path)"
+        case .nothingFound(let path): "aucun fichier Compose, Dockerfile ni application reconnue (package.json, pyproject.toml, go.mod, Gemfile, composer.json, pom.xml, Cargo.toml) dans \(path)"
         }
     }
 }

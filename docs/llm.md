@@ -188,7 +188,7 @@ origami import ./mon-monorepo --ref mon-monorepo=main   # dossier local, constru
 origami analyze ./mon-monorepo --json                   # analyse seule, rien n'est créé
 ```
 
-L'analyse lit les fichiers Compose (y compris dans les sous-dossiers d'un monorepo) ou, à défaut, chaque `Dockerfile`, et ajoute les bases déduites des variables d'exemple (`DATABASE_URL` → postgres). Les valeurs sensibles deviennent des `secret:<nom>` à renseigner (`origami secret set`). Ensuite, un agent travaille sur le projet comme sur un autre : `show_config`, `project_graph`, branches, demandes de fusion. Changer `spec.build.source.ref` d'un service est un commit ordinaire.
+L'analyse lit les fichiers Compose (y compris dans les sous-dossiers d'un monorepo) ou, à défaut, chaque `Dockerfile` ; une application qui n'a ni l'un ni l'autre est reconnue par ses manifestes (`package.json`, `pyproject.toml`, `go.mod`, `Gemfile`, `composer.json`, `pom.xml`, `Cargo.toml`) et reçoit un Dockerfile généré, rangé dans `spec.build.dockerfileInline` (le dossier n'est jamais modifié). Les bases et services d'infrastructure sont déduits des variables d'exemple (`DATABASE_URL` → postgres, `DB_HOST`…) et des dépendances (`pg`, `ioredis`, `kafkajs`…). Le rapport JSON (`report.stacks`, `report.links`, `report.datastores`, `report.libraries`) décrit l'architecture comprise et ses preuves. Les valeurs sensibles deviennent des `secret:<nom>` à renseigner (`origami secret set`). Ensuite, un agent travaille sur le projet comme sur un autre : `show_config`, `project_graph`, branches, demandes de fusion. Changer `spec.build.source.ref` d'un service est un commit ordinaire.
 
 ### Test e2e d'une branche
 

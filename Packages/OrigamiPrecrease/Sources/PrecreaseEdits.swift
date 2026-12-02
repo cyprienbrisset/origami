@@ -99,6 +99,27 @@ extension Precrease {
         // Secrets : seuls restent ceux qu'un service conservé utilise encore.
         let used = Set(facets.flatMap { Self.secretNames(in: $0.spec ?? .null) })
         report.secrets = report.secrets.filter { used.contains($0.name) }
+        // Architecture : seulement les services conservés, sous leur nouveau nom.
+        report.stacks = report.stacks.compactMap { stack in
+            guard !edits.excluded.contains(stack.service) else { return nil }
+            var stack = stack
+            stack.service = renamed[stack.service] ?? stack.service
+            return stack
+        }
+        report.links = report.links.compactMap { link in
+            guard !edits.excluded.contains(link.from), !edits.excluded.contains(link.to) else { return nil }
+            var link = link
+            link.from = renamed[link.from] ?? link.from
+            link.to = renamed[link.to] ?? link.to
+            return link
+        }.sorted()
+        report.datastores = report.datastores.compactMap { store in
+            guard !edits.excluded.contains(store.service) else { return nil }
+            var store = store
+            store.service = renamed[store.service] ?? store.service
+            store.usedBy = store.usedBy.filter { !edits.excluded.contains($0) }.map { renamed[$0] ?? $0 }.sorted()
+            return store
+        }
         // Montages du Mac : seulement ceux des services conservés, sous leur nouveau nom.
         report.hostMounts = report.hostMounts.compactMap { mount in
             guard !edits.excluded.contains(mount.service) else { return nil }
