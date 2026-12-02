@@ -822,3 +822,22 @@ final class FakeDesk: WorkshopDesk, @unchecked Sendable {
     #expect(try await press.pruneNetworks() == ["origami-essai-main"])
     #expect(try await engine.networks().map(\.name) == ["origami-shop-main", "mine"])
 }
+
+@Test func secretsAreImportedFromTheVariablesThatUseThem() throws {
+    let sketch = Sketch(facets: [
+        FacetSketch(kind: .container, name: "api", spec: .object([
+            "image": .string("acme/api:1"),
+            "env": .object([
+                "DATABASE_URL": .string("postgres://app:secret:db-password@db:5432/app"),
+                "INTERNAL_API_SECRET": .string("secret:internal-api-secret"),
+                "ALIAS": .string("secret:jwt"),
+            ]),
+        ])),
+    ])
+    let pattern = try sketch.crease(kind: .full, previous: nil)
+    let file = ["INTERNAL_API_SECRET": "s2s", "DB_PASSWORD": "pg", "OTHER": "x"]
+    let plan = SecretImport.plan(for: [pattern], from: file)
+    // Variable qui l'utilise, sinon nom en majuscules ; jamais une variable sans rapport.
+    #expect(plan.values == ["internal-api-secret": "s2s", "db-password": "pg"])
+    #expect(plan.missing == ["jwt"])
+}

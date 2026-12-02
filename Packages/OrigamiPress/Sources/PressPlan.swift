@@ -160,6 +160,8 @@ public struct PressPlan: Sendable {
         }
 
         var missing = Set<String>()
+        // Secrets refusés à ce programme : erreur claire, plutôt que de les annoncer « à renseigner ».
+        try secrets.checkAccess(project: dns(project))
         var containers: [Container] = []
         var builds: [String: Build] = [:]
         for ply in plan.plies where ply.kind == .container {

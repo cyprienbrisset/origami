@@ -6,6 +6,7 @@ import OrigamiDomain
 import OrigamiEngine
 import OrigamiGit
 import OrigamiPress
+import OrigamiPrecrease
 
 /// Accès au moteur Origami et à la presse pour un projet.
 struct Pressroom {
@@ -285,7 +286,36 @@ struct CostCommand: ParsableCommand {
 }
 
 struct SecretCommand: ParsableCommand {
-    static let configuration = CommandConfiguration(commandName: "secret", abstract: "Gérer les secrets du projet (Keychain).", subcommands: [Set.self])
+    static let configuration = CommandConfiguration(commandName: "secret", abstract: "Gérer les secrets du projet (Keychain).", subcommands: [Set.self, Import.self])
+
+    struct Import: ParsableCommand {
+        static let configuration = CommandConfiguration(
+            abstract: "Renseigner d'un coup les secrets du projet depuis un fichier .env.",
+            discussion: """
+            Chaque secret référencé par une branche (secret:<nom>) prend la valeur de la variable qui \
+            l'utilise dans la configuration, sinon celle de son nom en majuscules (db-password → DB_PASSWORD). \
+            Aucune valeur n'est affichée ; les secrets absents du fichier sont listés.
+            """
+        )
+        @OptionGroup var workspace: Workspace
+        @Argument(help: "Fichier .env (KEY=valeur).") var file: String
+        @Flag(name: .customLong("dry-run"), help: "Lister ce qui serait renseigné, sans rien enregistrer.") var dryRun = false
+
+        func run() throws {
+            let (origamist, sheet) = try workspace.open()
+            let text = try String(contentsOfFile: (file as NSString).expandingTildeInPath, encoding: .utf8)
+            let values = Dictionary(Dotenv(parsing: text).entries.map { ($0.key, $0.value) }, uniquingKeysWith: { _, last in last })
+            let patterns = try origamist.portfolio.flaps(sheetID: sheet.id).map { try origamist.pattern(at: $0.name, in: sheet) }
+            let plan = SecretImport.plan(for: patterns, from: values)
+            let store = KeychainSecretStore()
+            for name in plan.values.keys.sorted() {
+                if !dryRun { try store.store(plan.values[name]!, project: PressPlan.dns(sheet.name), name: name) }
+                print(Style.green(dryRun ? "  · " : "  ✓ ") + name)
+            }
+            for name in plan.missing { print(Style.dim("  – \(name)  absent du fichier")) }
+            print("\(plan.values.count) secret(s) \(dryRun ? "à renseigner" : "renseigné(s)"), \(plan.missing.count) absent(s) du fichier.")
+        }
+    }
 
     struct Set: ParsableCommand {
         static let configuration = CommandConfiguration(

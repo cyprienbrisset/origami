@@ -166,3 +166,21 @@ printf '%s\n' "$DB_PASSWORD" | origami secret set db-password -p shop
 ```
 
 Une valeur vide est refusée. La valeur est rangée dans l'élément du trousseau du projet (service `dev.origami.vault`, compte `<projet>`) ; elle n'apparaît jamais dans le catalogue, les diffs ni l'audit. Voir [Secrets](/concepts/secrets).
+
+## origami secret import
+
+Renseigne d'un coup les secrets du projet depuis un fichier `.env`. Chaque secret référencé par une branche (`secret:<nom>`) prend la valeur de la variable qui l'utilise dans la configuration (`INTERNAL_API_SECRET=secret:internal-api-secret` → `INTERNAL_API_SECRET` du fichier), sinon celle de son nom en majuscules (`db-password` → `DB_PASSWORD`). Aucune valeur n'est affichée.
+
+```text
+USAGE: origami secret import [--portfolio <portfolio>] [--project <project>] <file> [--dry-run]
+```
+
+```text
+$ origami secret import ~/code/ws-local/.env
+  ✓ internal-api-secret
+  ✓ jwt-secret
+  – brevo-api-key  absent du fichier
+17 secret(s) renseigné(s), 8 absent(s) du fichier.
+```
+
+Si le trousseau refuse l'accès aux secrets à la commande utilisée (autre version d'`origami`, accès refusé dans la fenêtre du trousseau), `origami up` et les bacs à sable le disent clairement au lieu d'annoncer des secrets « à renseigner » : utilisez la commande de l'app (menu Origami › Installer la commande origami…).

@@ -7,6 +7,27 @@ import Security
 public protocol SecretStore: Sendable {
     func value(project: String, name: String) throws -> String?
     func store(_ value: String, project: String, name: String) throws
+    /// Lève `SecretAccessDenied` si les secrets du projet existent mais sont refusés à ce programme
+    /// (à distinguer de secrets simplement absents).
+    func checkAccess(project: String) throws
+}
+
+extension SecretStore {
+    public func checkAccess(project: String) throws {}
+}
+
+/// Le trousseau refuse les secrets d'un projet à ce programme : ils existent, mais ce programme
+/// n'est pas autorisé à les lire (autre version de la commande, accès refusé dans la fenêtre du trousseau).
+public struct SecretAccessDenied: Error, LocalizedError, Equatable {
+    public let project: String
+    public let status: Int32
+    public let program: String
+
+    public var errorDescription: String? {
+        "Le trousseau refuse l'accès aux secrets de « \(project) » à ce programme (\(program), code \(status)). "
+            + "Ils ne sont pas vides : utilisez la commande origami de l'app (menu Origami › Installer la commande origami…), "
+            + "ou autorisez ce programme quand le trousseau le demande."
+    }
 }
 
 /// Coffre adossé au Keychain de l'utilisateur : un seul élément par projet (mot de passe générique,
@@ -35,6 +56,10 @@ public struct KeychainSecretStore: SecretStore {
         return legacy
     }
 
+    public func checkAccess(project: String) throws {
+        _ = try VaultCache.shared.vault(project)
+    }
+
     public func store(_ value: String, project: String, name: String) throws {
         var vault = try VaultCache.shared.vault(project)
         vault[name] = value
@@ -55,6 +80,11 @@ public struct KeychainSecretStore: SecretStore {
         var result: CFTypeRef?
         let status = SecItemCopyMatching(request as CFDictionary, &result)
         if status == errSecItemNotFound { return [:] }
+        // Accès refusé (fenêtre refusée, autorisation impossible sans interface, programme non autorisé).
+        if [errSecAuthFailed, errSecInteractionNotAllowed, errSecUserCanceled, errSecNoAccessForItem].contains(status) {
+            throw SecretAccessDenied(project: project, status: status,
+                                     program: signedPath(of: nil)?.path ?? (CommandLine.arguments.first ?? "?"))
+        }
         guard status == errSecSuccess, let data = result as? Data else {
             throw OrigamiError.storage("lecture des secrets de « \(project) » dans le Keychain impossible (\(status))")
         }

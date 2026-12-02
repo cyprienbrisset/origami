@@ -69,6 +69,14 @@ macOS demande l'autorisation d'accès par élément et par programme. Un seul é
 
 Les secrets sont propres à un projet, et partagés par toutes ses branches. Les secrets de l'ancien format (un élément par secret, service `dev.origami.secrets.<projet>`) sont encore lus, puis recopiés dans l'élément du projet.
 
+## Renseigner les secrets d'un coup
+
+`origami secret import <fichier .env>` renseigne tous les secrets du projet depuis un fichier `.env` (par exemple celui d'un lanceur local existant) : chaque secret prend la valeur de la variable qui l'utilise dans la configuration, sinon celle de son nom en majuscules. Voir [origami secret import](/reference/run#origami-secret-import).
+
+## Secrets refusés à un programme
+
+Le trousseau n'autorise sans demande que l'app Origami et sa commande intégrée. Une autre version de la commande (compilée à part, par exemple) se voit refuser l'accès : Origami le dit (`Le trousseau refuse l'accès aux secrets de « shop » à ce programme…`) au lieu de présenter des secrets existants comme vides.
+
 ## Secrets manquants
 
 Avant de créer le moindre conteneur, `origami up` résout toutes les références. S'il en manque, rien ne démarre et toutes les valeurs absentes sont listées :
