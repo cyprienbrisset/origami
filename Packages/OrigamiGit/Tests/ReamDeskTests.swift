@@ -124,3 +124,57 @@ private func read(_ path: String) -> String? { try? String(contentsOfFile: path,
     #expect(references.first { $0.name == "feature/x" }?.matches("FEAT") == true)
     #expect(references.first { $0.name == "main" }?.matches("inconnu") == false)
 }
+
+// MARK: Sources de remplacement des bacs à sable
+
+private let recipe = BuildRecipe(repository: "app", ref: "main")
+
+@Test func aLocalUnpushedBranchIsResolvedWithoutFetch() throws {
+    let repo = try TwoBranches()
+    try repo.run("checkout", "-q", "-b", "local/only")
+    try repo.commit("app.txt", "version locale", "local")
+    try repo.run("checkout", "-q", "main")
+    let desk = repo.desk(fetch: false)
+    let sha = try desk.resolveLocal("local/only", in: repo.ream)
+    #expect(sha == (try repo.run("rev-parse", "local/only").trimmingCharacters(in: .whitespacesAndNewlines)))
+    // Abrégé aussi.
+    #expect(try desk.resolveLocal(String(sha.prefix(10)), in: repo.ream) == sha)
+    guard case .commit(let resolved) = try desk.sourceOverride(service: "api", recipe: recipe, value: "local/only", home: repo.base, directory: nil) else {
+        Issue.record("référence non résolue en commit")
+        return
+    }
+    #expect(resolved == sha)
+    do {
+        _ = try desk.sourceOverride(service: "api", recipe: recipe, value: "inconnue", home: repo.base, directory: nil)
+        Issue.record("référence inconnue acceptée")
+    } catch let error as SourceOverrideError {
+        #expect(error.kind == .refNotFound && !error.fix.isEmpty)
+    }
+}
+
+@Test func aFolderMustBeAnExistingDirectoryUnderHome() throws {
+    let repo = try TwoBranches()
+    let desk = repo.desk(fetch: false)
+    let copy = repo.base + "/wt"
+    try repo.run("worktree", "add", "-q", copy, "feature/x")
+    let accepted = try desk.sourceOverride(service: "api", recipe: recipe, value: copy, home: repo.base, directory: nil)
+    let real = URL(fileURLWithPath: copy).resolvingSymlinksInPath().path
+    #expect(accepted == .folder(real))
+    #expect(ReamDesk.sharesRepository(copy, with: repo.ream))
+    // Relatif : seulement avec un dossier courant (CLI), jamais pour un agent.
+    #expect(try desk.sourceOverride(service: "api", recipe: recipe, value: "./wt", home: repo.base, directory: repo.base) == .folder(real))
+    let other = repo.base + "/autre"
+    try FileManager.default.createDirectory(atPath: other, withIntermediateDirectories: true)
+    #expect(!ReamDesk.sharesRepository(other, with: repo.ream))
+    try FileManager.default.createSymbolicLink(atPath: repo.base + "/sortie", withDestinationPath: "/tmp")
+    for value in ["./wt", repo.base + "/wt/../wt", "/tmp", repo.base + "/sortie", repo.base + "/absent", repo.base + "/repo/app.txt"] {
+        do {
+            _ = try desk.sourceOverride(service: "api", recipe: recipe, value: value, home: repo.base, directory: nil)
+            Issue.record("dossier accepté : \(value)")
+        } catch let error as SourceOverrideError {
+            #expect(error.kind == .invalidFolder)
+        }
+    }
+    // Le dossier fourni n'est pas modifié.
+    #expect(try repo.run("status", "--porcelain", in: copy).isEmpty)
+}

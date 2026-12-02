@@ -1,0 +1,102 @@
+import Foundation
+import OrigamiBranching
+import OrigamiCore
+import OrigamiDomain
+import OrigamiPersistence
+import OrigamiPress
+import Testing
+@testable import origami
+
+/// Projet « shop » sans dépôt lié : api (image publiée) et web, qui reçoit un secret.
+private func catalog() throws -> (Origamist, Sheet) {
+    let origamist = Origamist(portfolio: try SQLitePortfolio(path: ":memory:"), actor: "agent:tests")
+    let sheet = try origamist.createSheet(named: "shop", kind: .full)
+    try origamist.crease(Sketch(facets: [
+        FacetSketch(kind: .container, name: "api", spec: .object(["image": .string("api:1")])),
+        FacetSketch(kind: .container, name: "web", spec: .object(["image": .string("web:1"),
+                                                                  "env": .object(["API_TOKEN": .string("secret:api-token")])])),
+    ]), on: "main", in: sheet, message: "init")
+    return (origamist, sheet)
+}
+
+private func call(_ server: MCPServer, _ name: String, _ arguments: String) async throws -> (text: String, isError: Bool) {
+    let line = #"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"\#(name)","arguments":\#(arguments)}}"#
+    let response = try #require(await server.handle(line))
+    let result = try #require(try CanonicalJSON.decode(JSONValue.self, from: Data(response.utf8)).objectValue?["result"]?.objectValue)
+    let text = result["content"]?.arrayValue?.first?.objectValue?["text"]?.stringValue ?? ""
+    return (text, result["isError"] == .bool(true))
+}
+
+struct SandboxSupportTests {
+    @Test func assignmentsAreServiceEqualsValue() throws {
+        #expect(try SandboxSupport.assignments(["api=/Users/moi/wt", "web=feature/x"], option: "--service")
+                == ["api": "/Users/moi/wt", "web": "feature/x"])
+        #expect(throws: SandboxProblem.self) { try SandboxSupport.assignments(["api"], option: "--service") }
+        #expect(throws: SandboxProblem.self) { try SandboxSupport.assignments(["api=a", "api=b"], option: "--service") }
+    }
+
+    @Test func onlyBuiltServicesCanTakeAnotherSource() throws {
+        let (origamist, sheet) = try catalog()
+        do {
+            _ = try SandboxSupport.prepare(origamist, sheet, ref: "main", SandboxSupport.Request(services: ["api": "/tmp"]))
+            Issue.record("service non construit accepté")
+        } catch let problem as SandboxProblem {
+            #expect(problem.kind == .invalidService)
+        }
+        do {
+            _ = try SandboxSupport.prepare(origamist, sheet, ref: "inconnue", SandboxSupport.Request())
+            Issue.record("référence inconnue acceptée")
+        } catch let problem as SandboxProblem {
+            #expect(problem.kind == .refNotFound)
+        }
+    }
+
+    @Test func anAgentReadsOnlyEnvFilesUnderHome() throws {
+        let outside = FileManager.default.temporaryDirectory.appendingPathComponent("origami-\(UUID().uuidString).env").path
+        try "API_TOKEN=t".write(toFile: outside, atomically: true, encoding: .utf8)
+        defer { try? FileManager.default.removeItem(atPath: outside) }
+        // Un humain (CLI) peut désigner n'importe quel fichier ; un agent, seulement sous son dossier personnel.
+        #expect(try SandboxSupport.dotenv(outside, agent: false) == ["API_TOKEN": "t"])
+        #expect(throws: SandboxProblem.self) { try SandboxSupport.dotenv(outside, agent: true) }
+        #expect(throws: SandboxProblem.self) { try SandboxSupport.dotenv("relatif.env", agent: true) }
+        #expect(throws: SandboxProblem.self) { try SandboxSupport.dotenv(SandboxSupport.home + "/../x.env", agent: true) }
+    }
+
+    @Test func importedSecretsGoToTheSandboxOnly() throws {
+        let (origamist, sheet) = try catalog()
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("origami-\(UUID().uuidString).env").path
+        try "API_TOKEN=valeur-du-fichier\nAUTRE=x".write(toFile: file, atomically: true, encoding: .utf8)
+        defer { try? FileManager.default.removeItem(atPath: file) }
+        let prepared = try SandboxSupport.prepare(origamist, sheet, ref: "main", SandboxSupport.Request(secretsFrom: file))
+        #expect(prepared.options.importedSecrets == ["api-token": "valeur-du-fichier"])
+        // Partiel : api seul n'a besoin d'aucun secret, rien n'est repris.
+        let partial = try SandboxSupport.prepare(origamist, sheet, ref: "main", SandboxSupport.Request(only: ["api"], secretsFrom: file))
+        #expect(partial.options.importedSecrets.isEmpty)
+    }
+
+    @Test func sandboxActionsAreAudited() throws {
+        let (origamist, sheet) = try catalog()
+        try origamist.recordSandbox("exec", in: sheet, ["id": "X", "service": "api", "command": "prisma"])
+        #expect(throws: OrigamiError.self) { try origamist.recordSandbox("anything", in: sheet, [:]) }
+        let event = try #require(try origamist.portfolio.auditEvents(sheetID: sheet.id).last)
+        #expect(event.action == "sandbox.exec" && event.actor == "agent:tests" && event.details["service"] == "api")
+    }
+
+    @Test func sandboxToolsAreListedWithTheirSchemas() async throws {
+        let (origamist, _) = try catalog()
+        let server = MCPServer(origamist: origamist)
+        let tools = Dictionary(uniqueKeysWithValues: MCPServer.tools.map { ($0.name, $0) })
+        #expect(Set(tools["sandbox_create"]?.properties.keys.map { $0 } ?? []) == ["project", "ref", "services", "only", "devSecrets", "secretsFrom"])
+        #expect(Set(tools["sandbox_check"]?.properties.keys.map { $0 } ?? []) == Set(tools["sandbox_create"]?.properties.keys.map { $0 } ?? []))
+        #expect(tools["sandbox_exec"]?.required == ["id", "service", "command"])
+        #expect(tools["sandbox_http"]?.required == ["id", "service", "method", "path"])
+        let httpProperties = Set(tools["sandbox_http"]?.properties.keys.map { $0 } ?? [])
+        #expect(httpProperties.isSuperset(of: ["internal", "user", "headers", "secretHeader"]))
+        // Un agent ne donne qu'un chemin absolu ; l'erreur est structurée.
+        let refused = try await call(server, "sandbox_check", #"{"project":"shop","services":{"web":"./wt"}}"#)
+        #expect(refused.isError)
+        let error = try CanonicalJSON.decode(JSONValue.self, from: Data(refused.text.utf8)).objectValue
+        #expect(error?["ok"] == .bool(false))
+        #expect(error?["error"]?.objectValue?["kind"] == .string("invalidService"))
+    }
+}

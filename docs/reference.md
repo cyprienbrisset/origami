@@ -175,7 +175,10 @@ Un `<commit>` vaut `{commit, id, lineage, message, author, kind, date, parents, 
 
 | Commande | Effet |
 |---|---|
-| `origami sandbox up [<réf>] [--with-data <branche>] [--json]` | Crée un bac à sable et renvoie ses URL ; `--with-data` part d'un instantané des volumes de la branche en marche, refusé si la configuration diffère de la sienne |
+| `origami sandbox up [<réf>] [--service <svc>=<dossier\|ref locale>…] [--only <svc>…] [--dev-secrets] [--secrets-from <.env>] [--with-data <branche>] [--json]` | Crée un bac à sable et renvoie ses URL ; `--service` construit un service depuis un dossier ou une branche locale non poussée ; `--only` réduit aux services cités et à leurs dépendances ; `--dev-secrets` génère les secrets absents du trousseau (propres au bac à sable) ; `--secrets-from` reprend ceux d'un `.env` ; `--with-data` part d'un instantané des volumes de la branche en marche, refusé si la configuration diffère de la sienne. Échec : code 1 et, avec `--json`, `{ok: false, error: {kind, message, details, fix}}` |
+| `origami sandbox check [<réf>] [mêmes options] [--json]` | Liste ce qui bloquerait `up` (secrets, références, dossiers, images), sans rien construire ni démarrer |
+| `origami sandbox exec <id> <service> [--timeout <s>] [--json] -- <commande…>` | Commande dans un service d'un bac à sable (sans shell), sortie bornée et expurgée des secrets |
+| `origami sandbox http <id> <service> <MÉTHODE> <chemin> [--header k=v…] [--body …] [--internal] [--secret-header h=<secret>] [--user-id …] [--user-roles …] [--json]` | Appel HTTP vers un service d'un bac à sable, en-têtes de confiance (`x-internal-secret`, `x-user-*`) ajoutés par Origami, réponse expurgée |
 | `origami sandbox list [--json]` | Liste les bacs à sable |
 | `origami sandbox down <id> \| --all` | Supprime un ou tous les bacs à sable |
 | `origami mcp` | Serveur MCP sur stdio ([llm.md](llm.md)) |

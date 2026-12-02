@@ -1,11 +1,11 @@
 ---
-description: Référence des 32 outils du serveur MCP d'Origami, avec leurs arguments, leurs résultats et des exemples d'appels.
+description: Référence des 35 outils du serveur MCP d'Origami, avec leurs arguments, leurs résultats et des exemples d'appels.
 outline: [2, 3]
 ---
 
 # Outils MCP
 
-Le serveur `origami mcp` expose 32 outils. Chacun s'appelle par `tools/call` et renvoie un texte JSON dans `content[0].text`. Cette page donne, pour chaque outil, ses arguments, la forme de son résultat et un exemple.
+Le serveur `origami mcp` expose 35 outils. Chacun s'appelle par `tools/call` et renvoie un texte JSON dans `content[0].text`. Cette page donne, pour chaque outil, ses arguments, la forme de son résultat et un exemple.
 
 ```json
 {"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"<outil>","arguments":{ … }}}
@@ -34,8 +34,11 @@ Dans les exemples ci-dessous, seul le contenu de `arguments` et le texte du rés
 | [`branch_sleep`](#branch-sleep) | `project`, `branches` | `{branches, frozen}` | oui |
 | [`branch_wake`](#branch-wake) | `project`, `branches?` | `{branches, thawed}` | oui |
 | [`branch_cost`](#branch-cost) | `project` | `{sampledAt, branches, ksm, zram, balloon, lastWakeMilliseconds}` | non (`null` sans relevé récent) |
-| [`sandbox_create`](#sandbox-create) | `project`, `ref?` | `{id, project, ref, services}` | oui |
+| [`sandbox_create`](#sandbox-create) | `project`, `ref?`, `services?`, `only?`, `devSecrets?`, `secretsFrom?` | `{id, project, ref, services, secrets?}` ; échec : `{ok: false, error}` | oui |
+| [`sandbox_check`](#sandbox-check) | mêmes arguments que `sandbox_create` | `{ok, services, secrets, builds, problems, notes}` | non (état des images inconnu sans moteur) |
 | [`sandbox_list`](#sandbox-list) | — | liste de bacs à sable | oui |
+| [`sandbox_exec`](#sandbox-exec) | `id`, `service`, `command`, `timeout?` | `{exitCode, stdout, stderr, truncated}` | oui |
+| [`sandbox_http`](#sandbox-http) | `id`, `service`, `method`, `path`, `headers?`, `body?`, `internal?`, `secretHeader?`, `user?`, `port?` | `{status, headers, body, truncated, url, added}` | oui |
 | [`sandbox_destroy`](#sandbox-destroy) | `id` | `{destroyed}` | oui |
 | [`snapshot_create`](#snapshot-create) | `project`, `branch`, `message?` | `{id, commit, branch, volumes, notes, …}` | oui |
 | [`snapshot_list`](#snapshot-list) | `project` | `[{id, commit, branch, volumes, exclusiveBytes, …}]` | non (taille `null` sans moteur) |
@@ -448,12 +451,16 @@ La restauration est inscrite au journal d'audit (`imprint.restore`) au nom de l'
 
 ### sandbox_create {#sandbox-create}
 
-Démarre une copie isolée d'une référence : réseau propre, volumes neufs, ports libres. Attend que tous les services tournent (240 s au plus) ; en cas d'échec, supprime tout ce qui a été créé.
+Démarre une copie isolée d'une référence : réseau propre, volumes neufs, ports libres. Attend que tous les services tournent (240 s au plus) ; en cas d'échec, supprime tout ce qui a été créé. Une tâche ponctuelle qui s'arrête avec le code 0 (`keycloak-init`, une migration) est « terminée » et ne fait pas échouer le bac à sable : seul un code non nul est un échec.
 
 | Argument | Type | Obligatoire | Défaut | Rôle |
 |---|---|---|---|---|
 | `project` | chaîne | oui | — | Projet |
 | `ref` | chaîne | non | branche active | Branche, tag ou commit |
+| `services` | objet | non | — | Service construit → source : chemin **absolu** d'un worktree du dépôt de ce service, ou référence Git **locale** (branche non poussée, tag, SHA), résolue sans `fetch`. Le dossier n'est jamais modifié |
+| `only` | liste | non | tous | Seulement ces services et leurs dépendances (`dependsOn` et services joints par leur environnement, transitivement) : seuls leurs secrets sont requis |
+| `devSecrets` | booléen | non | `false` | Générer les secrets **absents** du trousseau (ceux du trousseau sont gardés), propres au bac à sable et détruits avec lui |
+| `secretsFrom` | chaîne | non | — | Chemin absolu d'un fichier `.env` sous le dossier personnel : ses valeurs, par le nom du secret en majuscules (`db-password` ← `DB_PASSWORD`), servent à ce bac à sable seulement. Aucune valeur n'est renvoyée |
 
 ```json
 {"project":"shop","ref":"feature/checkout"}
@@ -465,15 +472,98 @@ Démarre une copie isolée d'une référence : réseau propre, volumes neufs, po
    {"container":"origami-shop-sandbox-f32c9c-db","name":"db","state":"running","urls":{}}]}
 ```
 
-Ici `urls` est un **objet** indexé par port du conteneur. Voir [Bacs à sable](/ai/sandboxes).
+Ici `urls` est un **objet** indexé par port du conteneur. Avec `devSecrets` ou `secretsFrom`, `secrets` donne la provenance de chaque secret (`keychain`, `imported`, `generated`) : des noms, jamais de valeur. Voir [Bacs à sable](/ai/sandboxes).
+
+En cas d'échec, l'erreur (`isError: true`) est un JSON structuré, avec les commandes qui règlent le problème :
+
+```json
+{"ok":false,"error":{"kind":"missingSecrets","message":"Secrets à renseigner avant de démarrer : api-token.",
+ "details":["api-token"],
+ "fix":["origami secret set api-token -p shop","origami secret import <fichier .env> -p shop",
+        "origami sandbox up feature/checkout -p shop --dev-secrets (valeurs jetables, propres au bac à sable)",
+        "origami sandbox up feature/checkout -p shop --secrets-from <fichier .env> (valeurs d'une stack existante, pour ce bac à sable seulement)"]}}
+```
+
+| `kind` | Cause | `fix` proposé |
+|---|---|---|
+| `missingSecrets` | secrets absents du trousseau | `origami secret set`, `origami secret import`, `devSecrets`, `secretsFrom` |
+| `accessDenied` | le trousseau refuse les secrets à ce programme | la commande `origami` de l'app, ou `devSecrets` |
+| `refNotFound` | branche absente du dépôt distant et du dépôt local | `git push -u origin <branche>`, ou `services: {svc: <ref locale>}` / `{svc: <worktree>}` |
+| `invalidFolder`, `invalidService`, `invalidOption`, `invalidConfiguration` | dossier, service, paramètre ou configuration refusés | — |
+| `buildFailed` | construction d'une image en échec | `origami build <réf>` |
+| `startFailed`, `timeout` | service sorti en erreur (journal expurgé dans `details`), ou démarrage trop long | `sandbox_check`, `only` |
+| `engine` | moteur arrêté | lancer l'app |
+
+### sandbox_check {#sandbox-check}
+
+Mêmes arguments que `sandbox_create`. Liste tout ce qui bloquerait sa création, **sans rien construire ni démarrer** : secrets absents ou refusés, références introuvables, dossiers invalides, services inconnus, images à construire.
+
+```json
+{"project":"shop","ref":"feature/checkout","only":["api"]}
+```
+```json
+{"ok":false,"project":"shop","ref":"feature/checkout","services":["api","db"],
+ "secrets":{"api-token":"missing","db-password":"keychain"},
+ "builds":[{"service":"api","tag":"origami/shop-api:3f9a1c2e4b5d-…","source":"3f9a1c2e4b5d","cached":false}],
+ "problems":[{"kind":"missingSecrets","message":"…","details":["api-token"],"fix":["origami secret set api-token -p shop","…"]}],
+ "notes":["Images à construire : api.","Ports publiés sur des ports libres du Mac : aucun conflit possible avec les branches en marche."]}
+```
+
+`secrets` vaut, pour chaque nom : `keychain`, `imported`, `generated`, `missing` ou `denied`. `cached` vaut `null` si le moteur ne répond pas.
 
 ### sandbox_list {#sandbox-list}
 
 Arguments : aucun. Renvoie un tableau de bacs à sable, chacun au format de `sandbox_create`.
 
+### sandbox_exec {#sandbox-exec}
+
+Exécute une commande dans un service d'un **bac à sable**, jamais dans les conteneurs des branches de l'utilisateur. Sans shell : passez `["sh", "-c", "…"]` pour en utiliser un. L'environnement du conteneur porte déjà ses secrets : migrations, seed, ou un appel interne avec `$INTERNAL_API_SECRET`.
+
+| Argument | Type | Obligatoire | Défaut | Rôle |
+|---|---|---|---|---|
+| `id` | chaîne | oui | — | Identifiant du bac à sable |
+| `service` | chaîne | oui | — | Service |
+| `command` | liste | oui | — | Commande et arguments |
+| `timeout` | entier | non | 120 | Délai en secondes (600 au plus) |
+
+```json
+{"id":"F32C9C9B-…","service":"api","command":["npx","prisma","migrate","deploy"]}
+```
+```json
+{"exitCode":0,"stdout":"3 migrations found…\nAll migrations have been successfully applied.","stderr":"","truncated":false}
+```
+
+Chaque flux est borné (32 000 caractères, la fin est gardée, `truncated: true`). Les valeurs secrètes des conteneurs du bac à sable, et leurs formes base64 et hexadécimale, sont remplacées par `•••`. Inscrit à l'audit (`sandbox.exec` : service, programme, code de sortie).
+
+### sandbox_http {#sandbox-http}
+
+Appel HTTP vers un service d'un bac à sable, par son port publié sur le Mac (redirections non suivies). Origami ajoute **lui-même** les en-têtes de confiance du projet : l'agent ne voit jamais leur valeur.
+
+| Argument | Type | Obligatoire | Rôle |
+|---|---|---|---|
+| `id`, `service` | chaîne | oui | Bac à sable et service |
+| `method` | chaîne | oui | `GET`, `POST`, `PUT`, `PATCH`, `DELETE`, `HEAD`, `OPTIONS` |
+| `path` | chaîne | oui | Chemin commençant par `/` (jamais une URL) |
+| `headers` | objet | non | En-têtes supplémentaires |
+| `body` | chaîne | non | Corps |
+| `internal` | booléen | non | Ajouter `x-internal-secret`, avec la valeur de la variable `INTERNAL_SECRET` ou `INTERNAL_API_SECRET` du service ciblé |
+| `secretHeader` | chaîne | non | `<en-tête>=<nom du secret>` : un autre en-tête, ou un autre secret de la configuration du bac à sable |
+| `user` | objet | non | Identité simulée : `{id, roles: [..], org, …}` → `x-user-id`, `x-user-roles` (séparés par des virgules), `x-user-org`… |
+| `port` | entier | non | Port du conteneur (défaut : le premier publié) |
+
+```json
+{"id":"F32C9C9B-…","service":"api","method":"GET","path":"/internal/users/42","internal":true,"user":{"id":"42","roles":["admin"]}}
+```
+```json
+{"status":200,"url":"http://localhost:32768/internal/users/42","added":["x-internal-secret","x-user-id","x-user-roles"],
+ "headers":{"content-type":"application/json"},"body":"{\"id\":\"42\"}","truncated":false}
+```
+
+Statut, en-têtes et corps (64 000 caractères au plus) sont expurgés des valeurs secrètes. Inscrit à l'audit (`sandbox.http` : service, méthode, chemin, statut).
+
 ### sandbox_destroy {#sandbox-destroy}
 
-Supprime un bac à sable : conteneurs, réseau et volumes.
+Supprime un bac à sable : conteneurs, réseau, volumes, et ses secrets générés ou repris.
 
 | Argument | Type | Obligatoire | Rôle |
 |---|---|---|---|

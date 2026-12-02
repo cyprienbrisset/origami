@@ -15,6 +15,13 @@ final class FakeEngine: ContainerEngine, @unchecked Sendable {
     var volumeList: [OrigamiEngine.Volume] = []
     var copies: [(String, String)] = []
     var pausedIDs = Set<String>()
+    /// Services (fin du nom) qui s'arrêtent dès leur démarrage, avec ce code de sortie.
+    var exitOnStart: [String: Int] = [:]
+    var exitCodes: [String: Int] = [:]
+    /// Ports publiés par service (fin du nom).
+    var publishedPorts: [String: [PublishedPort]] = [:]
+    /// Sortie des commandes exécutées.
+    var execStdout = ""
 
     func info() async throws -> EngineInfo { EngineInfo(product: "Test", version: "0", apiVersion: "0", os: "", architecture: "", cpus: 1, memory: 0, socketPath: socketPath) }
 
@@ -22,15 +29,22 @@ final class FakeEngine: ContainerEngine, @unchecked Sendable {
         lock.withLock {
             created.values.map { item in
                 let labels = (item.body.objectValue?["Labels"]?.objectValue ?? [:]).compactMapValues(\.stringValue)
+                let ports = publishedPorts.first { item.name.hasSuffix("-" + $0.key) }?.value ?? []
                 return OrigamiEngine.Container(id: item.id, name: item.name, image: item.body.objectValue?["Image"]?.stringValue ?? "",
                                                state: pausedIDs.contains(item.id) ? .paused : item.running ? .running : .exited,
-                                               status: "", labels: labels)
+                                               status: exitCodes[item.id].map { "Exited (\($0)) 1 second ago" } ?? "", ports: ports, labels: labels)
             }
         }
     }
 
     func start(container id: String) async throws {
-        lock.withLock { created[id]?.running = true }
+        lock.withLock {
+            if let name = created[id]?.name, let code = exitOnStart.first(where: { name.hasSuffix("-" + $0.key) })?.value {
+                exitCodes[id] = code
+            } else {
+                created[id]?.running = true
+            }
+        }
         // Conteneur de copie de volume : on note la copie.
         if let item = lock.withLock({ created[id] }), item.body.objectValue?["Labels"]?.objectValue?["dev.origami.helper"] != nil {
             let binds = (item.body.objectValue?["HostConfig"]?.objectValue?["Binds"]?.arrayValue ?? []).compactMap(\.stringValue)
@@ -59,7 +73,7 @@ final class FakeEngine: ContainerEngine, @unchecked Sendable {
     func exec(container id: String, command: [String], user: String?, maxOutput: Int, timeout: TimeInterval) async throws -> ExecOutcome {
         let name = lock.withLock { created[id]?.name ?? id }
         lock.withLock { execs.append((name, command)) }
-        let output = lock.withLock { command.first == "pg_dump" ? dumps[name] ?? "" : "" }
+        let output = lock.withLock { command.first == "pg_dump" ? dumps[name] ?? "" : execStdout }
         guard output.utf8.count <= maxOutput else { throw EngineError.api(500, "sortie trop volumineuse") }
         return ExecOutcome(exitCode: execExitCode, stdout: output, stderr: "")
     }
@@ -487,11 +501,11 @@ final class FakeDesk: WorkshopDesk, @unchecked Sendable {
                                              patterns: [main: pattern(api: "api:1")], secrets: secrets))
     let seeds = try await press.volumes(sheetID: sheet, flapID: main)
     let sandboxes = Sandboxes(engine: engine, desk: desk)
-    await #expect(throws: EngineError.self) {
+    await #expect(throws: SandboxProblem.self) {
         try await sandboxes.create(project: "shop", ref: "feature", pattern: pattern(api: "api:2"), secrets: secrets,
                                    seeds: seeds, admitted: pattern(api: "api:1"))
     }
-    await #expect(throws: EngineError.self) {
+    await #expect(throws: SandboxProblem.self) {
         try await sandboxes.create(project: "shop", ref: "main", pattern: pattern(api: "api:1"), secrets: secrets, seeds: seeds)
     }
     #expect(desk.commands("snapshot").isEmpty)

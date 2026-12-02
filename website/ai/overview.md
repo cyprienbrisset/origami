@@ -24,7 +24,7 @@ Origami donne à un agent IA, ou à un script de test, des environnements comple
 |---|---|---|
 | Comprendre un environnement | `list_projects`, `list_branches`, `show_config`, `history`, `diff` | `project list`, `branch`, `show`, `log`, `diff` |
 | Proposer un changement | `create_branch`, `commit_config`, `request_open` | `branch create`, `commit`, `request open` |
-| Tester une branche de bout en bout | `sandbox_create`, `sandbox_destroy`, `logs` | `sandbox up`, `sandbox down` |
+| Tester une branche de bout en bout | `sandbox_check`, `sandbox_create`, `sandbox_exec`, `sandbox_http`, `sandbox_destroy`, `logs` | `sandbox check`, `sandbox up`, `sandbox exec`, `sandbox http`, `sandbox down` |
 | Vérifier une demande de fusion | `request_test`, `request_show` | `request test`, `request show` |
 | Démarrer ou arrêter des branches | `start_branches`, `stop_branches` | `up`, `down` |
 | Endormir ou réveiller des branches | `branch_sleep`, `branch_wake`, `branch_cost` | `sleep`, `wake`, `cost` |

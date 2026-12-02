@@ -40,6 +40,22 @@ BASE_URL="$API" npx playwright test
 | `.urls["80/tcp"]` | La clé est le port **du conteneur** déclaré dans `ports` ; la valeur, l'adresse sur le Mac |
 | Boucle `curl` | `running` ne veut pas dire prêt : on attend que `/health` réponde, 30 s au plus |
 
+## Sans tous les secrets, depuis un worktree
+
+Sur un poste où le trousseau n'a pas tous les secrets, ou pour tester une branche pas encore poussée :
+
+```sh
+origami sandbox check -p shop "$REF" --dev-secrets --only api --json   # ce qui bloquerait, sans rien démarrer
+SANDBOX=$(origami sandbox up -p shop "$REF" --dev-secrets --only api \
+          --service api="$PWD" --json) || { echo "$SANDBOX" | jq .error; exit 1; }
+ID=$(echo "$SANDBOX" | jq -r .id)
+trap 'origami sandbox down "$ID"' EXIT
+origami sandbox exec "$ID" api -- npx prisma migrate deploy   # base prête
+origami sandbox http "$ID" api GET /internal/health --internal
+```
+
+En cas d'échec, `sandbox up --json` sort avec un code non nul et écrit `{"ok": false, "error": {kind, message, details, fix}}` : `fix` donne les commandes qui règlent le problème. Voir [Bacs à sable](/ai/sandboxes#construire-depuis-un-dossier-ou-une-branche-locale).
+
 ## Un test Playwright minimal
 
 `playwright.config.ts` lit l'URL fournie par le script :

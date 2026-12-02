@@ -65,6 +65,15 @@ public protocol SourceDesk: Sendable {
     ///   - repository: nom du dépôt (nil : l'unique dépôt du projet) ;
     ///   - ref: branche, tag ou SHA (nil : le dossier de travail, tel qu'il est).
     func checkout(repository: String?, ref: String?) throws -> SourceCheckout
+    /// Même chose pour la construction d'un service précis : un bac à sable peut construire un
+    /// service depuis un autre dossier ou un autre commit (voir `OverlaySourceDesk`).
+    func checkout(repository: String?, ref: String?, service: String) throws -> SourceCheckout
+}
+
+extension SourceDesk {
+    public func checkout(repository: String?, ref: String?, service: String) throws -> SourceCheckout {
+        try checkout(repository: repository, ref: ref)
+    }
 }
 
 /// Contenu d'un dépôt prêt pour une construction.

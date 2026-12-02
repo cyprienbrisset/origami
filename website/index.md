@@ -56,7 +56,7 @@ features:
     link: /concepts/import
     linkText: Import et architecture
   - title: Bacs à sable pour les agents IA
-    details: Serveur MCP à 32 outils, une copie isolée de n'importe quelle branche en un appel, garde-fous appliqués par le serveur, chaque action signée agent:&lt;nom&gt; dans l'historique.
+    details: Serveur MCP à 35 outils, une copie isolée de n'importe quelle branche en un appel, garde-fous appliqués par le serveur, chaque action signée agent:&lt;nom&gt; dans l'historique.
     link: /ai/mcp
     linkText: Serveur MCP
   - title: Moteur autonome et rapide
