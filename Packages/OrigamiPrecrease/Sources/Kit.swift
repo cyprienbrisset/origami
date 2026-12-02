@@ -233,8 +233,10 @@ enum Kit: String, CaseIterable, Comparable, Codable, Sendable {
         }
     }
 
-    /// Adresse du service pour une application (`postgres://postgres:secret:…@postgres:5432/app`).
-    func url(host: String, env: [String: String]) -> String {
+    /// Adresse du service pour une application (`postgres://postgres:secret:…@postgres:5432/app`),
+    /// avec les identifiants du service quand il en exige (`--requirepass` d'un Redis ou d'un Valkey,
+    /// utilisateur racine d'un MongoDB).
+    func url(host: String, env: [String: String], command: [String] = []) -> String {
         switch self {
         case .postgres:
             let user = env["POSTGRES_USER"] ?? "postgres"
@@ -244,9 +246,17 @@ enum Kit: String, CaseIterable, Comparable, Codable, Sendable {
             let password = env["MYSQL_ROOT_PASSWORD"].map { ":\($0)" } ?? ""
             return "mysql://root\(password)@\(host):\(port)/\(env["MYSQL_DATABASE"] ?? "app")"
         case .mongo:
-            return "mongodb://\(host):\(port)/app"
+            guard let user = env["MONGO_INITDB_ROOT_USERNAME"], let password = env["MONGO_INITDB_ROOT_PASSWORD"] else {
+                return "mongodb://\(host):\(port)/app"
+            }
+            return "mongodb://\(user):\(password)@\(host):\(port)/app?authSource=admin"
         case .redis:
-            return "redis://\(host):\(port)"
+            let words = command.flatMap { $0.split(whereSeparator: \.isWhitespace).map(String.init) }
+            let required = words.firstIndex(of: "--requirepass").flatMap { words.indices.contains($0 + 1) ? words[$0 + 1] : nil }
+            guard let password = env["REDIS_PASSWORD"] ?? env["VALKEY_PASSWORD"] ?? required, !password.isEmpty else {
+                return "redis://\(host):\(port)"
+            }
+            return "redis://:\(password)@\(host):\(port)"
         case .rabbitmq:
             let user = env["RABBITMQ_DEFAULT_USER"] ?? "guest"
             let password = env["RABBITMQ_DEFAULT_PASS"] ?? "guest"

@@ -20,6 +20,7 @@ public enum Precreaser {
 
         var seenNames = Set<String>()
         var surveys: [String: FiberSurvey] = [:]
+        let stocksByName = Dictionary(stocks.map { ($0.name, $0) }, uniquingKeysWith: { first, _ in first })
         for stock in stocks {
             var isDirectory: ObjCBool = false
             guard FileManager.default.fileExists(atPath: stock.root, isDirectory: &isDirectory), isDirectory.boolValue else {
@@ -110,6 +111,14 @@ public enum Precreaser {
                       let survey = surveys[repository] else { continue }
                 sets[index].blanks[position].fiber = survey.fiber(at: build.context)
                     ?? survey.fiber(at: build.context.joined(build.dockerfile).folder)
+            }
+            // Variables du fichier d'exemple du dépôt construit que le Compose ne définit pas.
+            for position in sets[index].blanks.indices {
+                guard let build = sets[index].blanks[position].build, build.inline == nil,
+                      sets[index].blanks[position].source.hasSuffix(".yml") || sets[index].blanks[position].source.hasSuffix(".yaml"),
+                      let home = stocksByName[build.repository ?? sets[index].blanks[position].repository] else { continue }
+                try ExampleEnvironment.complete(stock: home, folder: build.context, into: &sets[index].blanks[position],
+                                                ledger: ledger, report: &report)
             }
             sets[index].blanks.removeAll { blank in
                 guard let build = blank.build, build.repository == nil, blank.source == build.context.joined(build.dockerfile),
@@ -635,10 +644,24 @@ struct Assembly {
                 blanks.append(target)
             }
             let host = finalName(target)
-            let secrets = Set(target.env.values.filter { $0.hasPrefix("secret:") })
+            // Mot de passe d'un Redis ou d'un Valkey : sa commande (`--requirepass`), sinon son
+            // healthcheck (`valkey-cli -a …`) quand il est dans un fichier de configuration monté.
+            var command = target.command ?? []
+            if kit == .redis, let test = target.healthcheck?.objectValue?["test"]?.arrayValue?.compactMap(\.stringValue),
+               test.contains(where: { $0.hasSuffix("redis-cli") || $0.hasSuffix("valkey-cli") }),
+               let flag = test.firstIndex(of: "-a"), test.indices.contains(flag + 1) {
+                command += ["--requirepass", test[flag + 1]]
+            }
+            let secrets = Set(target.env.values.filter { $0.hasPrefix("secret:") }
+                + command.flatMap { $0.split(whereSeparator: \.isWhitespace).map(String.init) }.filter { $0.hasPrefix("secret:") })
             for index in blanks.indices {
                 var filled: [String: String] = [:]
-                for (key, linked) in blanks[index].links where linked == kit { filled[key] = kit.url(host: host, env: target.env) }
+                for (key, linked) in blanks[index].links where linked == kit {
+                    // Un mot de passe lu en clair (healthcheck) n'est jamais copié : référence de secret.
+                    let url = kit.url(host: host, env: target.env, command: command)
+                    filled[key] = kit != .redis || url.contains("secret:") ? url
+                        : ledger.scrub(url, variable: key, owner: finalName(blanks[index]), usage: "\(finalName(blanks[index])).env.\(key)")
+                }
                 for (key, linked) in blanks[index].hostLinks where linked == kit { filled[key] = host }
                 for (key, link) in blanks[index].credentialLinks where link.kit == kit { filled[key] = kit.credential(link.role, env: target.env) }
                 guard !filled.isEmpty else { continue }

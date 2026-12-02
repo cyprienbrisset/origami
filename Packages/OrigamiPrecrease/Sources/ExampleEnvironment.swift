@@ -8,7 +8,7 @@ enum ExampleEnvironment {
     static let names = [".env.example", ".env.sample", ".env.dist", ".env.template", ".env"]
 
     /// Fichier d'exemple le plus proche : dossier du service, puis ses parents jusqu'à la racine.
-    static func nearest(in stock: PaperStock, from folder: String) throws -> (file: String, values: Dotenv)? {
+    static func nearest(in stock: PaperStock, from folder: String, names: [String] = names) throws -> (file: String, values: Dotenv)? {
         var directory = folder
         while true {
             for name in names {
@@ -54,6 +54,42 @@ enum ExampleEnvironment {
         blank.exampleFile = example.file
         report.inferred.append("\(stock.name)/\(example.file) : variables reprises pour \(blank.name)")
         return values
+    }
+
+    /// Complète l'environnement d'un service de Compose construit depuis un dépôt : les variables du
+    /// fichier d'exemple de ce dépôt que le Compose ne définit pas (un Compose local en retard sur le
+    /// code : le service refuserait de démarrer sans elles). Le Compose garde toujours la main ; une
+    /// valeur sensible devient une référence de secret, l'adresse d'une base est reliée au service du
+    /// projet, une autre adresse locale (`localhost`) n'est pas reprise. Renvoie les variables ajoutées.
+    @discardableResult
+    static func complete(stock: PaperStock, folder: String, into blank: inout Blank, ledger: SecretLedger,
+                         report: inout PrecreaseReport) throws -> [String] {
+        // Fichiers d'exemple seulement : un `.env` réel sert à l'interpolation du Compose, pas aux conteneurs.
+        guard let example = try nearest(in: stock, from: folder, names: names.filter { $0 != ".env" }) else { return [] }
+        let defined = Set(blank.env.keys).union(blank.links.keys).union(blank.hostLinks.keys).union(blank.credentialLinks.keys)
+        var added: [String] = []
+        for (key, value) in example.values.entries where !defined.contains(key) {
+            // Adresse d'une base ou d'un cache (`VALKEY_URL=redis://localhost:6379`) : reliée au service
+            // du projet, comme pour un dépôt sans Compose ; une autre adresse locale n'est pas reprise.
+            if let kit = Kit.wanted(key: key, value: value, preferred: []) {
+                blank.links[key] = kit
+                added.append(key)
+                continue
+            }
+            let lower = value.lowercased()
+            guard !lower.contains("localhost"), !lower.contains("127.0.0.1") else { continue }
+            let usage = "\(blank.name).env.\(key)"
+            if Watermark.isSecret(key, value: value) {
+                blank.env[key] = "secret:\(ledger.register(variable: key, value: value, owner: blank.name, usage: usage))"
+            } else {
+                blank.env[key] = ledger.scrub(value, variable: key, owner: blank.name, usage: usage)
+            }
+            added.append(key)
+        }
+        if !added.isEmpty {
+            report.inferred.append("\(stock.name)/\(example.file) : \(added.count) variable(s) absente(s) du Compose reprise(s) pour \(blank.name)")
+        }
+        return added
     }
 
     /// Services annoncés par les dépendances (`pg`, `ioredis`…) sans variable d'adresse dans

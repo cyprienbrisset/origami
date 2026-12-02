@@ -256,3 +256,15 @@ Certaines équipes rangent leur stack dans un dépôt d'outils : un Compose pour
 origami import ~/code/ws-tools-local ~/code/ws-front-wakastart ~/code/ws-serv-token … \
   --project wakastart --compose ws-tools-local=docker-compose.apps-only.yaml
 ```
+
+## Compose en retard sur le code
+
+Un Compose local vieillit plus vite que le code : un service finit par exiger une variable que le Compose ne lui donne pas, et refuse de démarrer. Quand un service de Compose est construit depuis un dépôt, Origami complète son environnement avec le fichier d'exemple de ce dépôt (`.env.example`, `.env.sample`…) :
+
+- seules les variables **absentes** du Compose sont ajoutées : le Compose garde toujours la main ;
+- une valeur sensible devient une référence `secret:<nom>`, jamais copiée ;
+- l'adresse d'une base ou d'un cache (`VALKEY_URL=redis://localhost:6379`) est reliée au service du projet, avec ses identifiants (mot de passe d'un Redis ou d'un Valkey lu dans sa commande ou son healthcheck, utilisateur racine d'un MongoDB), eux aussi en références de secrets ;
+- une autre adresse locale (`localhost`) n'est pas reprise : elle ne désignerait pas le bon conteneur ;
+- un `.env` réel n'est jamais lu pour cela : il sert à l'interpolation du Compose.
+
+Le rapport le signale (`variable(s) absente(s) du Compose reprise(s) pour <service>`). Une clé d'API facultative laissée vide dans l'exemple s'assume avec `origami secret set <nom> --empty`.

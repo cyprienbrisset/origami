@@ -828,3 +828,60 @@ extension JSONValue: ExpressibleByStringLiteral, ExpressibleByBooleanLiteral {
     #expect(env?["KEYCLOAK_CLIENT_SECRET"] == .string(""))
     #expect(env?["JWT_SECRET"] == .string("secret:jwt-secret"))
 }
+
+@Test func composeServicesGainTheVariablesOfTheirRepositoryExample() throws {
+    // Compose local en retard sur le code : le service exige des variables que seul son .env.example déclare.
+    let base = FileManager.default.temporaryDirectory.appendingPathComponent("origami-complete-\(UUID().uuidString)").path
+    defer { try? FileManager.default.removeItem(atPath: base) }
+    let files = [
+        "tools/docker-compose.yml": "services:\n  audit:\n    build: ../audit\n    environment:\n      - PORT=3006\n",
+        "audit/Dockerfile": "FROM node:22-alpine\n",
+        "audit/.env.example": "PORT=9999\nAUDIT_INTEGRITY_KEY=exemple-de-cle-integrite\nTHROTTLE_SHORT_TTL=1000\nMONGODB_URL=mongodb://localhost:27017/audit\nPUBLIC_URL=http://localhost:3006\n",
+        "audit/.env": "AUDIT_INTEGRITY_KEY=vraie-valeur-locale\n",
+    ]
+    for (path, content) in files {
+        let full = base + "/" + path
+        try FileManager.default.createDirectory(atPath: (full as NSString).deletingLastPathComponent, withIntermediateDirectories: true)
+        try content.write(toFile: full, atomically: true, encoding: .utf8)
+    }
+    let analysis = try Precreaser.analyze([PaperStock(name: "tools", root: base + "/tools"), PaperStock(name: "audit", root: base + "/audit")])
+    let env = try #require(analysis.sketch.facets.first { $0.name == "audit" }?.spec?.objectValue?["env"]?.objectValue)
+    #expect(env["PORT"] == .string("3006"))                                  // le Compose garde la main
+    #expect(env["THROTTLE_SHORT_TTL"] == .string("1000"))                    // ajoutée
+    #expect(env["AUDIT_INTEGRITY_KEY"] == .string("secret:audit-integrity-key")) // valeur jamais copiée
+    #expect(env["PUBLIC_URL"] == nil)                                        // adresse locale non reprise
+    // L'adresse de la base est reliée à un service MongoDB du projet (ajouté au besoin).
+    #expect(env["MONGODB_URL"]?.stringValue?.contains("localhost") == false)
+}
+
+@Test func linkedCachesAndMongoCarryTheCredentialsTheyRequire() {
+    #expect(Kit.redis.url(host: "valkey", env: [:], command: ["valkey-server", "--requirepass", "secret:valkey-password"])
+            == "redis://:secret:valkey-password@valkey:6379")
+    #expect(Kit.redis.url(host: "valkey", env: [:], command: ["sh -c 'valkey-server --requirepass secret:x --port 6379'"])
+            == "redis://:secret:x@valkey:6379")
+    #expect(Kit.redis.url(host: "cache", env: [:]) == "redis://cache:6379")
+    #expect(Kit.mongo.url(host: "mongodb", env: ["MONGO_INITDB_ROOT_USERNAME": "admin", "MONGO_INITDB_ROOT_PASSWORD": "secret:mongo"])
+            == "mongodb://admin:secret:mongo@mongodb:27017/app?authSource=admin")
+}
+
+@Test func aValkeyPasswordReadFromItsHealthcheckIsNeverCopied() throws {
+    let base = FileManager.default.temporaryDirectory.appendingPathComponent("origami-valkey-\(UUID().uuidString)").path
+    defer { try? FileManager.default.removeItem(atPath: base) }
+    try FileManager.default.createDirectory(atPath: base + "/api", withIntermediateDirectories: true)
+    try """
+    services:
+      valkey:
+        image: valkey/valkey:7.2-alpine
+        command: valkey-server /etc/valkey/valkey.conf
+        healthcheck:
+          test: ["CMD", "valkey-cli", "-a", "mot-de-passe-valkey", "ping"]
+      api:
+        build: ./api
+    """.write(toFile: base + "/compose.yaml", atomically: true, encoding: .utf8)
+    try "FROM node:22-alpine\n".write(toFile: base + "/api/Dockerfile", atomically: true, encoding: .utf8)
+    try "VALKEY_URL=redis://localhost:6379\n".write(toFile: base + "/api/.env.example", atomically: true, encoding: .utf8)
+    let analysis = try Precreaser.analyze([PaperStock(name: "shop", root: base)])
+    let url = try #require(analysis.sketch.facets.first { $0.name == "api" }?.spec?.objectValue?["env"]?.objectValue?["VALKEY_URL"]?.stringValue)
+    #expect(url.hasPrefix("redis://:secret:") && url.hasSuffix("@valkey:6379"))
+    #expect(!url.contains("mot-de-passe-valkey"))
+}

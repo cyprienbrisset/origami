@@ -134,14 +134,15 @@ USAGE: origami wake [--portfolio <portfolio>] [--project <project>] [<branches> 
 Enregistre la valeur d'un secret du projet dans le trousseau macOS.
 
 ```text
-USAGE: origami secret set [--portfolio <portfolio>] [--project <project>] <name>
+USAGE: origami secret set [--portfolio <portfolio>] [--project <project>] <name> [--empty]
 ```
 
 | Argument | Rôle |
 |---|---|
 | `<name>` | Nom du secret, tel qu'il est référencé dans la configuration (`secret:<nom>`) |
+| `--empty` | Enregistrer une valeur vide, assumée (clé d'API facultative en local) ; sans cette option, une valeur vide est refusée |
 
-Dans un terminal, la valeur est demandée sans écho ; sinon elle est lue sur la première ligne de l'entrée standard.
+Dans un terminal, la valeur est demandée sans écho ; sinon toute l'entrée standard est lue (une clé PEM sur plusieurs lignes passe entière), dernier saut de ligne retiré.
 
 ```bash
 origami secret set db-password

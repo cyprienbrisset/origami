@@ -231,19 +231,26 @@ struct SecretCommand: ParsableCommand {
     static let configuration = CommandConfiguration(commandName: "secret", abstract: "Gérer les secrets du projet (Keychain).", subcommands: [Set.self])
 
     struct Set: ParsableCommand {
-        static let configuration = CommandConfiguration(abstract: "Enregistrer la valeur d'un secret (lue sans écho, ou sur l'entrée standard).")
+        static let configuration = CommandConfiguration(
+            abstract: "Enregistrer la valeur d'un secret (lue sans écho, ou sur l'entrée standard).",
+            discussion: "Sur l'entrée standard, toute l'entrée est lue (clé PEM sur plusieurs lignes) ; le dernier saut de ligne est retiré."
+        )
         @OptionGroup var workspace: Workspace
         @Argument var name: String
+        @Flag(name: .long, help: "Enregistrer une valeur vide, assumée (clé d'API facultative en local).") var empty = false
 
         func run() throws {
             let (_, sheet) = try workspace.open()
-            let value: String
-            if isatty(STDIN_FILENO) != 0 {
+            var value = ""
+            if empty {
+                value = ""
+            } else if isatty(STDIN_FILENO) != 0 {
                 value = String(cString: getpass("Valeur de « \(name) » : "))
             } else {
-                value = readLine(strippingNewline: true) ?? ""
+                value = String(decoding: FileHandle.standardInput.readDataToEndOfFile(), as: UTF8.self)
+                if value.hasSuffix("\r\n") { value.removeLast(2) } else if value.hasSuffix("\n") { value.removeLast() }
             }
-            guard !value.isEmpty else { throw ValidationError("Valeur vide.") }
+            guard empty || !value.isEmpty else { throw ValidationError("Valeur vide (pour l'assumer : --empty).") }
             try KeychainSecretStore().store(value, project: PressPlan.dns(sheet.name), name: name)
             print("Secret « \(name) » enregistré dans le Keychain.")
         }
