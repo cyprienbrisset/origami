@@ -52,18 +52,18 @@ La CLI `origami`, l'app et le serveur MCP détectent le moteur par la présence 
 
 ## Le système invité
 
-`scripts/build-guest.sh` télécharge le noyau et le système de base d'Alpine 3.22, vérifie leurs empreintes SHA-256, y ajoute les outils d'Origami compilés en Go (`origami-ksm-exec`, `origami-runc`) et produit `~/.origami/guest/vmlinuz` et `~/.origami/guest/initramfs`. Au démarrage, un `/init` maison copie le système dans un tmpfs, puis lance les services :
+`scripts/build-guest.sh` télécharge le noyau et le système de base d'Alpine 3.22, vérifie leurs empreintes SHA-256, y ajoute les outils d'Origami compilés en Go (`origami-ksm-exec`, `origami-runc`) et produit `~/.origami/guest/vmlinuz` et `~/.origami/guest/initramfs`. Au premier démarrage d'une image invitée, un `/init` maison extrait le système de base dans un tmpfs et `boot.sh` installe les paquets (Docker, socat, iptables, btrfs-progs, squashfs-tools…), puis construit en fond une **image squashfs du système complet** sur le disque de données (`/var/lib/origami/rootfs-<empreinte>.sqfs`, mode 600). Les démarrages suivants s'en servent comme racine en lecture seule, avec une surcouche en mémoire : rien à extraire ni à installer, et un binaire n'est lu (et gardé en mémoire) que s'il sert. Une nouvelle image invitée avec une autre liste de paquets (`etc/origami/packages`) ou une autre version d'Alpine refait l'image. Puis BusyBox init lance les services :
 
 | Service | Rôle |
 |---|---|
-| `boot.sh` | réseau (DHCP), disque de données ext4 (formaté au premier démarrage), partage virtiofs du dossier personnel, KSM |
+| `boot.sh` | réseau (DHCP), disque de données ext4 (formaté au premier démarrage), partage virtiofs du dossier personnel, KSM ; les étapes indépendantes (DHCP, modules de Docker et de btrfs) tournent en parallèle |
 | `dockerd.sh` | Docker, avec `origami-runc` comme runtime par défaut |
 | `relay.sh` | API Docker exposée sur vsock 2375 |
 | `control.sh` | vsock 2377 : une connexion demande l'arrêt propre |
 | `forward.sh` | relais des ports publiés sur vsock 2378 |
 | `stats.sh` | compteurs mémoire sur vsock 2379 |
 
-Les paquets (Docker, socat, iptables, btrfs-progs…) sont installés au premier démarrage d'une image invitée, puis leurs fichiers sont gardés dans une archive non compressée sur le disque de données (`/var/lib/origami/packages-<empreinte>.tar`) : les démarrages suivants l'extraient au lieu de décompresser les paquets. Une nouvelle image (autre liste de paquets ou autre version d'Alpine) refait l'archive. Les conteneurs d'une branche démarrent en parallèle dès que leurs dépendances sont démarrées (et saines, si elles ont un healthcheck). Chaque étape du démarrage est horodatée dans la console (`origami-engine console`) : sur un Mac Intel, l'invité est prêt en ≈ 3,4 s et l'API Docker répond en ≈ 8 s après le lancement du moteur.
+Pendant ce temps, l'init précharge les binaires de Docker et de containerd, et Docker ne refait pas de règles IPv6 (`--ip6tables=false` : les réseaux d'Origami sont en IPv4). Les conteneurs d'une branche démarrent en parallèle dès que leurs dépendances sont démarrées (et saines, si elles ont un healthcheck). Chaque étape du démarrage est horodatée dans la console (`origami-engine console`) : sur un Mac Intel, l'invité est prêt en ≈ 1,3 s et l'API Docker répond en ≈ 3 s après le lancement du moteur. Docker refait au démarrage les règles de pare-feu de chaque réseau : `origami prune` retire ceux qu'aucun conteneur n'utilise plus.
 
 ## Côté Mac
 

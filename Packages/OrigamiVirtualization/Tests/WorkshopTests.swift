@@ -261,6 +261,7 @@ private func configuration(in root: URL) throws -> WorkshopConfiguration {
     #expect(config.zramPercent == 50)
     #expect(config.effectiveCommandLine.contains(" origami.zram=50"))
     #expect(config.effectiveCommandLine.contains(" psi=1 "))
+    #expect(config.pageCacheMiB == 512 && config.effectiveCommandLine.contains(" origami.cache=512"))
     #expect(config.deepFolding.hibernateAfterMinutes == 15 && !config.deepFolding.memoryBalloon)
     config.zramPercent = 0
     #expect(config.effectiveCommandLine.contains(" origami.zram=0"))
@@ -269,6 +270,10 @@ private func configuration(in root: URL) throws -> WorkshopConfiguration {
     config.zramPercent = 500
     #expect(throws: OrigamiError.self) { try config.validate() }
     config.zramPercent = 50
+    config.pageCacheMiB = -1
+    #expect(throws: OrigamiError.self) { try config.validate() }
+    config.pageCacheMiB = 0
+    #expect(config.effectiveCommandLine.contains(" origami.cache=0"))
     config.deepFolding.activeCPUWeight = 0
     #expect(throws: OrigamiError.self) { try config.validate() }
 }
@@ -278,9 +283,10 @@ private func configuration(in root: URL) throws -> WorkshopConfiguration {
     let config = try configuration(in: root)
     var object = try JSONSerialization.jsonObject(with: JSONEncoder().encode(config)) as! [String: Any]
     object.removeValue(forKey: "zramPercent")
+    object.removeValue(forKey: "pageCacheMiB")
     object["deepFolding"] = ["hibernateAfterMinutes": 0, "memoryBalloon": true]
     let decoded = try JSONDecoder().decode(WorkshopConfiguration.self, from: JSONSerialization.data(withJSONObject: object))
-    #expect(decoded.zramPercent == 50)
+    #expect(decoded.zramPercent == 50 && decoded.pageCacheMiB == 512)
     #expect(decoded.deepFolding.hibernateAfterMinutes == 0 && decoded.deepFolding.memoryBalloon)
     #expect(decoded.deepFolding.activeCPUWeight == 1000 && decoded.deepFolding.balloonReserveMiB == 768)
 }

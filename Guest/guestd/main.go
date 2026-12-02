@@ -37,6 +37,7 @@ func main() {
 		time.Sleep(30 * time.Second)
 		os.Exit(1)
 	}
+	go capCache(cacheCapBytes())
 	if err := listenVsock(uint32(*port), hostCID, idleTimeout); err != nil {
 		fmt.Fprintf(os.Stderr, "origami-guestd : %v\n", err)
 		time.Sleep(5 * time.Second)

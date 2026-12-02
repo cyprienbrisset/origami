@@ -140,6 +140,8 @@ Chaque volume est figé par un instantané btrfs en lecture seule, en moins d'un
 
 Libère l'espace des **données orphelines** : les sous-volumes btrfs que plus aucun volume ne référence. Un `docker volume rm` fait à la main, ou un arrêt brutal entre deux étapes, laisse le sous-volume du volume dans la VM. Les instantanés de données (`origami snapshot`) ne sont **jamais** concernés.
 
+Retire aussi les **réseaux** d'un projet qui n'a plus aucun conteneur, même arrêté (essais, catalogues supprimés) : Docker refait les règles de pare-feu de chaque réseau à son démarrage, chacun le ralentit d'environ 0,1 s. Ils sont recréés au prochain `origami up`.
+
 ```bash
 origami prune --dry-run    # liste et taille, sans rien supprimer
 origami prune

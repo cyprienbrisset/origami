@@ -40,6 +40,11 @@ public struct WorkshopConfiguration: Sendable, Codable, Equatable {
     /// Swap compressé en mémoire (zram) de l'invité, en % de la mémoire de la VM (0 : aucun).
     /// Reçoit la mémoire des branches endormies et les pages froides (PRD §23.3).
     public var zramPercent: Int = 50
+    /// Plafond du cache de fichiers de l'invité (Mio, 0 : aucun). Virtualization.framework ne rend
+    /// jamais au Mac la mémoire déjà touchée par la VM : sans plafond, le cache de Linux la fait
+    /// monter jusqu'à la taille de la VM. Au-delà, l'agent invité libère le cache en trop. macOS garde
+    /// déjà les disques de la VM dans son propre cache : une relecture reste rapide.
+    public var pageCacheMiB: Int = 512
     /// Pliage profond : hibernation des branches, poids CPU, mémoire juste suffisante, KSM guidé, ballon.
     public var deepFolding = DeepFolding()
     /// Synchronisation des écritures des disques de la VM sur le Mac.
@@ -125,14 +130,14 @@ public struct WorkshopConfiguration: Sendable, Codable, Equatable {
     public var effectiveCommandLine: String {
         // psi=1 : le noyau Alpine « virt » désactive la PSI par défaut ; le pliage profond (M2,
         // juste assez de mémoire) lit memory.pressure de chaque conteneur.
-        let line = "\(commandLine) psi=1 origami.zram=\(zramPercent)"
+        let line = "\(commandLine) psi=1 origami.zram=\(zramPercent) origami.cache=\(pageCacheMiB)"
         return denseMemory ? "\(line) origami.dense=1" : line
     }
 
     private enum CodingKeys: String, CodingKey {
         case cpus, memoryMiB, kernelPath, initialRamdiskPath, commandLine, dataDiskPath, dataDiskGiB
         case volumesDiskPath, volumesDiskGiB
-        case shares, macAddress, consoleLogPath, denseMemory, zramPercent, deepFolding, diskSynchronization
+        case shares, macAddress, consoleLogPath, denseMemory, zramPercent, pageCacheMiB, deepFolding, diskSynchronization
     }
 
     public init(from decoder: Decoder) throws {
@@ -154,6 +159,7 @@ public struct WorkshopConfiguration: Sendable, Codable, Equatable {
         // Les configurations antérieures à cette option passent en mémoire dense.
         denseMemory = try container.decodeIfPresent(Bool.self, forKey: .denseMemory) ?? true
         zramPercent = try container.decodeIfPresent(Int.self, forKey: .zramPercent) ?? 50
+        pageCacheMiB = try container.decodeIfPresent(Int.self, forKey: .pageCacheMiB) ?? 512
         deepFolding = try container.decodeIfPresent(DeepFolding.self, forKey: .deepFolding) ?? DeepFolding()
         diskSynchronization = try container.decodeIfPresent(DiskSynchronization.self, forKey: .diskSynchronization) ?? .fsync
     }
@@ -184,6 +190,9 @@ public struct WorkshopConfiguration: Sendable, Codable, Equatable {
         }
         guard (0...200).contains(zramPercent) else {
             throw OrigamiError.invalidManifest("zramPercent \(zramPercent) hors limites (0 à 200 % de la mémoire)")
+        }
+        guard (0...65_536).contains(pageCacheMiB) else {
+            throw OrigamiError.invalidManifest("pageCacheMiB \(pageCacheMiB) hors limites (0 à 65536 Mio, 0 : aucun plafond)")
         }
         if let problem = deepFolding.problems.first {
             throw OrigamiError.invalidManifest("deepFolding.\(problem)")

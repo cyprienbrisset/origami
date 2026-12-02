@@ -93,6 +93,17 @@ Voir [Réglages](/engine/settings) et le pliage profond ci-dessous.
 Le balayage KSM est volontairement modéré (200 pages toutes les 100 ms) : la fusion se construit en quelques dizaines de secondes après le démarrage des conteneurs, sans occuper plus de quelques pour cent d'un cœur.
 :::
 
+## Mémoire prise au Mac
+
+Virtualization.framework ne rend jamais au Mac une page de la VM que l'invité a touchée : l'empreinte de la VM sur le Mac est le plus haut niveau de mémoire que l'invité ait jamais utilisé, pas ce qu'il utilise maintenant. Le ballon mémoire n'y change rien (mesuré sur Mac Intel : l'empreinte monte même pendant qu'il se gonfle). Origami agit donc en amont, pour que l'invité touche le moins de mémoire possible :
+
+| Mécanisme | Effet mesuré (Mac Intel, VM de 4 Gio, moteur au repos) |
+|---|---|
+| Racine en image squashfs | les binaires ne sont lus que s'ils servent, au lieu d'être copiés en mémoire à chaque démarrage : 1 256 → 775 Mio |
+| Plafond du cache de fichiers (`pageCacheMiB`, 512 Mio par défaut) | au-delà, `origami-guestd` demande au noyau de libérer le cache en trop (`memory.reclaim`, `swappiness=0` : jamais la mémoire des processus) ; les pages libérées servent aux allocations suivantes, sans toucher de nouvelle mémoire |
+
+Sans plafond, Linux garde en cache tout fichier lu ou écrit (images, bases de données) tant qu'il reste de la mémoire, et l'empreinte de la VM finit à sa taille configurée. macOS garde déjà les disques de la VM dans son propre cache : une page libérée dans l'invité se relit vite, sans accès au SSD. Un plafond plus haut accélère un peu les bases qui relisent beaucoup leurs fichiers, au prix de plus de mémoire prise au Mac.
+
 ## Pliage profond
 
 Origami fait en sorte qu'une branche de plus ne coûte presque rien (page dédiée : [Pliage profond](/concepts/deep-folding)). Toutes les 15 secondes, le moteur :

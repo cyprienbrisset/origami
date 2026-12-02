@@ -12,16 +12,21 @@ mkdir -p /dev/pts /dev/shm && mount -t devpts devpts /dev/pts && mount -t tmpfs 
 hostname origami
 echo origami > /etc/hostname
 
+# Les étapes indépendantes tournent en parallèle : réseau (DHCP), modules de Docker et de btrfs.
+# Docker démarre (inittab) dès la fin de ce script.
 log "chargement des modules"
-modprobe -a virtio_net virtio_blk ext4 overlay bridge br_netfilter veth tun \
-    nf_nat nf_conntrack iptable_nat iptable_filter xt_MASQUERADE xt_conntrack xt_addrtype \
-    vsock vmw_vsock_virtio_transport virtiofs virtio_balloon 2>/dev/null
-
-log "réseau"
-ip link set lo up
-ip link set eth0 up
-udhcpc -i eth0 -q -n -t 20 -s /etc/origami/udhcpc.script || log "pas d'adresse DHCP"
-sysctl -q -w net.ipv4.ip_forward=1
+modprobe -a virtio_net vsock vmw_vsock_virtio_transport virtiofs ext4 2>/dev/null
+( ip link set lo up
+  ip link set eth0 up
+  udhcpc -i eth0 -q -n -t 20 -s /etc/origami/udhcpc.script >/dev/null || log "pas d'adresse DHCP"
+  sysctl -q -w net.ipv4.ip_forward=1
+  log "réseau prêt" ) &
+NETWORK=$!
+modprobe -a overlay bridge br_netfilter veth tun nf_nat nf_conntrack iptable_nat iptable_filter \
+    xt_MASQUERADE xt_conntrack xt_addrtype virtio_balloon 2>/dev/null &
+DOCKER_MODULES=$!
+modprobe btrfs 2>/dev/null &
+BTRFS_MODULE=$!
 
 # Fusion des pages mémoire identiques entre conteneurs (KSM) : les processus semblables
 # (même runtime, mêmes bibliothèques) ne paient leur mémoire commune qu'une fois.
@@ -57,47 +62,41 @@ fi
 
 log "disque de données"
 mkdir -p /var/lib/origami
-if ! blkid /dev/vda 2>/dev/null | grep -q 'TYPE="ext4"'; then
-    log "premier démarrage : formatage du disque"
-    apk add --quiet --no-progress e2fsprogs || log "installation de e2fsprogs impossible"
-    mkfs.ext4 -q -L origami /dev/vda || log "formatage impossible"
+# Déjà monté par l'init quand le disque existe ; sinon premier démarrage : formatage puis montage.
+if ! mountpoint -q /var/lib/origami; then
+    if ! blkid /dev/vda 2>/dev/null | grep -q 'TYPE="ext4"'; then
+        log "premier démarrage : formatage du disque"
+        wait $NETWORK
+        apk add --quiet --no-progress e2fsprogs || log "installation de e2fsprogs impossible"
+        mkfs.ext4 -q -L origami /dev/vda || log "formatage impossible"
+    fi
+    mount -o noatime /dev/vda /var/lib/origami || log "montage du disque impossible"
 fi
-mount -o noatime /dev/vda /var/lib/origami || log "montage du disque impossible"
 mkdir -p /var/lib/origami/docker /var/lib/origami/apk-cache /var/lib/docker
 mount --bind /var/lib/origami/docker /var/lib/docker
 rm -rf /etc/apk/cache && ln -s /var/lib/origami/apk-cache /etc/apk/cache
 
-log "paquets"
-PACKAGES="docker socat e2fsprogs btrfs-progs iptables ip6tables ca-certificates"
-# Les paquets s'installent dans la racine en mémoire, donc à chaque démarrage. Le premier démarrage
-# d'une image invitée met les fichiers installés dans une archive non compressée sur le disque de
-# données ; les suivants l'extraient (≈ 0,5 s au lieu de ≈ 3 s de décompression des .apk).
-# Une autre liste de paquets ou une autre version d'Alpine invalide l'archive.
-STAMP=$(echo "$PACKAGES $(cat /etc/alpine-release 2>/dev/null)" | md5sum | cut -c1-12)
-CACHE=/var/lib/origami/packages-$STAMP.tar
-# Seul root (dans la VM) peut écrire sur ce disque : qui le peut a déjà d'autres moyens de persister
-# (conteneurs redémarrés, images). Garde-fous peu coûteux quand même : archive en 0600, aucune
-# entrée absolue ni remontante (..), sinon elle est refaite.
-safe_cache() {
-    [ -f "$CACHE" ] && [ "$(stat -c %a "$CACHE")" = 600 ] && [ "$(stat -c %u "$CACHE")" = 0 ] \
-        && ! tar -tf "$CACHE" 2>/dev/null | grep -qE '^/|(^|/)\.\.(/|$)'
-}
-if safe_cache && tar -xf "$CACHE" -C / 2>/dev/null; then
-    log "paquets restaurés depuis le cache"
+# Système complet : l'init l'a pris dans l'image squashfs du disque de données (voie rapide), ou
+# seul le système de base est là et les paquets s'installent ici (depuis le cache apk du disque),
+# puis l'image est construite en fond pour les démarrages suivants. Une autre liste de paquets
+# ou une autre version d'Alpine (rootfs-stamp, calculé à la construction de l'invité) refait l'image.
+STAMP=$(cat /etc/origami/rootfs-stamp 2>/dev/null)
+if [ -f /.origami-image ]; then
+    log "paquets déjà dans l'image $(cat /.origami-image)"
+    BUILD_IMAGE=
 else
-    rm -f /var/lib/origami/packages-*.tar /var/lib/origami/packages-*.tmp
-    apk info 2>/dev/null | sort > /tmp/apk-before
-    apk add --quiet --no-progress --no-network $PACKAGES 2>/dev/null || apk add --quiet --no-progress $PACKAGES \
-        || log "installation des paquets impossible"
-    apk info 2>/dev/null | sort > /tmp/apk-after
-    ADDED=$(comm -13 /tmp/apk-before /tmp/apk-after)
-    if [ -n "$ADDED" ]; then
-        # shellcheck disable=SC2086
-        apk info -L $ADDED 2>/dev/null | grep -v ' contains:$' | grep -v '^$' > /tmp/apk-files
-        echo lib/apk/db/installed >> /tmp/apk-files
-        (umask 077 && cd / && tar -cf "$CACHE.tmp" -T /tmp/apk-files 2>/dev/null) && chmod 600 "$CACHE.tmp" && mv "$CACHE.tmp" "$CACHE" \
-            || { rm -f "$CACHE.tmp"; log "cache des paquets impossible"; }
-    fi
+    log "paquets"
+    PACKAGES=$(cat /etc/origami/packages)
+    # shellcheck disable=SC2086
+    apk add --quiet --no-progress --no-network $PACKAGES 2>/dev/null \
+        || { wait $NETWORK; apk add --quiet --no-progress $PACKAGES; } || log "installation des paquets impossible"
+    BUILD_IMAGE=$STAMP
+fi
+
+HOME_PATH="$(param origami.home)"
+if [ -n "$HOME_PATH" ]; then
+    mkdir -p "$HOME_PATH"
+    mount -t virtiofs home "$HOME_PATH" && log "dossier personnel monté sur $HOME_PATH" || log "partage virtiofs impossible"
 fi
 
 # Second disque : volumes copie-à-l'écriture d'Origami (sous-volumes btrfs, PRD §23.2).
@@ -106,7 +105,7 @@ fi
 log "disque des volumes"
 mkdir -p /var/lib/origami/volumes
 if [ -b /dev/vdb ]; then
-    modprobe btrfs 2>/dev/null || log "module btrfs indisponible"
+    wait $BTRFS_MODULE
     if ! command -v mkfs.btrfs >/dev/null; then
         apk add --quiet --no-progress --no-network btrfs-progs 2>/dev/null || apk add --quiet --no-progress btrfs-progs \
             || log "installation de btrfs-progs impossible"
@@ -124,10 +123,23 @@ if [ -b /dev/vdb ]; then
 fi
 
 
-HOME_PATH="$(param origami.home)"
-if [ -n "$HOME_PATH" ]; then
-    mkdir -p "$HOME_PATH"
-    mount -t virtiofs home "$HOME_PATH" && log "dossier personnel monté sur $HOME_PATH" || log "partage virtiofs impossible"
-fi
-
+wait $DOCKER_MODULES $NETWORK 2>/dev/null
 log "prêt"
+
+# Image du système pour les démarrages suivants, en fond et à basse priorité : Docker démarre sans
+# l'attendre. Racine en mémoire seule (-one-file-system : ni disques, ni partages, ni /proc) ;
+# configuration et outils d'Origami exclus, copiés depuis l'image invitée à chaque démarrage.
+if [ -n "$BUILD_IMAGE" ] && command -v mksquashfs >/dev/null; then
+    (
+        IMAGE=/var/lib/origami/rootfs-$BUILD_IMAGE.sqfs
+        rm -f /var/lib/origami/rootfs-*.sqfs /var/lib/origami/rootfs-*.tmp /var/lib/origami/packages-*.tar
+        if (umask 077 && nice -n 10 mksquashfs / "$IMAGE.tmp" -one-file-system -comp lz4 -noappend -quiet \
+                -e etc/origami usr/local/bin .origami .modloop >/dev/null 2>&1) \
+            && chmod 600 "$IMAGE.tmp" && mv "$IMAGE.tmp" "$IMAGE"; then
+            log "image du système prête ($BUILD_IMAGE) : les prochains démarrages l'utiliseront"
+        else
+            rm -f "$IMAGE.tmp"
+            log "image du système impossible"
+        fi
+    ) &
+fi

@@ -151,10 +151,12 @@ extension Pressroom {
 struct PruneCommand: AsyncParsableCommand {
     static let configuration = CommandConfiguration(
         commandName: "prune",
-        abstract: "Libérer l'espace des données orphelines (sous-volumes qu'aucun volume ne référence).",
+        abstract: "Libérer les données orphelines (sous-volumes qu'aucun volume ne référence) et les réseaux inutilisés.",
         discussion: """
         Un `docker volume rm` fait à la main, ou un arrêt brutal, laisse le sous-volume btrfs du volume dans
         la VM. Les instantanés de données (origami snapshot) ne sont jamais supprimés par cette commande.
+        Les réseaux d'un projet sans aucun conteneur sont aussi retirés : Docker refait les règles de
+        pare-feu de chaque réseau à son démarrage, chacun le ralentit.
         À lancer quand aucune branche n'est en train de démarrer.
         """
     )
@@ -165,6 +167,12 @@ struct PruneCommand: AsyncParsableCommand {
             throw ValidationError("Le moteur Origami n'est pas démarré (origami-engine run).")
         }
         let press = Press(engine: DockerEngine(socketPath: EngineLocator.socketPath), desk: SocketWorkshopDesk.standard())
+        let networks = try await press.pruneNetworks(dryRun: dryRun)
+        for name in networks { print(Style.dim("  \(dryRun ? "·" : "-") réseau \(name)")) }
+        if !networks.isEmpty {
+            print(dryRun ? "\(networks.count) réseau(x) inutilisé(s) (origami prune pour supprimer)."
+                         : "\(networks.count) réseau(x) supprimé(s).")
+        }
         let (names, bytes) = try await press.pruneSubvolumes(dryRun: dryRun)
         guard !names.isEmpty else { return print("Aucune donnée orpheline.") }
         for name in names { print(Style.dim("  \(dryRun ? "·" : "-") \(name)")) }

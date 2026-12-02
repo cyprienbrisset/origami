@@ -13,7 +13,7 @@ La VM du moteur se règle dans un seul fichier JSON, `~/.origami/engine.json`. I
 | Onglet | Réglages |
 |---|---|
 | **Général** | apparence (encre de nuit sombre par défaut, papier clair, ou comme le système), notifications |
-| **Machine** | processeurs, mémoire de la VM, swap compressé (zram), taille des disques (images et volumes btrfs, qui ne peuvent que grandir), écritures disque, mémoire dense |
+| **Machine** | processeurs, mémoire de la VM, swap compressé (zram), cache de fichiers, taille des disques (images et volumes btrfs, qui ne peuvent que grandir), écritures disque, mémoire dense |
 | **Pliage profond** | délai avant d'endormir une branche inactive (ou jamais), ballon mémoire et sa réserve, mémoire juste suffisante, fusion guidée KSM, priorité CPU des branches de fond |
 | **Dossiers partagés** | dossiers du Mac visibles dans la VM (ajout, retrait, lecture seule) : un service qui monte un fichier hors de ces dossiers est refusé au démarrage |
 | **Docker** | contexte `origami` du CLI `docker` du Mac, en un clic |
@@ -86,6 +86,7 @@ L'onboarding de l'app propose aussi de régler CPU, mémoire et mémoire dense (
 | `volumesDiskPath` | `~/.origami/data/volumes.img` | disque des volumes d'Origami (btrfs : un sous-volume par volume, instantanés) |
 | `denseMemory` | `true` | [mémoire dense](/concepts/dense-memory) |
 | `zramPercent` | `50` | swap compressé en mémoire (zram) de la VM, en % de `memoryMiB` (0 à 200 ; 0 : aucun) |
+| `pageCacheMiB` | `512` | plafond du cache de fichiers de la VM, en Mio (0 à 65536 ; 0 : aucun), voir [Mémoire prise au Mac](/engine/memory#memoire-prise-au-mac) |
 | `deepFolding` | voir [ci-dessous](#pliage-profond) | hibernation, poids CPU, mémoire juste suffisante, KSM guidé, ballon mémoire |
 | `shares` | `[{"tag": "home", "path": "$HOME"}]` | dossiers partagés en virtiofs ([Partage de fichiers](/engine/file-sharing)) |
 | `kernelPath` | `~/.origami/guest/vmlinuz` | noyau de l'invité |
@@ -94,7 +95,7 @@ L'onboarding de l'app propose aussi de régler CPU, mémoire et mémoire dense (
 | `macAddress` | tirée au premier lancement | adresse MAC fixe, pour garder la même adresse IP |
 | `consoleLogPath` | `~/.origami/logs/console.log` | console série de la VM |
 
-La ligne de commande transmise au noyau reçoit en plus ` psi=1 origami.zram=<zramPercent>` (la mesure de pression mémoire, PSI, sert au pliage profond), et ` origami.dense=1` avec la mémoire dense.
+La ligne de commande transmise au noyau reçoit en plus ` psi=1 origami.zram=<zramPercent> origami.cache=<pageCacheMiB>` (la mesure de pression mémoire, PSI, sert au pliage profond), et ` origami.dense=1` avec la mémoire dense.
 
 ### Exemple : 6 CPU, 8 Gio, 128 Gio de disque
 

@@ -119,6 +119,11 @@ struct SettingsView: View {
                 help: "Reçoit la mémoire des branches endormies, compressée en RAM (zstd).") {
             Slider(value: Binding(get: { Double(settings.zramPercent) }, set: { settings.zramPercent = Int($0) }), in: 0...100, step: 5)
         }
+        Setting("Cache de fichiers", value: settings.pageCacheMiB == 0 ? "sans plafond" : gib(UInt64(settings.pageCacheMiB)),
+                help: "Fichiers lus ou écrits gardés en mémoire par la VM (images, bases). Au-delà, le cache est libéré : l'empreinte de la VM sur le Mac ne monte plus jusqu'à sa taille. Plus haut : bases plus rapides, plus de mémoire prise au Mac.") {
+            Slider(value: Binding(get: { Double(settings.pageCacheMiB) }, set: { settings.pageCacheMiB = Int($0) / 256 * 256 }),
+                   in: 0...Double(max(1024, settings.memoryMiB / 2)), step: 256)
+        }
         Setting("Disque des images et conteneurs", value: "\(settings.dataDiskGiB) Gio",
                 help: "Fichier creux : n'occupe sur le Mac que ce qui est écrit. Ne peut que grandir.") {
             Stepper("", value: Binding(get: { Int(settings.dataDiskGiB) }, set: { settings.dataDiskGiB = UInt64(max($0, Int(saved.dataDiskGiB))) }),

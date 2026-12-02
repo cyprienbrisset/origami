@@ -8,7 +8,7 @@ import Testing
 /// Moteur en mémoire : retient conteneurs, réseaux et volumes créés par la presse.
 final class FakeEngine: ContainerEngine, @unchecked Sendable {
     struct Created { let id: String; let name: String; var body: JSONValue; var networks: [String]; var running: Bool }
-    let socketPath = "/tmp/fake.sock"
+    let socketPath = "/tmp/fake-\(UUID().uuidString).sock"
     private let lock = NSLock()
     var created: [String: Created] = [:]
     var networkList: [OrigamiEngine.Network] = []
@@ -76,10 +76,20 @@ final class FakeEngine: ContainerEngine, @unchecked Sendable {
     var builds: [BuildRequest] = []
     /// Contenu des fichiers de chaque archive construite (chemin → texte), lu dans le tar.
     var builtFiles: [String: [String: String]] = [:]
+    /// Alias posés par `tag` (nom lisible → nom canonique).
+    var aliases: [String: String] = [:]
     func inspect(image reference: String) async throws -> JSONValue {
         guard reference.hasPrefix("origami/") else { return .null }
-        guard lock.withLock({ builds.contains { $0.tag == reference } }) else { throw EngineError.api(404, "No such image") }
+        guard lock.withLock({ builds.contains { $0.tag == reference } || aliases[reference] != nil }) else {
+            throw EngineError.api(404, "No such image")
+        }
         return .object(["Id": .string(reference)])
+    }
+    func tag(image reference: String, repository: String, tag: String) async throws {
+        lock.withLock {
+            aliases[repository + ":" + tag] = reference
+            builtFiles[repository + ":" + tag] = builtFiles[reference]
+        }
     }
     func build(_ request: BuildRequest) async throws -> [String] {
         // Comme le vrai moteur : archive du contexte, dont on relit les fichiers.
@@ -797,4 +807,18 @@ final class FakeDesk: WorkshopDesk, @unchecked Sendable {
     #expect(dry.names == ["origami-shop-old-pgdata"] && desk.subvolumes.count == 3)
     _ = try await press.pruneSubvolumes()
     #expect(desk.subvolumes == ["origami-shop-main-pgdata", "imprint-1234-pgdata"])
+}
+
+@Test func unusedNetworksArePrunedButNotThoseOfSheetsWithContainers() async throws {
+    let engine = FakeEngine()
+    let kept = UUID().uuidString, orphan = UUID().uuidString
+    try await engine.createNetwork(name: "origami-shop-main", labels: ["dev.origami.sheet": kept])
+    try await engine.createNetwork(name: "origami-essai-main", labels: ["dev.origami.sheet": orphan])
+    try await engine.createNetwork(name: "mine", labels: [:])
+    _ = try await engine.createContainer(name: "origami-shop-main-db", body: .object(["Labels": .object(["dev.origami.sheet": .string(kept)])]))
+    let press = Press(engine: engine)
+    #expect(try await press.pruneNetworks(dryRun: true) == ["origami-essai-main"])
+    #expect(try await engine.networks().count == 3)
+    #expect(try await press.pruneNetworks() == ["origami-essai-main"])
+    #expect(try await engine.networks().map(\.name) == ["origami-shop-main", "mine"])
 }

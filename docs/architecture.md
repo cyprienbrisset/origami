@@ -187,7 +187,7 @@ Avec `--with-data`, l'essai part d'instantanés des volumes de la branche cible 
 
 ### Système invité
 
-`scripts/build-guest.sh` télécharge le noyau et le rootfs d'Alpine 3.22, en vérifie les empreintes SHA-256, y ajoute Docker 28, socat et les outils Go d'Origami, puis produit `~/.origami/guest/{vmlinuz,initramfs}`. Un `/init` maison monte un tmpfs, y copie le système, puis lance BusyBox init. Les services (`Guest/alpine/stage2/etc/origami/`) sont :
+`scripts/build-guest.sh` télécharge le noyau et le rootfs d'Alpine 3.22, en vérifie les empreintes SHA-256, y ajoute Docker 28, socat et les outils Go d'Origami, puis produit `~/.origami/guest/{vmlinuz,initramfs}` (surcouche cpio non compressée : modloop et rootfs le sont déjà). Voie rapide : `/init` monte le disque de données et, si `rootfs-<empreinte>.sqfs` (mode 600, root) y est, en fait la racine en lecture seule sous une surcouche tmpfs (overlayfs), et précharge les binaires de Docker. Sinon (premier démarrage) : rootfs Alpine extrait dans un tmpfs, paquets de `etc/origami/packages` installés par `boot.sh`, qui construit l'image en fond (`mksquashfs -one-file-system`, lz4, sans `etc/origami` ni `usr/local/bin`, recopiés depuis l'initramfs à chaque démarrage). L'empreinte (`etc/origami/rootfs-stamp`) est calculée par `build-guest.sh` à partir de la version d'Alpine, de l'architecture et de la liste de paquets. Puis BusyBox init. Les services (`Guest/alpine/stage2/etc/origami/`) sont :
 
 | Service | Rôle |
 |---|---|
@@ -196,7 +196,7 @@ Avec `--with-data`, l'essai part d'instantanés des volumes de la branche cible 
 | `relay.sh` | API Docker exposée sur vsock 2375 |
 | `forward.sh` | relais des ports publiés sur vsock 2378 |
 | `control.sh` | vsock 2377 : une connexion demande l'arrêt propre |
-| `origami-guestd` | agent invité (Go) sur vsock 2380 : opérations privilégiées par familles (volumes, mémoire, CPU, KSM, zram), voir plus bas |
+| `origami-guestd` | agent invité (Go) sur vsock 2380 : opérations privilégiées par familles (volumes, mémoire, CPU, KSM, zram), voir plus bas ; plafonne aussi le cache de fichiers (`origami.cache=<Mio>`, `memory.reclaim` du cgroup racine avec `swappiness=0` chaque seconde au-delà du plafond) : Virtualization.framework ne rendant jamais une page touchée, c'est ce qui borne l'empreinte de la VM sur le Mac |
 
 `boot.sh` monte aussi un swap compressé **zram** (zstd, sinon lzo) de `zramPercent` % de la mémoire de la VM (50 par défaut, `origami.zram=N` sur la ligne de commande du noyau ; 0 le désactive) et charge `virtio_balloon`.
 

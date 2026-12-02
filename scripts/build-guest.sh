@@ -48,6 +48,11 @@ cp Guest/alpine/init "$WORK/overlay/init"
 cp "$CACHE/alpine-minirootfs-$ALPINE_VERSION-$ARCH.tar.gz" "$WORK/overlay/origami/minirootfs.tar.gz"
 cp "$WORK/boot/modloop-virt" "$WORK/overlay/origami/modloop.squashfs"
 cp -R Guest/alpine/stage2 "$WORK/overlay/origami/stage2"
+# Empreinte de l'image du système (construite dans l'invité au premier démarrage) : une autre
+# version d'Alpine, une autre liste de paquets ou un autre format d'image la refait.
+ROOTFS_FORMAT=1
+printf '%s\n' "$( (echo "$ALPINE_VERSION $ARCH $ROOTFS_FORMAT"; cat Guest/alpine/stage2/etc/origami/packages) | shasum -a 256 | cut -c1-12)" \
+    > "$WORK/overlay/origami/stage2/etc/origami/rootfs-stamp"
 
 # Outils Go d'Origami (fusion mémoire KSM, runtime OCI, agent invité), compilés pour l'invité.
 # btrfs-progs (volumes copie-à-l'écriture) est installé par boot.sh depuis les paquets Alpine,
@@ -62,8 +67,9 @@ done
 chmod 755 "$WORK/overlay/init"
 
 # Le noyau accepte plusieurs archives cpio concaténées : la nôtre, ajoutée en dernier, remplace /init.
-( cd "$WORK/overlay" && find . | cpio -o -H newc --quiet | gzip -9 ) > "$WORK/overlay.cpio.gz"
-cat "$WORK/boot/initramfs-virt" "$WORK/overlay.cpio.gz" > "$OUT/initramfs"
+# Non compressée : modloop et système de base le sont déjà, le noyau n'a qu'à la copier.
+( cd "$WORK/overlay" && find . | cpio -o -H newc --quiet ) > "$WORK/overlay.cpio"
+cat "$WORK/boot/initramfs-virt" "$WORK/overlay.cpio" > "$OUT/initramfs"
 cp "$WORK/boot/vmlinuz-virt" "$OUT/vmlinuz"
 
 echo "Système invité prêt dans $OUT :"

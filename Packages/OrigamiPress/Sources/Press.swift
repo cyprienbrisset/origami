@@ -28,6 +28,8 @@ public struct Press: Sendable {
     let desk: (any WorkshopDesk)?
     /// Attente maximale d'une dépendance dotée d'un healthcheck avant de démarrer ses dépendants.
     var healthTimeout: Duration
+    /// Cuve des constructions d'images, commune à toutes les presses du processus.
+    let vat: Vat
     /// Image utilisée pour copier les données d'un volume vers un autre.
     public static let copyImage = "alpine:3.22"
     /// Étiquette d'un volume porté par un sous-volume btrfs (valeur : nom du sous-volume).
@@ -35,10 +37,11 @@ public struct Press: Sendable {
 
     /// - Parameter desk: agent invité (sous-volumes btrfs) ; sans lui, les volumes sont des volumes
     ///   Docker ordinaires et le branchement recopie les données.
-    public init(engine: any ContainerEngine, desk: (any WorkshopDesk)? = nil, healthTimeout: Duration = .seconds(120)) {
+    public init(engine: any ContainerEngine, desk: (any WorkshopDesk)? = nil, healthTimeout: Duration = .seconds(120), vat: Vat = .shared) {
         self.engine = engine
         self.desk = desk
         self.healthTimeout = healthTimeout
+        self.vat = vat
     }
 
     /// Branches en marche pour une feuille, d'après les étiquettes des conteneurs.
@@ -156,15 +159,16 @@ public struct Press: Sendable {
 
         // 4. Images à construire : seulement pour les conteneurs à créer, et si l'étiquette manque
         //    (elle dépend du commit et du contenu du contexte : rien de changé, rien à reconstruire).
+        //    Toutes partent tout de suite, en parallèle, par la cuve commune (`Vat`) : une image de même
+        //    contenu déjà construite, ou en cours pour une autre branche, n'est pas reconstruite.
+        //    Chaque conteneur n'attend que son image : les bases démarrent pendant les constructions.
         let needed = Set(plan.containers.filter { !present.contains($0.name) }.compactMap { $0.body.objectValue?["Image"]?.stringValue })
+        var builds: [String: Task<Bool, Error>] = [:]
         for build in plan.builds where needed.contains(build.tag) {
-            if (try? await engine.inspect(image: build.tag)) != nil { continue }
             var labels = PressPlan.labels(sheet: plan.sheetID)
             labels[PressPlan.sourceRepositoryLabel] = build.repository
             if let sha = build.sha { labels[PressPlan.sourceSHALabel] = sha }
-            _ = try await engine.build(BuildRequest(context: build.context, dockerfile: build.dockerfile, tag: build.tag,
-                                                    args: build.args, target: build.target, labels: labels))
-            report.built.append(build.tag)
+            builds[build.tag] = Task { [vat] in try await vat.provide(build, labels: labels, engine: engine) }
         }
 
         // 5. Conteneurs manquants : création, rattachement aux réseaux de chaque branche servie, démarrage
@@ -176,7 +180,9 @@ public struct Press: Sendable {
         var launches: [String: Task<[String], Error>] = [:]
         for container in order {
             let prerequisites = container.dependsOn.compactMap { launches[$0] }
+            let image = container.body.objectValue?["Image"]?.stringValue.flatMap { builds[$0] }
             launches[container.name] = Task {
+                _ = try await image?.value
                 for prerequisite in prerequisites { _ = try await prerequisite.value }
                 var notes: [String] = []
                 for dependency in container.dependsOn {
@@ -199,6 +205,9 @@ public struct Press: Sendable {
             } catch {
                 failure = failure ?? error
             }
+        }
+        for (tag, build) in builds.sorted(by: { $0.key < $1.key }) {
+            if (try? await build.value) == true { report.built.append(tag) }
         }
         if let failure { throw failure }
         return report
@@ -288,6 +297,21 @@ public struct Press: Sendable {
         for network in try await engine.networks() where network.labels["dev.origami.sheet"] == sheet {
             try? await engine.removeNetwork(network.id)
         }
+    }
+
+    /// Réseaux d'Origami dont la feuille n'a plus aucun conteneur, même arrêté (essais, catalogues
+    /// supprimés). Docker refait les règles de pare-feu de chaque réseau à son démarrage : un réseau
+    /// oublié le ralentit. Recréés à la demande au prochain `up`. Renvoie les noms supprimés.
+    public func pruneNetworks(dryRun: Bool = false) async throws -> [String] {
+        let sheets = Set(try await engine.containers().compactMap { $0.labels["dev.origami.sheet"] })
+        let orphans = try await engine.networks().filter { network in
+            guard let sheet = network.labels["dev.origami.sheet"] else { return false }
+            return !sheets.contains(sheet)
+        }
+        if !dryRun {
+            for network in orphans { try await engine.removeNetwork(network.id) }
+        }
+        return orphans.map(\.name)
     }
 
     // MARK: Volumes copie-à-l'écriture
