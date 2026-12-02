@@ -73,6 +73,7 @@ Lues par `scripts/build-guest.sh` :
 |---|---|---|
 | `ORIGAMI_GUEST_DIR` | Dossier de sortie du noyau (`vmlinuz`), de l'image système (`rootfs.img`) et de `version` | `~/.origami/guest` |
 | `ARCH` | Architecture de l'invité : `x86_64` ou `aarch64` (`arm64` accepté) | celle du Mac |
+| `ORIGAMI_GUEST_CVE` | `1` : après la construction, rapport des vulnérabilités connues (base NVD) dans `.vm/result-<arch>/cve.txt` et `cve.json` ; échec sur une CVE non corrigée d'un paquet de l'image | `0` |
 | `DOCKER_HOST` | Moteur Docker Linux où tourne la construction Buildroot (cache dans le volume `origami-guest-build`) | le moteur Origami s'il tourne, sinon celui du CLI `docker` |
 
 ```bash

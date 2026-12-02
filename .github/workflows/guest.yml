@@ -1,0 +1,50 @@
+# Construit le système invité (x86_64 et aarch64) et vérifie ses vulnérabilités connues (NVD) :
+# à chaque modification de l'invité, et chaque semaine pour les CVE publiées depuis.
+# Échoue sur une CVE non corrigée d'un paquet de l'image, sauf exception justifiée dans
+# Guest/system/cve-ignore.txt. Les CVE du noyau sont rapportées sans bloquer.
+name: Guest
+
+on:
+  push:
+    branches: [main]
+    paths: ["Guest/**", "scripts/build-guest.sh", ".github/workflows/guest.yml"]
+  pull_request:
+    paths: ["Guest/**", "scripts/build-guest.sh", ".github/workflows/guest.yml"]
+  schedule:
+    - cron: "0 5 * * 1"   # lundi 5 h UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [x86_64, aarch64]
+    # Construction croisée : le conteneur de construction tourne sur l'hôte x86_64.
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: Guest/guestd/go.mod
+      - name: Système invité et rapport de vulnérabilités
+        env:
+          ARCH: ${{ matrix.arch }}
+          ORIGAMI_GUEST_CVE: "1"
+          ORIGAMI_GUEST_DIR: ${{ github.workspace }}/.vm/guest-${{ matrix.arch }}
+        run: ./scripts/build-guest.sh
+      - name: Rapport
+        if: always()
+        run: cat ".vm/result-${{ matrix.arch }}/cve.txt" >> "$GITHUB_STEP_SUMMARY" || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: guest-${{ matrix.arch }}
+          path: |
+            .vm/guest-${{ matrix.arch }}/
+            .vm/result-${{ matrix.arch }}/cve.*
+          if-no-files-found: ignore

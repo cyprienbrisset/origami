@@ -111,6 +111,10 @@ Les textes venus du catalogue (titres, messages, auteurs, commentaires) sont net
 
 La [mémoire dense](/concepts/dense-memory) désactive l'ASLR et fixe l'aléa de hachage de Python (`PYTHONHASHSEED=0`) dans les conteneurs. C'est un compromis assumé pour le développement local, où les ports ne sont exposés que sur la boucle locale. Si vous faites tourner des services exposés ou du code non fiable, désactivez-la : `"denseMemory": false` dans `~/.origami/engine.json`.
 
+## Le système invité
+
+La VM tourne sur un système construit par Origami (Buildroot LTS, noyau Linux LTS, glibc), où tout téléchargement est vérifié par empreinte SHA-256. Le workflow GitHub `Guest` le reconstruit pour x86_64 et aarch64 à chaque modification et chaque lundi, puis compare ses paquets à la base de vulnérabilités NVD (`make pkg-stats`). Il échoue sur toute CVE non corrigée d'un paquet installé dans l'image, sauf si elle a été examinée et déclarée sans objet, avec sa raison, dans `Guest/system/cve-ignore.txt`. Les outils qui ne servent qu'à la construction n'entrent pas dans l'image et ne bloquent pas. Les CVE du noyau sont rapportées sans bloquer : la base NVD en attribue plus d'une centaine à chaque version, sans tenir compte des pilotes et options absents de la configuration d'Origami. Le rapport se lance aussi en local : `ORIGAMI_GUEST_CVE=1 ./scripts/build-guest.sh`.
+
 ## Ce qui reste à votre charge
 
 - Les images que vous tirez : Origami ne vérifie pas encore leurs signatures.

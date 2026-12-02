@@ -61,7 +61,7 @@ Le système invité est une image sur mesure construite par [Buildroot](https://
 | Docker | Docker 28.5 en binaires statiques officiels, empreinte SHA-256 vérifiée à la construction |
 | Outils d'Origami | `origami-ksm-exec`, `origami-runc` et l'agent `origami-guestd`, compilés en Go |
 
-`scripts/build-guest.sh` produit deux fichiers : `~/.origami/guest/vmlinuz` (le noyau, ≈ 12 Mo) et `~/.origami/guest/rootfs.img` (le système complet, image squashfs lz4 d'≈ 76 Mo). L'app les embarque et les installe d'elle-même. Le moteur attache `rootfs.img` en lecture seule comme troisième disque de la VM et le noyau le monte directement comme racine, sans image de démarrage intermédiaire. Le premier processus, `origami-init`, recouvre cette racine d'une surcouche en mémoire (tout reste inscriptible), monte le disque de données, précharge les binaires de Docker et passe la main à BusyBox init, qui lance les services :
+`scripts/build-guest.sh` produit deux fichiers : `~/.origami/guest/vmlinuz` (le noyau, ≈ 12 Mo) et `~/.origami/guest/rootfs.img` (le système complet, image squashfs lz4 d'≈ 76 Mo) ; sur Apple Silicon (aarch64), noyau non compressé d'≈ 52 Mo et système d'≈ 70 Mo. L'app les embarque et les installe d'elle-même. Le moteur attache `rootfs.img` en lecture seule comme troisième disque de la VM et le noyau le monte directement comme racine, sans image de démarrage intermédiaire. Le premier processus, `origami-init`, recouvre cette racine d'une surcouche en mémoire (tout reste inscriptible), monte le disque de données, précharge les binaires de Docker et passe la main à BusyBox init, qui lance les services :
 
 | Service | Rôle |
 |---|---|

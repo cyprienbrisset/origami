@@ -2,6 +2,8 @@
 # Construit le système invité du moteur Origami : noyau Linux LTS et système glibc minimal
 # (Buildroot LTS), Docker en binaires statiques officiels, outils Go d'Origami.
 #   ./scripts/build-guest.sh            → ~/.origami/guest/{vmlinuz,rootfs.img}
+#   ORIGAMI_GUEST_CVE=1 ./scripts/build-guest.sh   → en plus, rapport de vulnérabilités (NVD) dans
+#                                        .vm/result-<arch>/cve.{txt,json} ; échec sur une CVE non examinée
 # La construction tourne dans un conteneur Linux (DOCKER_HOST, par défaut le moteur Origami s'il
 # tourne). Téléchargements vérifiés par SHA-256 ; dossiers de travail et cache dans un volume Docker.
 set -eu
@@ -47,6 +49,12 @@ docker build -q -t origami/guest-builder Guest/system/builder >/dev/null
 docker run --rm -v origami-guest-build:/build -v "$PWD/Guest/system:/external:ro" -v "$STAGE:/stage:ro" \
     -v "$RESULT:/out" -v "$PWD/Guest/system/builder/build.sh:/usr/local/bin/build-guest:ro" \
     origami/guest-builder build-guest "$ARCH"
+if [ "${ORIGAMI_GUEST_CVE:-0}" = 1 ]; then
+    docker run --rm -v origami-guest-build:/build -v "$PWD/Guest/system:/external:ro" -v "$RESULT:/out" \
+        -v "$PWD/Guest/system/builder/cve.sh:/usr/local/bin/cve:ro" \
+        -v "$PWD/Guest/system/builder/cve-report.py:/usr/local/bin/cve-report:ro" \
+        origami/guest-builder cve "$ARCH"
+fi
 
 cp "$RESULT/vmlinuz" "$OUT/vmlinuz.tmp" && mv "$OUT/vmlinuz.tmp" "$OUT/vmlinuz"
 cp "$RESULT/rootfs.img" "$OUT/rootfs.img.tmp" && mv "$OUT/rootfs.img.tmp" "$OUT/rootfs.img"
