@@ -29,8 +29,10 @@ struct MCPCommand: AsyncParsableCommand {
         workspace.portfolio = portfolio
         // Tout ce que fait l'agent est signé « agent:<nom> » (ORIGAMI_ACTOR, sinon « mcp ») : visible
         // dans l'historique et l'audit, et jamais confondu avec un relecteur humain.
-        let name = ProcessInfo.processInfo.environment["ORIGAMI_ACTOR"].map(Style.cleanLine)?.trimmingCharacters(in: .whitespaces)
-        let server = MCPServer(origamist: try workspace.origamist(actor: "agent:" + (name.flatMap { $0.isEmpty ? nil : $0 } ?? "mcp")))
+        // ORIGAMI_ACTOR=agent:claude et ORIGAMI_ACTOR=claude donnent tous deux « agent:claude ».
+        var name = ProcessInfo.processInfo.environment["ORIGAMI_ACTOR"].map(Style.cleanLine)?.trimmingCharacters(in: .whitespaces) ?? ""
+        while name.hasPrefix("agent:") { name = String(name.dropFirst("agent:".count)).trimmingCharacters(in: .whitespaces) }
+        let server = MCPServer(origamist: try workspace.origamist(actor: "agent:" + (name.isEmpty ? "mcp" : name)))
         for try await line in FileHandle.standardInput.bytes.lines where !line.isEmpty {
             if let response = await server.handle(line) {
                 FileHandle.standardOutput.write(Data((response + "\n").utf8))
