@@ -339,7 +339,7 @@ public struct PressPlan: Sendable {
         guard let sources else {
             throw OrigamiError.notFound("dépôt de code de \(facet) (projet sans dépôt lié : origami import)")
         }
-        let checkout = try sources.checkout(repository: recipe.repository, ref: recipe.ref)
+        let checkout = try sources.checkout(repository: recipe.repository, ref: recipe.ref, service: facet)
         let root = URL(fileURLWithPath: checkout.path).resolvingSymlinksInPath().standardizedFileURL.path
         let context = URL(fileURLWithPath: root + "/" + recipe.context).resolvingSymlinksInPath().standardizedFileURL.path
         guard context == root || context.hasPrefix(root + "/") else { throw BuildContextError.outside(recipe.context) }

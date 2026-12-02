@@ -105,7 +105,10 @@ final class MCPServer {
         Origami fait tourner des environnements (conteneurs) sur ce Mac et les versionne comme du code : \
         projets, branches, commits de configuration, diff, demandes de fusion. Pour des tests e2e : \
         sandbox_create démarre une copie isolée d'une branche et renvoie les URL de ses services ; \
-        lancez vos tests contre ces URL, puis sandbox_destroy. Pour repartir de données connues entre deux \
+        lancez vos tests contre ces URL, puis sandbox_destroy. sandbox_check dit d'avance ce qui bloquerait \
+        (secrets, références) ; devSecrets génère des secrets jetables, services construit un service depuis un \
+        worktree ou une branche locale, only réduit le bac à sable. sandbox_exec (migrations, seed) et sandbox_http \
+        (en-têtes de confiance ajoutés par Origami) agissent seulement dans un bac à sable. Pour repartir de données connues entre deux \
         tests sur une branche en marche : snapshot_create une fois, puis snapshot_restore avant chaque test \
         (jamais sur une branche protégée). Les branches protégées (souvent main) \
         ne peuvent pas recevoir de fusion par ce serveur : ouvrez une demande de fusion et laissez un humain fusionner.
@@ -139,6 +142,14 @@ final class MCPServer {
     }
 
     static let project = string("Nom du projet")
+    /// Paramètres communs à sandbox_create et sandbox_check.
+    static let sandboxShape: [String: JSONValue] = [
+        "project": project, "ref": string("Référence (défaut : branche active)"),
+        "services": .object(["type": "object", "description": "Service → source à construire : chemin absolu d'un worktree du dépôt du service, ou référence Git locale (non poussée). Ex. {\"api\": \"/Users/moi/src/api-wt\"}"]),
+        "only": strings("Seulement ces services et leurs dépendances (dependsOn et connexions déduites de l'environnement)"),
+        "devSecrets": .object(["type": "boolean", "description": "Générer les secrets absents du trousseau, propres au bac à sable et détruits avec lui"]),
+        "secretsFrom": string("Chemin absolu d'un fichier .env sous le dossier personnel dont reprendre les secrets (par leur nom en majuscules), pour ce bac à sable seulement ; aucune valeur n'est renvoyée"),
+    ]
     static let auditLimit = 200
 
     /// Volontairement absents : l'export et l'import de projets (un paquet importé écrit un
@@ -193,8 +204,24 @@ final class MCPServer {
              required: ["project", "snapshot", "branch"]),
         Tool(name: "branch_cost", description: "Coût des branches en marche d'un projet (lecture seule) : état (active, endormie), mémoire propre (coût marginal), part des services communs, mémoire compressée (zram), économisée (KSM), CPU ; ballon mémoire rendu à macOS.",
              properties: ["project": project], required: ["project"]),
-        Tool(name: "sandbox_create", description: "Tests e2e : démarrer une copie isolée d'une référence (volumes neufs, ports libres). Renvoie l'id et les URL des services.",
-             properties: ["project": project, "ref": string("Référence (défaut : branche active)")], required: ["project"]),
+        Tool(name: "sandbox_create", description: "Tests e2e : démarrer une copie isolée d'une référence (volumes neufs, ports libres). Renvoie l'id et les URL des services. En cas d'échec, une erreur structurée {ok: false, error: {kind, message, details, fix}} (kind : missingSecrets, accessDenied, refNotFound, invalidFolder, invalidService, buildFailed, startFailed, timeout…). Les valeurs secrètes ne sont jamais renvoyées.",
+             properties: sandboxShape, required: ["project"]),
+        Tool(name: "sandbox_check", description: "Lister tout ce qui bloquerait sandbox_create avec les mêmes paramètres (secrets absents ou refusés, références introuvables, dossiers invalides, images à construire), sans rien construire ni démarrer. Renvoie {ok, services, secrets (nom → keychain|imported|generated|missing|denied), builds, problems, notes}.",
+             properties: sandboxShape, required: ["project"]),
+        Tool(name: "sandbox_exec", description: "Exécuter une commande dans un service d'un bac à sable (jamais ailleurs), sans shell : [\"sh\", \"-c\", \"…\"] pour en utiliser un. L'environnement du conteneur porte déjà ses secrets (migrations, seed, curl avec $INTERNAL_API_SECRET). Sortie bornée et expurgée des valeurs secrètes (•••). Renvoie {exitCode, stdout, stderr, truncated}.",
+             properties: ["id": string("Identifiant du bac à sable"), "service": string("Service"),
+                          "command": strings("Commande et arguments (sans shell)"), "timeout": integer("Délai maximal en secondes (défaut 120, au plus 600)")],
+             required: ["id", "service", "command"]),
+        Tool(name: "sandbox_http", description: "Appel HTTP vers un service d'un bac à sable, par son port publié. Origami ajoute lui-même les en-têtes de confiance : x-internal-secret avec internal: true (valeur de INTERNAL_SECRET ou INTERNAL_API_SECRET du service, ou secretHeader), et x-user-* depuis user. Renvoie {status, headers, body, truncated, url, added}, expurgés des valeurs secrètes.",
+             properties: ["id": string("Identifiant du bac à sable"), "service": string("Service"),
+                          "method": string("GET, POST, PUT, PATCH, DELETE, HEAD ou OPTIONS"), "path": string("Chemin, commençant par / (pas d'URL)"),
+                          "headers": .object(["type": "object", "description": "En-têtes supplémentaires {nom: valeur}"]),
+                          "body": string("Corps de la requête"),
+                          "internal": .object(["type": "boolean", "description": "Ajouter l'en-tête interne (x-internal-secret)"]),
+                          "secretHeader": string("En-tête interne et secret de la configuration dont il porte la valeur : « x-internal-secret=<nom du secret> »"),
+                          "user": .object(["type": "object", "description": "Identité simulée : {id, roles: [..], org, …} → en-têtes x-user-*"]),
+                          "port": integer("Port du conteneur à joindre (défaut : le premier publié)")],
+             required: ["id", "service", "method", "path"]),
         Tool(name: "sandbox_list", description: "Lister les bacs à sable en marche et leurs URL.", properties: [:], required: []),
         Tool(name: "sandbox_destroy", description: "Supprimer un bac à sable (conteneurs, réseau, volumes).",
              properties: ["id": string("Identifiant du bac à sable")], required: ["id"]),
@@ -237,6 +264,19 @@ final class MCPServer {
             return Int(value)
         }
         func strings(_ key: String) -> [String] { (values[key]?.arrayValue ?? []).compactMap(\.stringValue) }
+        func bool(_ key: String) -> Bool { values[key] == .bool(true) }
+        /// Objet {clé: texte} ; une liste devient une valeur séparée par des virgules (`roles`).
+        func texts(_ key: String) -> [String: String] {
+            (values[key]?.objectValue ?? [:]).compactMapValues { value in
+                switch value {
+                case .string(let text): text
+                case .array(let items): items.compactMap(\.stringValue).joined(separator: ",")
+                case .number(let number): number == number.rounded() ? String(Int(number)) : String(number)
+                case .bool(let flag): String(flag)
+                default: nil
+                }
+            }
+        }
     }
 
     private func sheet(_ arguments: Arguments) throws -> Sheet {
@@ -495,20 +535,90 @@ final class MCPServer {
             let names = Dictionary(uniqueKeysWithValues: try origamist.portfolio.flaps(sheetID: sheet.id).map { ($0.id, $0.name) })
             return JSONView.costs(FlapLedger.current(), sheet: sheet.id, names: names)
 
-        case "sandbox_create":
+        case "sandbox_create", "sandbox_check":
             let sheet = try sheet(arguments)
             let ref = try arguments.optionalString("ref") ?? origamist.activeFlap(of: sheet).name
-            let info = try await Sandboxes(engine: try engine(), desk: SocketWorkshopDesk.standard())
-                .create(project: sheet.name, ref: ref, pattern: try origamist.pattern(at: ref, in: sheet), secrets: KeychainSecretStore(),
-                        sources: try ReamDesk.forProject(origamist, sheet), agent: origamist.actor)
-            return try json(info)
+            let request = SandboxSupport.Request(services: arguments.texts("services"), only: arguments.strings("only"),
+                                                 devSecrets: arguments.bool("devSecrets"), secretsFrom: arguments.optionalString("secretsFrom"), agent: true)
+            do {
+                let prepared = try SandboxSupport.prepare(origamist, sheet, ref: ref, request)
+                if name == "sandbox_check" {
+                    let engine = FileManager.default.fileExists(atPath: EngineLocator.socketPath) ? DockerEngine(socketPath: EngineLocator.socketPath) : nil
+                    return try json(await Sandboxes.check(project: sheet.name, ref: ref, pattern: prepared.pattern, secrets: KeychainSecretStore(),
+                                                          sources: prepared.sources, options: prepared.options, engine: engine))
+                }
+                let info = try await Sandboxes(engine: try engine(), desk: SocketWorkshopDesk.standard())
+                    .create(project: sheet.name, ref: ref, pattern: prepared.pattern, secrets: KeychainSecretStore(),
+                            sources: prepared.sources, agent: origamist.actor, options: prepared.options)
+                var details = ["id": info.id, "ref": ref]
+                if !request.services.isEmpty { details["services"] = request.services.keys.sorted().joined(separator: ",") }
+                if !request.only.isEmpty { details["only"] = request.only.joined(separator: ",") }
+                if request.devSecrets { details["devSecrets"] = "oui" }
+                if request.secretsFrom != nil { details["secretsFrom"] = "oui" }
+                try? origamist.recordSandbox("create", in: sheet, details)
+                return try json(info)
+            } catch let error as ToolError {
+                throw error
+            } catch {
+                // Erreur structurée, lisible par l'agent : catégorie, message et commandes à proposer.
+                throw ToolError(SandboxSupport.failure(SandboxProblem.classify(error, project: sheet.name, ref: ref)).description)
+            }
 
         case "sandbox_list":
             return try json(try await Sandboxes(engine: try engine(), desk: SocketWorkshopDesk.standard()).list())
 
         case "sandbox_destroy":
-            await Sandboxes(engine: try engine(), desk: SocketWorkshopDesk.standard()).destroy(try arguments.string("id"))
-            return .object(["destroyed": .string(try arguments.string("id"))])
+            let sandboxes = Sandboxes(engine: try engine(), desk: SocketWorkshopDesk.standard())
+            let id = try arguments.string("id")
+            let info = try await sandboxes.info(id)
+            await sandboxes.destroy(id)
+            if let info, let sheet = try? origamist.sheet(named: info.project) {
+                try? origamist.recordSandbox("destroy", in: sheet, ["id": info.id])
+            }
+            return .object(["destroyed": .string(id)])
+
+        case "sandbox_exec":
+            let engine = try engine()
+            let sandboxes = Sandboxes(engine: engine, desk: SocketWorkshopDesk.standard())
+            let service = try arguments.string("service")
+            let command = arguments.strings("command")
+            do {
+                let located = try await SandboxSupport.locate(origamist, sandboxes, try arguments.string("id"))
+                let result = try await sandboxes.exec(located.info.id, service: service, command: command,
+                                                      timeout: TimeInterval((try? arguments.integer("timeout")) ?? 120),
+                                                      redact: try await SandboxSupport.secretValues(engine, located))
+                try? origamist.recordSandbox("exec", in: located.sheet, ["id": located.info.id, "service": service,
+                                                                        "command": command.first ?? "", "exitCode": String(result.exitCode)])
+                return try json(result)
+            } catch let problem as SandboxProblem {
+                throw ToolError(SandboxSupport.failure(problem).description)
+            }
+
+        case "sandbox_http":
+            let engine = try engine()
+            let sandboxes = Sandboxes(engine: engine, desk: SocketWorkshopDesk.standard())
+            let service = try arguments.string("service")
+            let method = try arguments.string("method")
+            let path = try arguments.string("path")
+            do {
+                let located = try await SandboxSupport.locate(origamist, sandboxes, try arguments.string("id"))
+                let designated = try arguments.optionalString("secretHeader").map { try SandboxSupport.assignments([$0], option: "secretHeader").first! }
+                var value: String?
+                if let designated { value = try await SandboxSupport.headerSecret(designated.value, engine, located, sandboxes) }
+                let headerValue = value
+                let request = SandboxHTTPRequest(method: method, path: path, headers: arguments.texts("headers"),
+                                                 body: arguments.optionalString("body"), internalCall: arguments.bool("internal"),
+                                                 secretHeader: designated.map { (header: $0.key, secret: $0.value) },
+                                                 user: arguments.texts("user"), port: try? arguments.integer("port"))
+                let response = try await sandboxes.http(located.info.id, service: service, request: request,
+                                                        redact: try await SandboxSupport.secretValues(engine, located),
+                                                        secret: { _ in headerValue })
+                try? origamist.recordSandbox("http", in: located.sheet, ["id": located.info.id, "service": service, "method": method.uppercased(),
+                                                                        "path": String(path.prefix(200)), "status": String(response.status)])
+                return try json(response)
+            } catch let problem as SandboxProblem {
+                throw ToolError(SandboxSupport.failure(problem).description)
+            }
 
         case "containers":
             return .array(try await engine().containers().map { container in

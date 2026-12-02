@@ -20,7 +20,7 @@ Bac à sable F32C9C9B-DA2D-493F-A685-908B5ED32C80  shop @ feature/checkout
 | Isolation | Réseau propre et volumes neufs : aucune donnée de vos branches n'est lue ni modifiée |
 | Pas de collision de ports | Chaque port déclaré est publié sur un port libre choisi par le moteur ; les ports canoniques (`8080`) restent à la branche active |
 | Parallélisme | Autant de bacs à sable que nécessaire, chacun avec son identifiant |
-| Fidélité | Même configuration que la référence demandée, secrets compris (lus dans le trousseau) |
+| Fidélité | Même configuration que la référence demandée, secrets compris (lus dans le trousseau, ou générés avec `--dev-secrets`) |
 | Nettoyage complet | `down` supprime conteneurs, réseau et volumes ; `down --all` supprime tout |
 
 Un bac à sable ne partage rien avec les branches en marche : il n'utilise pas les [plis](/concepts/plies) communs.
@@ -35,10 +35,13 @@ origami sandbox up 1ea46198 --json      # un commit, sortie JSON
 origami sandbox up -p shop feature/checkout --json
 ```
 
-La commande rend la main quand **tous** les services sont en marche, au plus tard après 240 secondes (tirage des images compris). Si un service s'arrête au démarrage ou si le délai est dépassé, tout ce qui a été créé est supprimé et la commande échoue :
+La commande rend la main quand **tous** les services sont en marche (ou terminés avec le code 0, voir [Tâches ponctuelles](#taches-ponctuelles)), au plus tard après 240 secondes (tirage des images compris). Si un service s'arrête en erreur au démarrage ou si le délai est dépassé, tout ce qui a été créé est supprimé et la commande échoue :
 
 ```text
-Error: Le moteur a refusé la demande (500) : le service origami-shop-sandbox-f32c9c-api s'est arrêté au démarrage (Exited (1) 2 seconds ago)
+le service origami-shop-sandbox-f32c9c-api s'est arrêté au démarrage (Exited (1) 2 seconds ago)
+  Error: connect ECONNREFUSED db:5432
+Pour corriger :
+  origami sandbox check feature/checkout -p shop (vérifier sans démarrer)
 ```
 
 ### Sortie JSON
@@ -79,6 +82,99 @@ API=$(origami sandbox up feature/checkout --json | jq -r '.services[] | select(.
 `running` signifie que le processus tourne, pas qu'il accepte déjà les connexions. Prévoyez une attente active d'une trentaine de secondes avant le premier appel.
 :::
 
+## Construire depuis un dossier ou une branche locale
+
+Par défaut, un service construit l'est depuis la référence déclarée dans la configuration (`spec.build.source.ref`), cherchée sur `origin` puis en local, ou depuis le dossier de travail déclaré. `--service` remplace cette source **pour ce bac à sable seulement** :
+
+```bash
+origami sandbox up feature/x --service api=~/src/api-feature-x     # un dossier (un worktree, par exemple)
+origami sandbox up feature/x --service api=feature/x-local          # une branche locale, jamais poussée
+origami sandbox up feature/x --service api=./wt --service web=v2.1  # répétable
+```
+
+| Valeur | Règle |
+|---|---|
+| Chemin (`/…`, `~/…`, `./…`) | Dossier existant **sous le dossier personnel**, liens résolus, `..` refusé. Il n'est jamais modifié : la construction en lit une archive. Pour un dépôt lié qui est un sous-dossier d'un monorepo, le même sous-dossier du dossier fourni est utilisé s'il existe |
+| Autre texte | Référence Git résolue dans le **dépôt local**, sans `fetch` : branche locale d'abord, puis tag, SHA (abrégé accepté), branche distante déjà récupérée |
+
+Un dossier fourni par un agent (MCP) doit en plus être un chemin absolu et un **worktree du dépôt même du service** : un agent ne peut pas faire construire (et donc recopier dans une image) un dossier quelconque du Mac.
+
+## Bac à sable partiel
+
+```bash
+origami sandbox up feature/x --only api           # api et ce dont il dépend
+origami sandbox up feature/x --only api,worker
+```
+
+Seuls ces services démarrent, avec ce dont ils dépendent, transitivement : leurs `dependsOn` et les services qu'ils joignent d'après leur environnement (`DATABASE_URL=postgres://db:5432` → `db`, les arêtes `network` du [schéma de connexion](/reference/import#origami-graph)), ainsi que les volumes qu'ils montent. Seuls leurs secrets sont alors requis.
+
+## Secrets de développement
+
+Un bac à sable lit ses secrets dans le trousseau, comme `origami up`. Deux options le dispensent de les y avoir tous :
+
+```bash
+origami sandbox up feature/x --dev-secrets                      # générer les secrets absents
+origami sandbox up feature/x --secrets-from ~/src/stack/.env    # reprendre ceux d'une stack existante
+```
+
+`--dev-secrets` génère **seulement les secrets absents** du trousseau (ceux du trousseau sont gardés ; un trousseau qui refuse l'accès est traité comme vide), au format que leur nom laisse attendre :
+
+| Nom du secret | Valeur générée |
+|---|---|
+| contient `private-key` | clé privée RSA 2048, PEM PKCS#8 ; le `…-public-key` du même nom reçoit la clé publique correspondante (PEM SPKI) |
+| contient aussi `wakatoken` | la même chose, en base64 du PEM sur une seule ligne |
+| contient `jwk` | JWK Ed25519 privée (`kty: OKP`, `crv`, `x`, `d`, `kid`) |
+| contient `encryption-key` ou `hex` | 64 caractères hexadécimaux |
+| contient `pepper` | 32 octets en base64 |
+| autre | 32 octets aléatoires en base64url |
+
+`--secrets-from` reprend les valeurs d'un fichier `.env` par le nom du secret en majuscules (`db-password` ← `DB_PASSWORD`, la règle de [`origami secret import`](/reference/run)) ; elles passent avant le trousseau.
+
+Ces valeurs sont **propres au bac à sable** : jamais écrites dans le trousseau, elles sont conservées dans `~/.origami/run/sandboxes/<id>/secrets.json` (fichier `600`) pour `sandbox exec` et `sandbox http`, et supprimées avec le bac à sable. Les valeurs du trousseau n'y sont jamais recopiées. La sortie indique seulement leur provenance (`secrets` : `keychain`, `imported`, `generated`).
+
+## Vérifier sans démarrer
+
+```bash
+origami sandbox check feature/x --only api --json
+```
+
+`sandbox check` accepte les mêmes options que `sandbox up` et liste tout ce qui bloquerait : secrets absents ou refusés, références introuvables, dossiers invalides, services inconnus, images à construire. Rien n'est construit ni démarré ; la commande sort avec un code non nul s'il y a un problème.
+
+## Échecs
+
+`sandbox up` échoue tôt (secrets, références et dossiers sont vérifiés avant de créer quoi que ce soit), sort avec un code non nul et propose la solution :
+
+```text
+Secrets à renseigner avant de démarrer : api-token.
+  api-token
+Pour corriger :
+  origami secret set api-token -p shop
+  origami secret import <fichier .env> -p shop
+  origami sandbox up feature/x -p shop --dev-secrets (valeurs jetables, propres au bac à sable)
+  origami sandbox up feature/x -p shop --secrets-from <fichier .env> (valeurs d'une stack existante, pour ce bac à sable seulement)
+```
+
+Avec `--json`, l'erreur est écrite sur la sortie standard : `{"ok": false, "error": {"kind", "message", "details", "fix"}}`, avec `kind` parmi `missingSecrets`, `accessDenied`, `refNotFound`, `invalidFolder`, `invalidService`, `invalidOption`, `invalidConfiguration`, `buildFailed`, `startFailed`, `timeout`, `engine`. Un succès ajoute `"ok": true` à la sortie habituelle.
+
+Une branche absente du dépôt distant (`refNotFound`) propose `git push -u origin <branche>`, ou `--service <service>=<ref locale>` / `--service <service>=<dossier>`.
+
+### Tâches ponctuelles
+
+Un service qui s'arrête avec le **code 0** est une tâche terminée (initialisation de Keycloak, migration, `restart: "no"`) : il ne fait échouer ni le bac à sable, ni l'[essai d'exécution](/collaboration/checks), ni `origami up`. Seul un code non nul (ou un conteneur mort) est un échec ; son journal, expurgé des secrets, accompagne l'erreur.
+
+## Commandes et appels HTTP dans un bac à sable
+
+```bash
+origami sandbox exec F32C9C9B api -- npx prisma migrate deploy
+origami sandbox exec F32C9C9B api -- sh -c 'curl -s -H "x-internal-secret: $INTERNAL_API_SECRET" http://worker:3000/jobs'
+origami sandbox http F32C9C9B api GET /internal/users/42 --internal --user-id 42 --user-roles admin
+origami sandbox http F32C9C9B api POST /v1/orders --header content-type=application/json --body '{"sku":"A1"}'
+```
+
+`sandbox exec` lance une commande sans shell (`sh -c` explicitement si besoin), avec un délai (`--timeout`, 120 s par défaut, 600 au plus) ; l'environnement du conteneur porte déjà ses secrets. `sandbox http` appelle le port publié du service et ajoute **lui-même** les en-têtes de confiance : `x-internal-secret` avec `--internal` (valeur de la variable `INTERNAL_SECRET` ou `INTERNAL_API_SECRET` du service ciblé ; `--secret-header <en-tête>=<secret>` pour en désigner un autre), et `x-user-id`, `x-user-roles`, `x-user-org` avec `--user-*`. Les redirections ne sont pas suivies.
+
+Les deux ne fonctionnent que dans un bac à sable, jamais dans les conteneurs de vos branches. Leur sortie (et la réponse HTTP : statut, en-têtes, corps borné) est expurgée des valeurs secrètes des conteneurs du bac à sable, remplacées par `•••`. Chaque appel est inscrit à l'audit (`sandbox.exec`, `sandbox.http`), sans valeur.
+
 ## Lister
 
 ```bash
@@ -101,7 +197,7 @@ origami sandbox down F32C9C9B-DA2D-493F-A685-908B5ED32C80   # 1 bac à sable sup
 origami sandbox down --all                                  # tous
 ```
 
-La suppression retire conteneurs, réseau et volumes. Toujours supprimer un bac à sable après usage, y compris quand les tests échouent (`trap … EXIT` dans un script, `finally` ailleurs).
+La suppression retire conteneurs, réseau, volumes et secrets propres au bac à sable. Toujours supprimer un bac à sable après usage, y compris quand les tests échouent (`trap … EXIT` dans un script, `finally` ailleurs).
 
 ## Comment c'est fait
 
@@ -126,4 +222,4 @@ Les ports sont publiés avec un port hôte vide, ce qui laisse Docker choisir un
 
 L'app les liste dans l'écran **Bacs à sable** de la barre latérale (auteur, âge, ports cliquables) et permet de les détruire ; elle n'en crée pas.
 
-Pour un agent, les outils `sandbox_create`, `sandbox_list` et `sandbox_destroy` font la même chose ([Outils MCP](/ai/tools)). Options complètes : [référence de `origami sandbox`](/reference/sandbox).
+Pour un agent, les outils `sandbox_create`, `sandbox_check`, `sandbox_list`, `sandbox_exec`, `sandbox_http` et `sandbox_destroy` font la même chose ([Outils MCP](/ai/tools)), avec les [garde-fous](/ai/guardrails) du serveur MCP. Options complètes : [référence de `origami sandbox`](/reference/sandbox).

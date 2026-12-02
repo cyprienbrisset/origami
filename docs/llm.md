@@ -48,7 +48,7 @@ Variables d'environnement utiles : `ORIGAMI_PORTFOLIO` (catalogue SQLite à util
 
 ### Par la CLI
 
-Toutes les opérations existent aussi en ligne de commande. Pour un agent, préférez les sorties `--json` : elles existent pour `status`, `log`, `diff`, `branch list`, `project list`, `request list`, `request show`, `git status`, `plies`, `cost`, `sandbox up` et `sandbox list`. Leur format est stable : des clés peuvent s'ajouter, aucune ne disparaît. Dates ISO 8601 (UTC), commits désignés par `commit` (8 caractères) et `id` (complet), valeur absente `null`.
+Toutes les opérations existent aussi en ligne de commande. Pour un agent, préférez les sorties `--json` : elles existent pour `status`, `log`, `diff`, `branch list`, `project list`, `request list`, `request show`, `git status`, `plies`, `cost`, `sandbox up`, `sandbox check`, `sandbox exec`, `sandbox http` et `sandbox list`. Leur format est stable : des clés peuvent s'ajouter, aucune ne disparaît. Dates ISO 8601 (UTC), commits désignés par `commit` (8 caractères) et `id` (complet), valeur absente `null`.
 
 ```bash
 origami status --json -p shop
@@ -82,7 +82,10 @@ Chaque outil renvoie un texte JSON dans `content[0].text`. En cas d'erreur, `isE
 | `branch_sleep` | `project`, `branches[]` | `{branches, frozen}` : endort sans arrêter (conteneurs propres gelés, mémoire vers zram) ; une connexion sur un port publié la réveille |
 | `branch_wake` | `project`, `branches[]?` (défaut : branche active) | `{branches, thawed}` |
 | `branch_cost` | `project` | coûts des branches en marche (lecture seule) : `{sampledAt, branches: [{branch, state, marginalBytes, sharedBytes, swappedBytes, ksmMergedBytes, cpuPercent, …}], ksm, zram, balloon}`, ou `null` si le moteur n'a pas de relevé récent ; `state` vaut `active` ou `endormie` |
-| `sandbox_create` | `project`, `ref?` | `{id, project, ref, services: [{name, container, state, urls}]}` |
+| `sandbox_create` | `project`, `ref?`, `services?` (service → worktree absolu ou ref locale), `only?`, `devSecrets?`, `secretsFrom?` | `{id, project, ref, services: [{name, container, state, urls}], secrets?}` ; échec : `{ok: false, error: {kind, message, details, fix}}` |
+| `sandbox_check` | mêmes arguments | `{ok, services, secrets, builds, problems, notes}`, sans rien démarrer |
+| `sandbox_exec` | `id`, `service`, `command` (liste, sans shell), `timeout?` | `{exitCode, stdout, stderr, truncated}`, expurgé des secrets |
+| `sandbox_http` | `id`, `service`, `method`, `path`, `headers?`, `body?`, `internal?`, `secretHeader?`, `user?`, `port?` | `{status, headers, body, truncated, url, added}`, expurgé des secrets |
 | `sandbox_list` | — | liste des bacs à sable |
 | `sandbox_destroy` | `id` | `{destroyed}` |
 | `snapshot_create` | `project`, `branch`, `message?` | `{id, commit, branch, message, author, date, volumes, exclusiveBytes, notes}` : fige les volumes d'une branche en marche, rattachés à son commit |
@@ -192,7 +195,8 @@ L'analyse lit les fichiers Compose (y compris dans les sous-dossiers d'un monore
 
 ### Test e2e d'une branche
 
-1. `sandbox_create {project, ref: "feature/x"}` ; notez `id` et les `urls`.
+1. `sandbox_check {project, ref: "feature/x"}` si besoin ; puis `sandbox_create {project, ref: "feature/x"}` (ajoutez `devSecrets: true` si des secrets manquent, `services: {"api": "<worktree absolu>"}` pour une branche non poussée, `only: ["api"]` pour un sous-ensemble) ; notez `id` et les `urls`. En cas d'échec, lisez `error.kind` et proposez à l'utilisateur les commandes de `error.fix`.
+   Pour préparer la base ou appeler une route interne : `sandbox_exec {id, service, command: ["npx", "prisma", "migrate", "deploy"]}`, `sandbox_http {id, service, method: "GET", path: "/internal/…", internal: true}`.
 2. Lancez les tests (Playwright, curl, k6…) contre les URL renvoyées. Un service peut mettre quelques secondes à accepter les connexions : réessayez pendant 30 s environ avant de conclure à un échec.
 3. En cas d'échec, `logs {container}` pour chaque service du bac à sable.
 4. **Toujours** `sandbox_destroy {id}` à la fin, y compris en cas d'échec.

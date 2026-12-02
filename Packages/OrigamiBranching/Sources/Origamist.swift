@@ -410,6 +410,16 @@ public final class Origamist {
         }
     }
 
+    /// Actions sur un bac à sable inscrites à l'audit (`sandbox.<action>`).
+    public static let sandboxActions: Set<String> = ["create", "destroy", "exec", "http"]
+
+    /// Inscrit à l'audit une action sur un bac à sable, signée par l'acteur (`agent:<nom>` via MCP).
+    /// `details` ne porte que des noms (service, commande, méthode, chemin, statut), jamais de valeur secrète.
+    public func recordSandbox(_ action: String, in sheet: Sheet, _ details: [String: String]) throws {
+        guard Self.sandboxActions.contains(action) else { throw OrigamiError.invalidName("action de bac à sable « \(action) »") }
+        try audit("sandbox.\(action)", sheet: sheet, details.mapValues { String($0.prefix(300)) })
+    }
+
     func audit(_ action: String, sheet: Sheet?, _ details: [String: String]) throws {
         let previous = try portfolio.lastAuditEvent()
         let draft = AuditEvent(

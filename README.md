@@ -10,8 +10,8 @@ Une branche de plus ne coûte presque rien : ni en mémoire, ni en disque.
 [![Swift 6](https://img.shields.io/badge/Swift-6-DE7A2E?style=flat-square&logo=swift&logoColor=white)](Package.swift)
 [![Intel & Apple Silicon](https://img.shields.io/badge/Intel%20%26%20Apple%20Silicon-oui-2C8FC9?style=flat-square)](#installation)
 [![Docker API](https://img.shields.io/badge/Docker%20API-1.51-2A4D9E?style=flat-square&logo=docker&logoColor=white)](https://cyprienbrisset.github.io/origami/engine/docker)
-[![MCP](https://img.shields.io/badge/MCP-32%20outils-7A4E9E?style=flat-square)](https://cyprienbrisset.github.io/origami/ai/tools)
-[![Tests](https://img.shields.io/badge/tests-349%20réussis-3F8F4E?style=flat-square)](scripts/test.sh)
+[![MCP](https://img.shields.io/badge/MCP-35%20outils-7A4E9E?style=flat-square)](https://cyprienbrisset.github.io/origami/ai/tools)
+[![Tests](https://img.shields.io/badge/tests-375%20réussis-3F8F4E?style=flat-square)](scripts/test.sh)
 [![Statut](https://img.shields.io/badge/statut-alpha-D39A12?style=flat-square)](https://cyprienbrisset.github.io/origami/help/roadmap)
 
 [Documentation](https://cyprienbrisset.github.io/origami/) · [Prise en main](https://cyprienbrisset.github.io/origami/guide/quick-start) · [Pliage profond](https://cyprienbrisset.github.io/origami/concepts/deep-folding) · [Données par branche](https://cyprienbrisset.github.io/origami/concepts/branch-data) · [Référence](https://cyprienbrisset.github.io/origami/reference/cli) · [Tests e2e](https://cyprienbrisset.github.io/origami/ai/e2e) · [Pour les IA](https://cyprienbrisset.github.io/origami/ai/overview) · [Architecture](https://cyprienbrisset.github.io/origami/help/architecture) · [PRD](docs/PRD.md)
@@ -64,7 +64,7 @@ Docker Desktop et les autres moteurs de conteneurs font tourner des conteneurs. 
 | **Import d'un dossier ou de GitHub** | `origami import ~/code/projet` ou `owner/repo…` (app : Fichier › Importer un dossier…) : architecture déduite des fichiers Compose (overrides, `extends`, profils), des Dockerfile (`Dockerfile.dev`, `api.Dockerfile`) et, à défaut, des manifestes (Node.js, Python, Go, Ruby, PHP, Java, Rust : framework, gestionnaire de paquets, port, Dockerfile généré rangé dans la configuration, jamais dans le dossier), monorepo (workspaces npm/yarn/pnpm, Turborepo, Nx ; librairies écartées) et multi-dépôts (un Compose d'outils qui construit les dépôts voisins `../<dépôt>`, fichiers Compose supplémentaires avec `--compose <dépôt>=<fichier>` comme `docker compose -f`), variables d'un Compose en retard sur le code complétées depuis le `.env.example` du dépôt construit, liens entre services (front → API, `localhost` réécrit), bases et services d'infrastructure déduits des variables et des dépendances (PostgreSQL, MySQL, MongoDB, Redis, RabbitMQ, Kafka, Elasticsearch, OpenSearch, MinIO), bases déduites, ports en conflit réaffectés, dossiers du Mac montés sur accord explicite (`--allow-host-mounts`), secrets jamais copiés ; une branche Git et des limites mémoire/CPU par service ; schéma de connexion (`origami graph`) |
 | **Logique GitHub** | Demandes de fusion avec vérifications (conflits, validité, essai d'exécution, revues), commentaires sur une ressource, approbation, changements demandés, branches protégées |
 | **Mutualisation** | Plis partagés entre branches, mémoire dense (KSM et ASLR désactivée : 6 conteneurs Python passent de 130 à 70 Mo) |
-| **Accès IA** | Serveur MCP (`origami mcp`, 32 outils), bacs à sable éphémères avec URL, sorties JSON, actions signées `agent:<nom>` |
+| **Accès IA** | Serveur MCP (`origami mcp`, 35 outils), bacs à sable éphémères avec URL, sorties JSON, actions signées `agent:<nom>` |
 | **Interface** | App SwiftUI, direction **Sumi-e** (encre de nuit, or, sceaux), graphe en notation de pliage, endormir ou réveiller une branche et voir son coût (propre, commun, compressé, fusionné, CPU), schéma de connexion des services à la Railway, en colonnes, étoile, cercle ou constellation (automatique : la forme qui croise le moins ; cartes déplaçables, gardées avec le projet) (plan en bandes par famille au-delà de 12 services, bases partagées en pastilles ; santé de chaque service, redémarrage, terminal et journaux en direct), instantanés de données par commit, diff de schéma des bases dans les demandes, écran des bacs à sable des agents, Réglages (⌘, : machine, pliage profond, dossiers partagés, contexte docker), journal d'activité (humains et agents IA, chaîne d'audit vérifiée), palette de commandes ⌘K, barre des menus, onboarding, animation de lancement |
 | **Secrets** | Trousseau macOS ; la configuration ne contient que des noms (`secret:db-password`) ; jamais affichés dans le schéma, saisis service par service |
 
@@ -158,10 +158,16 @@ L'agent peut alors créer des branches, commiter des configurations, ouvrir des 
 ```bash
 origami sandbox up --project shop feature/checkout --json
 # { "id": "F32C…", "services": [ { "name": "api", "urls": { "80/tcp": "http://localhost:32768" } } ] }
+origami sandbox check feature/x --dev-secrets --only api          # ce qui bloquerait, sans rien démarrer
+origami sandbox up feature/x --dev-secrets --service api=~/src/api-wt --only api
+origami sandbox exec F32C… api -- npx prisma migrate deploy
+origami sandbox http F32C… api GET /internal/health --internal
 origami sandbox down F32C…
 ```
 
-Garde-fous : un agent ne fusionne jamais dans une branche protégée et ne peut pas ajouter de montage du Mac ni de référence de secret. Tout ce qu'il fait est signé `agent:<nom>` dans l'historique et l'audit. Voir [Serveur MCP](https://cyprienbrisset.github.io/origami/ai/mcp), [Outils MCP](https://cyprienbrisset.github.io/origami/ai/tools), [Tests e2e](https://cyprienbrisset.github.io/origami/ai/e2e) et [Garde-fous](https://cyprienbrisset.github.io/origami/ai/guardrails) ; un index pour les LLM est disponible dans [llms.txt](https://cyprienbrisset.github.io/origami/llms.txt).
+`--dev-secrets` génère les secrets absents du trousseau, propres au bac à sable ; `--service` construit un service depuis un dossier ou une branche locale non poussée ; `--only` se limite à quelques services et à leurs dépendances. Un échec sort avec un code non nul et les commandes qui le règlent (`{"ok": false, "error": {…}}` avec `--json`).
+
+Garde-fous : un agent ne fusionne jamais dans une branche protégée et ne peut pas ajouter de montage du Mac ni de référence de secret ; `sandbox_exec` et `sandbox_http` n'agissent que dans un bac à sable et leurs sorties sont expurgées des secrets. Tout ce qu'il fait est signé `agent:<nom>` dans l'historique et l'audit. Voir [Serveur MCP](https://cyprienbrisset.github.io/origami/ai/mcp), [Outils MCP](https://cyprienbrisset.github.io/origami/ai/tools), [Tests e2e](https://cyprienbrisset.github.io/origami/ai/e2e) et [Garde-fous](https://cyprienbrisset.github.io/origami/ai/guardrails) ; un index pour les LLM est disponible dans [llms.txt](https://cyprienbrisset.github.io/origami/llms.txt).
 
 ## Architecture
 

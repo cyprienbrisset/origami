@@ -17,6 +17,7 @@ Un agent IA peut être trompé, par exemple par une injection de prompt cachée 
 | Services sensibles | Créer ou modifier un service qui reçoit un secret ou monte un dossier du Mac | `Refusé : un agent ne peut pas créer ni modifier un service qui reçoit un secret ou monte un dossier du Mac (…)` |
 | Données | Restaurer un instantané sur une branche protégée, ou l'instantané d'un autre projet ; supprimer un instantané | `Refusé : la branche « main » est protégée ; …`, `Refusé : l'instantané … appartient au projet …` ; pas d'outil de suppression |
 | Journaux | Lire une valeur secrète dans un journal | valeurs remplacées par `•••` |
+| Bacs à sable | Exécuter une commande ou un appel HTTP hors d'un bac à sable ; lire une valeur secrète dans leur sortie ; construire depuis un dossier quelconque du Mac | `Bac à sable introuvable : …` ; valeurs remplacées par `•••` ; `Dossier refusé pour … : un agent ne peut donner qu'un worktree du dépôt du service.` |
 | Traçabilité | Agir anonymement | tout est signé `agent:<nom>` |
 
 ## Branches protégées
@@ -67,6 +68,18 @@ Journaux non affichés : impossible de lire les secrets de shop pour les masquer
 ## Bacs à sable
 
 Un bac à sable ne publie rien sur les ports canoniques et n'utilise que des volumes neufs : les tests d'un agent ne lisent ni ne modifient les données de la branche active de l'utilisateur.
+
+Pour les outils qui agissent **dans** un bac à sable :
+
+1. **`sandbox_exec` et `sandbox_http` seulement dans un bac à sable** : le conteneur visé doit porter l'étiquette `dev.origami.sandbox=1` et l'identifiant du bac à sable ; les conteneurs des branches de l'utilisateur sont hors d'atteinte (`Bac à sable introuvable : …`). `sandbox_http` n'appelle qu'un chemin (`/…`) sur le port publié du service, sans suivre les redirections.
+2. **Jamais de valeur secrète renvoyée** : la sortie de `sandbox_exec` et la réponse de `sandbox_http` (statut, en-têtes, corps) sont expurgées des valeurs secrètes portées par les conteneurs du bac à sable et de ses secrets générés ou repris, ainsi que de leurs formes base64 et hexadécimale (`•••`). Les en-têtes de confiance (`x-internal-secret`) sont ajoutés par Origami : l'agent ne fournit ni ne lit leur valeur. `sandbox_create` et `sandbox_check` ne renvoient que des noms et des provenances (`keychain`, `imported`, `generated`).
+3. **Le trousseau reste au trousseau** : avec `devSecrets`, seules des valeurs **générées** sont conservées hors des conteneurs (`~/.origami/run/sandboxes/<id>/secrets.json`, fichier `600`, supprimé avec le bac à sable) ; avec `secretsFrom`, les valeurs du fichier, pour ce bac à sable seulement. Une valeur du trousseau n'est jamais recopiée ailleurs que dans les conteneurs du bac à sable. `secretsFrom` n'accepte qu'un fichier existant sous le dossier personnel, et seulement le nom canonique des secrets (`DB_PASSWORD` pour `db-password`) : une variable choisie par la configuration n'est pas reprise.
+4. **Sources** : `services` n'accepte d'un agent qu'un chemin absolu vers un **worktree du dépôt même du service** (sous le dossier personnel, sans `..`, liens résolus), ou une référence Git locale. Le dossier n'est jamais modifié.
+5. **Audit** : `sandbox.create`, `sandbox.exec` (service, programme, code de sortie), `sandbox.http` (service, méthode, chemin, statut) et `sandbox.destroy` sont inscrits au nom de l'agent, sans chemin ni valeur.
+
+::: warning Limite de l'expurgation
+L'expurgation retire les valeurs connues telles quelles et sous leurs encodages courants. Une commande qui transforme autrement une valeur (chiffrement, découpage) peut la faire passer : c'est pourquoi l'exécution est confinée aux bacs à sable, dont les secrets sont, avec `devSecrets`, des valeurs jetables. Pour un bac à sable qui reçoit de vrais secrets du trousseau, réservez `sandbox_exec` à des agents de confiance.
+:::
 
 ## Instantanés de données
 

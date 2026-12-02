@@ -41,7 +41,7 @@ Origami donne à un agent IA ou à un script de test un environnement complet, i
 
 3. Demander par exemple : « Teste la branche feature/checkout de shop dans un bac à sable avec Playwright, puis ouvre une demande de fusion si tout passe. »
 
-L'agent enchaîne `sandbox_create`, ses tests, `logs` si nécessaire, `sandbox_destroy`, puis éventuellement `request_open` et `request_test`. Pour des tests qui tournent sur une branche de travail en marche plutôt que dans un bac à sable, `snapshot_create` fige une base de référence et `snapshot_restore` la remet en place avant chaque test (jamais sur une branche protégée). La fusion dans une branche protégée reste réservée à un humain.
+L'agent enchaîne `sandbox_check` si besoin, `sandbox_create` (avec `devSecrets`, `services` ou `only` au besoin), `sandbox_exec` pour une migration ou un seed, ses tests (`sandbox_http` pour une route interne), `logs` si nécessaire, `sandbox_destroy`, puis éventuellement `request_open` et `request_test`. Pour des tests qui tournent sur une branche de travail en marche plutôt que dans un bac à sable, `snapshot_create` fige une base de référence et `snapshot_restore` la remet en place avant chaque test (jamais sur une branche protégée). La fusion dans une branche protégée reste réservée à un humain.
 
 La référence complète des outils se trouve dans [llm.md](llm.md).
 

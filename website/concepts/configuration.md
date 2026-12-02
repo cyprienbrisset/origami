@@ -223,7 +223,7 @@ Une unité inconnue refuse le commit avec un message explicite (`spec.resources.
 "restart": "unless-stopped"
 ```
 
-Transmis tel quel à Docker (`RestartPolicy`).
+Transmis tel quel à Docker (`RestartPolicy`). Un service qui s'arrête avec le code 0 (tâche d'initialisation, `"restart": "no"`) est considéré comme **terminé** : il ne fait échouer ni un bac à sable, ni un essai d'exécution ; seul un code non nul est un échec.
 
 ### `sharing`
 

@@ -78,14 +78,17 @@ public struct Trial: Sendable {
             var stableSince: ContinuousClock.Instant?
             while clock.now < deadline {
                 let containers = try await engine.containers().filter { $0.labels["dev.origami.sheet"] == sheet }
-                if let failed = containers.first(where: { !$0.isRunning && $0.state != .created && $0.state != .restarting }) {
+                // Une tâche ponctuelle sortie avec le code 0 est terminée, pas en échec (voir `Sandboxes.hasCompleted`).
+                if let failed = containers.first(where: {
+                    !$0.isRunning && $0.state != .created && $0.state != .restarting && !Sandboxes.hasCompleted($0)
+                }) {
                     return Outcome(passed: false, detail: try await failure(failed))
                 }
                 if let unhealthy = containers.first(where: { $0.status.contains("(unhealthy)") }) {
                     return Outcome(passed: false, detail: "\(service(unhealthy)) est en mauvaise santé (healthcheck en échec).")
                 }
                 let ready = containers.count == plan.containers.count
-                    && containers.allSatisfy { $0.isRunning && !$0.status.contains("health: starting") }
+                    && containers.allSatisfy { ($0.isRunning && !$0.status.contains("health: starting")) || Sandboxes.hasCompleted($0) }
                 if ready {
                     stableSince = stableSince ?? clock.now
                     if clock.now - stableSince! >= stability {

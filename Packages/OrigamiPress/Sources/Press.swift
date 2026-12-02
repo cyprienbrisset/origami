@@ -168,7 +168,13 @@ public struct Press: Sendable {
             var labels = PressPlan.labels(sheet: plan.sheetID)
             labels[PressPlan.sourceRepositoryLabel] = build.repository
             if let sha = build.sha { labels[PressPlan.sourceSHALabel] = sha }
-            builds[build.tag] = Task { [vat] in try await vat.provide(build, labels: labels, engine: engine) }
+            builds[build.tag] = Task { [vat] in
+                do {
+                    return try await vat.provide(build, labels: labels, engine: engine)
+                } catch {
+                    throw BuildFailure(service: build.facetName, message: error.localizedDescription)
+                }
+            }
         }
 
         // 5. Conteneurs manquants : création, rattachement aux réseaux de chaque branche servie, démarrage
