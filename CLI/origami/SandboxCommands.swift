@@ -287,7 +287,7 @@ struct SandboxCommand: AsyncParsableCommand {
                 if let userOrg { user["org"] = userOrg }
                 let designated = try secretHeader.map { try SandboxSupport.assignments([$0], option: "--secret-header").first! }
                 var value: String?
-                if let designated { value = try await SandboxSupport.headerSecret(designated.value, engine, located, sandboxes) }
+                if let designated { value = try SandboxSupport.headerSecret(designated.value, located, sandboxes) }
                 let headerValue = value
                 let request = SandboxHTTPRequest(method: method, path: path, headers: try SandboxSupport.assignments(headers, option: "--header"),
                                                  body: body, internalCall: internalCall,

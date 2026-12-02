@@ -130,6 +130,8 @@ origami sandbox up feature/x --secrets-from ~/src/stack/.env    # reprendre ceux
 
 `--secrets-from` reprend les valeurs d'un fichier `.env` par le nom du secret en majuscules (`db-password` ← `DB_PASSWORD`, la règle de [`origami secret import`](/reference/run)) ; elles passent avant le trousseau.
 
+Pour un **agent** (MCP), `devSecrets: true` génère **tous** les secrets : le trousseau n'est jamais lu et le bac à sable est **isolé** (étiquette `dev.origami.sandbox.isolated=1`) ; seul un bac à sable isolé, créé par le même agent, admet `sandbox_exec` et `sandbox_http`. `secretsFrom` est refusé à un agent. Voir [Garde-fous](/ai/guardrails#bacs-a-sable).
+
 Ces valeurs sont **propres au bac à sable** : jamais écrites dans le trousseau, elles sont conservées dans `~/.origami/run/sandboxes/<id>/secrets.json` (fichier `600`) pour `sandbox exec` et `sandbox http`, et supprimées avec le bac à sable. Les valeurs du trousseau n'y sont jamais recopiées. La sortie indique seulement leur provenance (`secrets` : `keychain`, `imported`, `generated`).
 
 ## Vérifier sans démarrer
@@ -173,7 +175,7 @@ origami sandbox http F32C9C9B api POST /v1/orders --header content-type=applicat
 
 `sandbox exec` lance une commande sans shell (`sh -c` explicitement si besoin), avec un délai (`--timeout`, 120 s par défaut, 600 au plus) ; l'environnement du conteneur porte déjà ses secrets. `sandbox http` appelle le port publié du service et ajoute **lui-même** les en-têtes de confiance : `x-internal-secret` avec `--internal` (valeur de la variable `INTERNAL_SECRET` ou `INTERNAL_API_SECRET` du service ciblé ; `--secret-header <en-tête>=<secret>` pour en désigner un autre), et `x-user-id`, `x-user-roles`, `x-user-org` avec `--user-*`. Les redirections ne sont pas suivies.
 
-Les deux ne fonctionnent que dans un bac à sable, jamais dans les conteneurs de vos branches. Leur sortie (et la réponse HTTP : statut, en-têtes, corps borné) est expurgée des valeurs secrètes des conteneurs du bac à sable, remplacées par `•••`. Chaque appel est inscrit à l'audit (`sandbox.exec`, `sandbox.http`), sans valeur.
+Les deux ne fonctionnent que dans un bac à sable, jamais dans les conteneurs de vos branches ; pour un agent, seulement dans un bac à sable isolé qu'il a créé. `--secret-header` ne désigne qu'un secret propre au bac à sable (généré ou repris), jamais une valeur du trousseau. Leur sortie (et la réponse HTTP : statut, en-têtes, corps borné) est expurgée des valeurs secrètes des conteneurs du bac à sable, remplacées par `•••`. Chaque appel est inscrit à l'audit (`sandbox.exec`, `sandbox.http`), sans valeur.
 
 ## Lister
 

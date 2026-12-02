@@ -105,7 +105,12 @@ final class FakeEngine: ContainerEngine, @unchecked Sendable {
             builtFiles[repository + ":" + tag] = builtFiles[reference]
         }
     }
+    /// Échec de construction simulé : le message cite les arguments (comme un journal de build).
+    var failBuilds = false
     func build(_ request: BuildRequest) async throws -> [String] {
+        if failBuilds {
+            throw EngineError.api(500, "RUN npm ci a échoué : " + request.args.sorted { $0.key < $1.key }.map { "\($0.key)=\($0.value)" }.joined(separator: " "))
+        }
         // Comme le vrai moteur : archive du contexte, dont on relit les fichiers.
         let archive = try BuildContext(directory: request.context, dockerfile: request.dockerfile).archive()
         defer { try? FileManager.default.removeItem(at: archive) }

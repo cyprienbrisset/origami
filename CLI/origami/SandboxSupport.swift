@@ -79,28 +79,33 @@ enum SandboxSupport {
             }
             return Prepared(pattern: pattern,
                             sources: overrides.isEmpty ? desk : OverlaySourceDesk(base: desk, overrides: overrides),
-                            options: SandboxOptions(only: request.only, devSecrets: request.devSecrets, importedSecrets: imported))
+                            options: SandboxOptions(only: request.only, devSecrets: request.devSecrets, importedSecrets: imported,
+                                                   // Un agent : devSecrets génère tout, le trousseau n'est jamais lu.
+                                                   isolated: request.agent && request.devSecrets))
         } catch {
             throw SandboxProblem.classify(error, project: sheet.name, ref: ref, pattern: pattern)
         }
     }
 
-    /// Variables d'un fichier `.env`. Pour un agent : un fichier ordinaire sous le dossier personnel
-    /// (liens résolus, sans `..`) ; ses valeurs ne lui sont jamais renvoyées.
+    /// Variables d'un fichier `.env`, pour un humain seulement (CLI) : un agent ne reprend jamais de
+    /// valeur d'un fichier du Mac. Le fichier est lu depuis son chemin réel, ouvert sans suivre de
+    /// lien (`O_NOFOLLOW`) et vérifié sur le descripteur même (`fstat`) : pas de substitution entre
+    /// le contrôle et la lecture.
     static func dotenv(_ file: String, agent: Bool) throws -> [String: String] {
+        guard !agent else {
+            throw SandboxProblem(.accessDenied, "Refusé : un agent ne reprend pas de secrets d'un fichier .env.",
+                                 fix: ["un humain peut lancer : origami sandbox up <réf> -p <projet> --secrets-from <.env>",
+                                       "ou devSecrets: true (tous les secrets générés)"])
+        }
         let expanded = (file as NSString).expandingTildeInPath
-        let refused = SandboxProblem(.invalidOption, "Fichier .env refusé : \(file) (fichier existant sous le dossier personnel attendu).")
-        if agent {
-            guard expanded.hasPrefix("/"), !expanded.split(separator: "/").contains("..") else { throw refused }
-            let real = URL(fileURLWithPath: expanded).resolvingSymlinksInPath().standardizedFileURL.path
-            let realHome = URL(fileURLWithPath: home).resolvingSymlinksInPath().standardizedFileURL.path
-            var isDirectory: ObjCBool = false
-            guard real.hasPrefix(realHome + "/"), FileManager.default.fileExists(atPath: real, isDirectory: &isDirectory),
-                  !isDirectory.boolValue else { throw refused }
-        }
-        guard let text = try? String(contentsOfFile: expanded, encoding: .utf8) else {
-            throw SandboxProblem(.invalidOption, "Fichier .env illisible : \(file).")
-        }
+        let real = URL(fileURLWithPath: expanded).resolvingSymlinksInPath().standardizedFileURL.path
+        let unreadable = SandboxProblem(.invalidOption, "Fichier .env illisible : \(file) (fichier ordinaire attendu).")
+        let descriptor = open(real, O_RDONLY | O_NOFOLLOW | O_CLOEXEC)
+        guard descriptor >= 0 else { throw unreadable }
+        let handle = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
+        var status = stat()
+        guard fstat(descriptor, &status) == 0, (status.st_mode & S_IFMT) == S_IFREG, status.st_size <= 1 << 20,
+              let data = try? handle.readToEnd(), let text = String(data: data, encoding: .utf8) else { throw unreadable }
         return Dictionary(Dotenv(parsing: text).entries.map { ($0.key, $0.value) }, uniquingKeysWith: { _, last in last })
     }
 
@@ -149,23 +154,18 @@ enum SandboxSupport {
     }
 
     /// Valeur d'un secret désigné pour un en-tête (`--secret-header h=<secret>`) : seulement un secret
-    /// référencé par la configuration du bac à sable ; relu dans le conteneur qui le reçoit en variable,
-    /// sinon dans le trousseau. Les valeurs propres au bac à sable sont lues par `Sandboxes.http`.
-    static func headerSecret(_ name: String, _ engine: any ContainerEngine, _ located: Located, _ sandboxes: Sandboxes) async throws -> String? {
+    /// référencé par la configuration du bac à sable, et seulement s'il est propre au bac à sable
+    /// (généré ou repris, voir `SandboxVault`). Le trousseau n'est jamais lu ici.
+    static func headerSecret(_ name: String, _ located: Located, _ sandboxes: Sandboxes) throws -> String {
         guard SecretImport.references(in: [located.pattern])[name] != nil else {
             throw SandboxProblem(.invalidOption, "Le secret « \(name) » n'est pas utilisé par la configuration du bac à sable.")
         }
-        if let own = sandboxes.vault.read(located.info.id)[name] { return own }
-        for facet in located.pattern.facets where facet.kind == .container {
-            for (variable, value) in facet.spec.objectValue?["env"]?.objectValue ?? [:] where value.stringValue == "secret:\(name)" {
-                guard let container = located.info.services.first(where: { $0.name == facet.name })?.container else { continue }
-                let env = (try await engine.inspect(container: container)).objectValue?["Config"]?.objectValue?["Env"]?.arrayValue ?? []
-                if let entry = env.compactMap(\.stringValue).first(where: { $0.hasPrefix(variable + "=") }) {
-                    return String(entry.dropFirst(variable.count + 1))
-                }
-            }
+        guard let own = sandboxes.vault.read(located.info.id)[name] else {
+            throw SandboxProblem(.invalidOption, "Le secret « \(name) » n'est pas propre au bac à sable (il vient du trousseau).",
+                                 fix: ["--internal (valeur lue par Origami dans la variable INTERNAL_SECRET ou INTERNAL_API_SECRET du service)",
+                                       "recréer le bac à sable avec --dev-secrets"])
         }
-        return try KeychainSecretStore().value(project: PressPlan.dns(located.sheet.name), name: name)
+        return own
     }
 
     /// Réponse JSON d'échec : `{"ok": false, "error": {kind, message, details, fix}}`.

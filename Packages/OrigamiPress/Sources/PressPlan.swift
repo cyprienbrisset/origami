@@ -65,6 +65,8 @@ public struct PressPlan: Sendable {
         public let target: String?
         /// Dockerfile généré par l'import (dépôt sans Dockerfile), ajouté au contexte à la construction.
         public var dockerfileInline: String? = nil
+        /// Valeurs résolues des arguments qui référencent un secret : à retirer des messages d'échec.
+        public var secretValues: Set<String> = []
     }
 
     public let sheetID: UUID
@@ -354,7 +356,8 @@ public struct PressPlan: Sendable {
             fingerprint: String(shared.prefix(32)), project: project,
             facetName: facet, repository: checkout.repository, ref: recipe.ref, sha: checkout.sha,
             context: context, dockerfile: recipe.dockerfile,
-            args: recipe.args.mapValues(resolve), target: recipe.target, dockerfileInline: recipe.dockerfileInline
+            args: recipe.args.mapValues(resolve), target: recipe.target, dockerfileInline: recipe.dockerfileInline,
+            secretValues: Set(recipe.args.values.filter { $0.contains("secret:") }.map(resolve).filter { !$0.isEmpty })
         )
     }
 

@@ -46,6 +46,11 @@ public struct SandboxProblem: Error, LocalizedError, Codable, Equatable, Sendabl
         self.fix = fix
     }
 
+    /// Le même problème, valeurs secrètes retirées du message et des détails.
+    public func scrubbed(_ values: Set<String>) -> SandboxProblem {
+        SandboxProblem(kind, Trial.scrub(message, values: values), details: details.map { Trial.scrub($0, values: values) }, fix: fix)
+    }
+
     public var errorDescription: String? {
         fix.isEmpty ? message : message + " Pour corriger : " + fix.joined(separator: " ; ")
     }

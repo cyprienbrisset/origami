@@ -2,6 +2,7 @@ import Foundation
 import OrigamiBranching
 import OrigamiCore
 import OrigamiDomain
+import OrigamiEngine
 import OrigamiPersistence
 import OrigamiPress
 import Testing
@@ -55,11 +56,47 @@ struct SandboxSupportTests {
         let outside = FileManager.default.temporaryDirectory.appendingPathComponent("origami-\(UUID().uuidString).env").path
         try "API_TOKEN=t".write(toFile: outside, atomically: true, encoding: .utf8)
         defer { try? FileManager.default.removeItem(atPath: outside) }
-        // Un humain (CLI) peut désigner n'importe quel fichier ; un agent, seulement sous son dossier personnel.
+        // Un humain (CLI) peut désigner un fichier ordinaire ; un agent, jamais.
         #expect(try SandboxSupport.dotenv(outside, agent: false) == ["API_TOKEN": "t"])
-        #expect(throws: SandboxProblem.self) { try SandboxSupport.dotenv(outside, agent: true) }
-        #expect(throws: SandboxProblem.self) { try SandboxSupport.dotenv("relatif.env", agent: true) }
-        #expect(throws: SandboxProblem.self) { try SandboxSupport.dotenv(SandboxSupport.home + "/../x.env", agent: true) }
+        do {
+            _ = try SandboxSupport.dotenv(outside, agent: true)
+            Issue.record(".env accepté pour un agent")
+        } catch let problem as SandboxProblem {
+            #expect(problem.kind == .accessDenied && problem.fix.contains { $0.contains("--secrets-from") })
+        }
+        // Un dossier n'est pas un fichier .env.
+        #expect(throws: SandboxProblem.self) { try SandboxSupport.dotenv(FileManager.default.temporaryDirectory.path, agent: false) }
+    }
+
+    @Test func anAgentGetsOnlyIsolatedSandboxesAndNoEnvFile() throws {
+        let (origamist, sheet) = try catalog()
+        let agent = try SandboxSupport.prepare(origamist, sheet, ref: "main", SandboxSupport.Request(devSecrets: true, agent: true))
+        #expect(agent.options.isolated)
+        // Un humain garde ses secrets du trousseau avec --dev-secrets.
+        let human = try SandboxSupport.prepare(origamist, sheet, ref: "main", SandboxSupport.Request(devSecrets: true))
+        #expect(!human.options.isolated)
+        do {
+            _ = try SandboxSupport.prepare(origamist, sheet, ref: "main", SandboxSupport.Request(secretsFrom: "/tmp/x.env", agent: true))
+            Issue.record("secretsFrom accepté pour un agent")
+        } catch let problem as SandboxProblem {
+            #expect(problem.kind == .accessDenied)
+        }
+    }
+
+    @Test func aHeaderSecretComesOnlyFromTheSandboxVault() throws {
+        let (origamist, sheet) = try catalog()
+        let id = UUID().uuidString
+        let info = try CanonicalJSON.decode(SandboxInfo.self, from: Data(#"{"id":"\#(id)","project":"shop","ref":"main","services":[]}"#.utf8))
+        let vault = SandboxVault(root: FileManager.default.temporaryDirectory.appendingPathComponent("origami-vault-\(UUID().uuidString)").path)
+        let located = SandboxSupport.Located(info: info, sheet: sheet, pattern: try origamist.pattern(at: "main", in: sheet))
+        let sandboxes = Sandboxes(engine: DockerEngine(socketPath: "/nonexistent/origami.sock"), vault: vault)
+        // Absent du coffre du bac à sable : refusé, le trousseau n'est jamais consulté.
+        #expect(throws: SandboxProblem.self) { try SandboxSupport.headerSecret("api-token", located, sandboxes) }
+        try vault.write(["api-token": "généré"], for: id)
+        #expect(try SandboxSupport.headerSecret("api-token", located, sandboxes) == "généré")
+        // Un secret que la configuration n'utilise pas : refusé.
+        #expect(throws: SandboxProblem.self) { try SandboxSupport.headerSecret("autre", located, sandboxes) }
+        vault.remove(id)
     }
 
     @Test func importedSecretsGoToTheSandboxOnly() throws {

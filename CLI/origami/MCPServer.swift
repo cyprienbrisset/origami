@@ -147,8 +147,8 @@ final class MCPServer {
         "project": project, "ref": string("Référence (défaut : branche active)"),
         "services": .object(["type": "object", "description": "Service → source à construire : chemin absolu d'un worktree du dépôt du service, ou référence Git locale (non poussée). Ex. {\"api\": \"/Users/moi/src/api-wt\"}"]),
         "only": strings("Seulement ces services et leurs dépendances (dependsOn et connexions déduites de l'environnement)"),
-        "devSecrets": .object(["type": "boolean", "description": "Générer les secrets absents du trousseau, propres au bac à sable et détruits avec lui"]),
-        "secretsFrom": string("Chemin absolu d'un fichier .env sous le dossier personnel dont reprendre les secrets (par leur nom en majuscules), pour ce bac à sable seulement ; aucune valeur n'est renvoyée"),
+        "devSecrets": .object(["type": "boolean", "description": "Générer TOUS les secrets (le trousseau n'est jamais lu) : bac à sable isolé, seul admis par sandbox_exec et sandbox_http"]),
+        "secretsFrom": string("Refusé pour un agent : un humain peut lancer origami sandbox up … --secrets-from <.env>"),
     ]
     static let auditLimit = 200
 
@@ -208,11 +208,11 @@ final class MCPServer {
              properties: sandboxShape, required: ["project"]),
         Tool(name: "sandbox_check", description: "Lister tout ce qui bloquerait sandbox_create avec les mêmes paramètres (secrets absents ou refusés, références introuvables, dossiers invalides, images à construire), sans rien construire ni démarrer. Renvoie {ok, services, secrets (nom → keychain|imported|generated|missing|denied), builds, problems, notes}.",
              properties: sandboxShape, required: ["project"]),
-        Tool(name: "sandbox_exec", description: "Exécuter une commande dans un service d'un bac à sable (jamais ailleurs), sans shell : [\"sh\", \"-c\", \"…\"] pour en utiliser un. L'environnement du conteneur porte déjà ses secrets (migrations, seed, curl avec $INTERNAL_API_SECRET). Sortie bornée et expurgée des valeurs secrètes (•••). Renvoie {exitCode, stdout, stderr, truncated}.",
+        Tool(name: "sandbox_exec", description: "Exécuter une commande dans un service d'un bac à sable isolé créé par cet agent (devSecrets: true ; jamais ailleurs), sans shell : [\"sh\", \"-c\", \"…\"] pour en utiliser un. L'environnement du conteneur porte déjà ses secrets (migrations, seed, curl avec $INTERNAL_API_SECRET). Sortie bornée et expurgée des valeurs secrètes (•••). Renvoie {exitCode, stdout, stderr, truncated}.",
              properties: ["id": string("Identifiant du bac à sable"), "service": string("Service"),
                           "command": strings("Commande et arguments (sans shell)"), "timeout": integer("Délai maximal en secondes (défaut 120, au plus 600)")],
              required: ["id", "service", "command"]),
-        Tool(name: "sandbox_http", description: "Appel HTTP vers un service d'un bac à sable, par son port publié. Origami ajoute lui-même les en-têtes de confiance : x-internal-secret avec internal: true (valeur de INTERNAL_SECRET ou INTERNAL_API_SECRET du service, ou secretHeader), et x-user-* depuis user. Renvoie {status, headers, body, truncated, url, added}, expurgés des valeurs secrètes.",
+        Tool(name: "sandbox_http", description: "Appel HTTP vers un service d'un bac à sable isolé créé par cet agent (devSecrets: true), par son port publié. Origami ajoute lui-même les en-têtes de confiance : x-internal-secret avec internal: true (valeur de INTERNAL_SECRET ou INTERNAL_API_SECRET du service, ou secretHeader), et x-user-* depuis user. Renvoie {status, headers, body, truncated, url, added}, expurgés des valeurs secrètes.",
              properties: ["id": string("Identifiant du bac à sable"), "service": string("Service"),
                           "method": string("GET, POST, PUT, PATCH, DELETE, HEAD ou OPTIONS"), "path": string("Chemin, commençant par / (pas d'URL)"),
                           "headers": .object(["type": "object", "description": "En-têtes supplémentaires {nom: valeur}"]),
@@ -570,9 +570,15 @@ final class MCPServer {
         case "sandbox_destroy":
             let sandboxes = Sandboxes(engine: try engine(), desk: SocketWorkshopDesk.standard())
             let id = try arguments.string("id")
-            let info = try await sandboxes.info(id)
-            await sandboxes.destroy(id)
-            if let info, let sheet = try? origamist.sheet(named: info.project) {
+            // Seulement un bac à sable de cet agent ; sinon « introuvable », sans en révéler l'existence.
+            let info: SandboxInfo
+            do {
+                info = try Sandboxes.admitAgent(try await sandboxes.info(id), id: id, actor: origamist.actor, needsIsolation: false)
+            } catch let problem as SandboxProblem {
+                throw ToolError(SandboxSupport.failure(problem).description)
+            }
+            await sandboxes.destroy(info.id)
+            if let sheet = try? origamist.sheet(named: info.project) {
                 try? origamist.recordSandbox("destroy", in: sheet, ["id": info.id])
             }
             return .object(["destroyed": .string(id)])
@@ -583,7 +589,10 @@ final class MCPServer {
             let service = try arguments.string("service")
             let command = arguments.strings("command")
             do {
-                let located = try await SandboxSupport.locate(origamist, sandboxes, try arguments.string("id"))
+                let id = try arguments.string("id")
+                // Seulement le bac à sable de cet agent, et seulement s'il est isolé (aucune valeur du trousseau).
+                _ = try Sandboxes.admitAgent(try await sandboxes.info(id), id: id, actor: origamist.actor, needsIsolation: true)
+                let located = try await SandboxSupport.locate(origamist, sandboxes, id)
                 let result = try await sandboxes.exec(located.info.id, service: service, command: command,
                                                       timeout: TimeInterval((try? arguments.integer("timeout")) ?? 120),
                                                       redact: try await SandboxSupport.secretValues(engine, located))
@@ -601,10 +610,13 @@ final class MCPServer {
             let method = try arguments.string("method")
             let path = try arguments.string("path")
             do {
-                let located = try await SandboxSupport.locate(origamist, sandboxes, try arguments.string("id"))
+                let id = try arguments.string("id")
+                // Seulement le bac à sable de cet agent, et seulement s'il est isolé (aucune valeur du trousseau).
+                _ = try Sandboxes.admitAgent(try await sandboxes.info(id), id: id, actor: origamist.actor, needsIsolation: true)
+                let located = try await SandboxSupport.locate(origamist, sandboxes, id)
                 let designated = try arguments.optionalString("secretHeader").map { try SandboxSupport.assignments([$0], option: "secretHeader").first! }
                 var value: String?
-                if let designated { value = try await SandboxSupport.headerSecret(designated.value, engine, located, sandboxes) }
+                if let designated { value = try SandboxSupport.headerSecret(designated.value, located, sandboxes) }
                 let headerValue = value
                 let request = SandboxHTTPRequest(method: method, path: path, headers: arguments.texts("headers"),
                                                  body: arguments.optionalString("body"), internalCall: arguments.bool("internal"),

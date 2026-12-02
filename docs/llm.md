@@ -82,7 +82,7 @@ Chaque outil renvoie un texte JSON dans `content[0].text`. En cas d'erreur, `isE
 | `branch_sleep` | `project`, `branches[]` | `{branches, frozen}` : endort sans arrêter (conteneurs propres gelés, mémoire vers zram) ; une connexion sur un port publié la réveille |
 | `branch_wake` | `project`, `branches[]?` (défaut : branche active) | `{branches, thawed}` |
 | `branch_cost` | `project` | coûts des branches en marche (lecture seule) : `{sampledAt, branches: [{branch, state, marginalBytes, sharedBytes, swappedBytes, ksmMergedBytes, cpuPercent, …}], ksm, zram, balloon}`, ou `null` si le moteur n'a pas de relevé récent ; `state` vaut `active` ou `endormie` |
-| `sandbox_create` | `project`, `ref?`, `services?` (service → worktree absolu ou ref locale), `only?`, `devSecrets?`, `secretsFrom?` | `{id, project, ref, services: [{name, container, state, urls}], secrets?}` ; échec : `{ok: false, error: {kind, message, details, fix}}` |
+| `sandbox_create` | `project`, `ref?`, `services?` (service → worktree absolu ou ref locale), `only?`, `devSecrets?` (tous les secrets générés : bac à sable isolé, seul admis par exec/http), `secretsFrom?` (refusé à un agent) | `{id, project, ref, services: [{name, container, state, urls}], secrets?}` ; échec : `{ok: false, error: {kind, message, details, fix}}` |
 | `sandbox_check` | mêmes arguments | `{ok, services, secrets, builds, problems, notes}`, sans rien démarrer |
 | `sandbox_exec` | `id`, `service`, `command` (liste, sans shell), `timeout?` | `{exitCode, stdout, stderr, truncated}`, expurgé des secrets |
 | `sandbox_http` | `id`, `service`, `method`, `path`, `headers?`, `body?`, `internal?`, `secretHeader?`, `user?`, `port?` | `{status, headers, body, truncated, url, added}`, expurgé des secrets |

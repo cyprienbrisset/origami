@@ -34,7 +34,7 @@ USAGE: origami sandbox up [--portfolio <portfolio>] [--project <project>] [<refe
 | `--service <service>=<source>` | Construire ce service depuis un dossier (sous le dossier personnel, jamais modifié) ou une référence Git locale non poussée (résolue sans `fetch`). Répétable | la source déclarée |
 | `--only <service>` | Seulement ces services et leurs dépendances (`dependsOn`, connexions déduites de l'environnement), transitivement. Répétable ou séparés par des virgules | tous |
 | `--dev-secrets` | Générer les secrets **absents** du trousseau (ceux du trousseau sont gardés), propres au bac à sable et détruits avec lui | non |
-| `--secrets-from <fichier>` | Reprendre les secrets d'un fichier `.env` (nom du secret en majuscules), pour ce bac à sable seulement ; prioritaires sur le trousseau | non |
+| `--secrets-from <fichier>` | Reprendre les secrets d'un fichier `.env` ordinaire (nom du secret en majuscules, lu sans suivre de lien), pour ce bac à sable seulement ; prioritaires sur le trousseau. Réservé à la CLI : refusé à un agent | non |
 | `--with-data <branch>` | Partir d'un instantané des volumes de cette branche en marche ; refusé si la configuration du bac à sable diffère de la sienne | volumes neufs |
 | `--portfolio <portfolio>` | Catalogue SQLite (ou `ORIGAMI_PORTFOLIO`) | catalogue par défaut |
 | `-p, --project <project>` | Projet (ou `ORIGAMI_PROJECT`) | le projet unique |
@@ -164,7 +164,7 @@ USAGE: origami sandbox http [--portfolio <portfolio>] <id> <service> <method> <p
 | `--header nom=valeur` | En-tête supplémentaire (répétable) |
 | `--body` | Corps |
 | `--internal` | Ajouter `x-internal-secret`, valeur de la variable `INTERNAL_SECRET` ou `INTERNAL_API_SECRET` du service ciblé |
-| `--secret-header <en-tête>=<secret>` | Un autre en-tête, ou un autre secret de la configuration du bac à sable |
+| `--secret-header <en-tête>=<secret>` | Un autre en-tête, ou un autre secret de la configuration, **propre au bac à sable** (généré par `--dev-secrets` ou repris par `--secrets-from`) ; le trousseau n'est jamais lu |
 | `--user-id`, `--user-roles`, `--user-org` | `x-user-id`, `x-user-roles`, `x-user-org` |
 | `--port` | Port du conteneur (défaut : le premier publié) |
 | `--json` | `{status, headers, body, truncated, url, added}` |
@@ -173,7 +173,7 @@ USAGE: origami sandbox http [--portfolio <portfolio>] <id> <service> <method> <p
 origami sandbox http F32C9C9B-… api GET /internal/users/42 --internal --user-id 42 --user-roles admin,user
 ```
 
-Statut, en-têtes et corps (64 000 caractères au plus) sont expurgés des valeurs secrètes. Code de sortie 1 pour un statut ≥ 400. Inscrit à l'audit (`sandbox.http`).
+Statut, en-têtes et corps (64 000 caractères au plus) sont expurgés des valeurs secrètes. Les messages d'échec de construction le sont aussi (arguments `secret:` résolus). Code de sortie 1 pour un statut ≥ 400. Inscrit à l'audit (`sandbox.http`).
 
 ## origami sandbox list
 

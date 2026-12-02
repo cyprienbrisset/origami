@@ -27,6 +27,9 @@ public struct SandboxInfo: Sendable, Codable, Equatable {
     /// Provenance des secrets servis (`keychain`, `imported`, `generated`) : des noms, jamais de valeur.
     /// Seulement à la création, avec `--dev-secrets` ou `--secrets-from`.
     public var secrets: [String: String]? = nil
+    /// Bac à sable isolé : tous ses secrets ont été générés pour lui (le trousseau n'a pas été lu,
+    /// aucun `.env` repris). Seul un bac à sable isolé admet `sandbox_exec` et `sandbox_http` d'un agent.
+    public var isolated: Bool? = nil
 }
 
 /// Options d'un bac à sable.
@@ -38,8 +41,12 @@ public struct SandboxOptions: Sendable, Equatable {
     /// Secrets repris d'un fichier `.env` pour ce bac à sable seulement (secret → valeur, par le nom
     /// canonique : voir `SandboxOptions.imported`).
     public var importedSecrets: [String: String]
+    /// Bac à sable isolé (agents, MCP) : **tous** les secrets sont générés, le trousseau n'est jamais
+    /// lu et aucun `.env` n'est repris. Étiquette `dev.origami.sandbox.isolated=1`.
+    public var isolated: Bool
 
-    public init(only: [String] = [], devSecrets: Bool = false, importedSecrets: [String: String] = [:]) {
+    public init(only: [String] = [], devSecrets: Bool = false, importedSecrets: [String: String] = [:], isolated: Bool = false) {
+        self.isolated = isolated
         self.only = only
         self.devSecrets = devSecrets
         self.importedSecrets = importedSecrets
@@ -168,6 +175,7 @@ public struct Sandboxes: Sendable {
     static let projectLabel = "dev.origami.sandbox.project"
     static let refLabel = "dev.origami.sandbox.ref"
     static let agentLabel = "dev.origami.sandbox.agent"
+    static let isolatedLabel = "dev.origami.sandbox.isolated"
 
     /// Appel HTTP (remplaçable dans les tests).
     public typealias Transport = @Sendable (URLRequest) async throws -> (Data, URLResponse)
@@ -215,7 +223,8 @@ public struct Sandboxes: Sendable {
                 project: project, sheetID: id, flaps: [flap: "sandbox-\(id.uuidString.prefix(6).lowercased())"],
                 active: nil, patterns: [flap: pattern], secrets: recorder, ports: .ephemeral,
                 labels: [Self.label: "1", Self.projectLabel: project, Self.refLabel: ref]
-                    .merging(agent.map { [Self.agentLabel: String($0.prefix(128))] } ?? [:]) { $1 },
+                    .merging(agent.map { [Self.agentLabel: String($0.prefix(128))] } ?? [:]) { $1 }
+                    .merging(options.isolated ? [Self.isolatedLabel: "1"] : [:]) { $1 },
                 sources: sources
             )
         } catch {
@@ -249,7 +258,9 @@ public struct Sandboxes: Sendable {
                                  fix: ["origami sandbox up \(ref) -p \(project) --only <service> (moins de services)"])
         } catch {
             await destroy(id.uuidString)
-            throw SandboxProblem.classify(error, project: project, ref: ref, pattern: pattern)
+            // Un message de construction ou de démarrage peut citer une valeur (argument de build…).
+            let known = recorder.values.union(own?.own.values.map { $0 } ?? [])
+            throw SandboxProblem.classify(error, project: project, ref: ref, pattern: pattern).scrubbed(Self.redactionForms(known))
         }
     }
 
@@ -266,6 +277,8 @@ public struct Sandboxes: Sendable {
 
     /// Coffre du bac à sable (`--dev-secrets`, `--secrets-from`), ou nil : le trousseau seul.
     static func secretStore(_ base: SecretStore, _ options: SandboxOptions) -> SandboxSecretStore? {
+        // Isolé : un coffre vide à la place du trousseau, tout est généré.
+        if options.isolated { return SandboxSecretStore(base: MemorySecretStore(), generate: true) }
         guard options.devSecrets || !options.importedSecrets.isEmpty else { return nil }
         return SandboxSecretStore(base: base, imported: options.importedSecrets, generate: options.devSecrets)
     }
@@ -337,6 +350,8 @@ public struct Sandboxes: Sendable {
         do { try (store ?? secrets).checkAccess(project: scope) } catch let error as SecretAccessDenied { denied = error } catch {}
         var missing: [String] = []
         for name in Trial.secretNames(narrowed).sorted() {
+            // Isolé : tout est généré, le trousseau n'est pas même consulté.
+            if options.isolated { report.secrets[name] = "generated"; continue }
             if options.importedSecrets[name] != nil { report.secrets[name] = "imported"; continue }
             if denied != nil {
                 report.secrets[name] = options.devSecrets ? "generated" : "denied"
@@ -424,9 +439,28 @@ public struct Sandboxes: Sendable {
             }
             .sorted { $0.name < $1.name }
             let agent = containers.lazy.compactMap { $0.labels[agentLabel] }.first { !$0.isEmpty }
-            return SandboxInfo(id: id, project: first.labels[projectLabel] ?? "", ref: first.labels[refLabel] ?? "", services: services,
-                               agent: agent, createdAt: first.createdAt)
+            var info = SandboxInfo(id: id, project: first.labels[projectLabel] ?? "", ref: first.labels[refLabel] ?? "", services: services,
+                                   agent: agent, createdAt: first.createdAt)
+            info.isolated = containers.allSatisfy { $0.labels[isolatedLabel] == "1" }
+            return info
         }
+    }
+
+    /// Accès d'un agent (MCP) à un bac à sable : seulement le sien (créé sous la même signature),
+    /// sinon « introuvable », sans révéler qu'il existe. Pour `exec` et `http` (`needsIsolation`), le
+    /// bac à sable doit en plus être isolé : ses conteneurs ne portent alors aucune valeur du trousseau.
+    /// L'expurgation des sorties n'est pas une frontière de sécurité ; l'isolement, si.
+    public static func admitAgent(_ info: SandboxInfo?, id: String, actor: String, needsIsolation: Bool) throws -> SandboxInfo {
+        guard let info, info.agent == actor else {
+            throw SandboxProblem(.sandboxNotFound, "Bac à sable introuvable : \(id).", fix: ["sandbox_list"])
+        }
+        if needsIsolation, info.isolated != true {
+            throw SandboxProblem(
+                .accessDenied,
+                "Refusé : ce bac à sable reçoit des secrets du trousseau ou d'un fichier .env ; un agent n'y exécute ni commande ni appel HTTP.",
+                fix: ["sandbox_destroy, puis sandbox_create avec devSecrets: true (tous les secrets générés, bac à sable isolé)"])
+        }
+        return info
     }
 
     /// Nom du service d'un conteneur : étiquette posée par la presse, sinon fin du nom.

@@ -6,7 +6,7 @@ Points essentiels pour un agent :
 
 - Se connecter : `origami mcp` (JSON-RPC 2.0 sur stdio). Le moteur doit être démarré (app Origami ou `origami-engine run`).
 - Test e2e : `sandbox_create {project, ref}` renvoie les URL des services, on lance les tests, puis on appelle **toujours** `sandbox_destroy {id}`.
-- Bac à sable sans tous les secrets ou depuis une branche non poussée : `sandbox_check` d'abord, puis `sandbox_create` avec `devSecrets: true`, `services: {"api": "<worktree absolu>"}`, `only: ["api"]`. Échec : `{ok: false, error: {kind, fix}}`. Migrations et routes internes : `sandbox_exec`, `sandbox_http` (`internal: true`), sorties expurgées des secrets.
+- Bac à sable sans tous les secrets ou depuis une branche non poussée : `sandbox_check` d'abord, puis `sandbox_create` avec `devSecrets: true`, `services: {"api": "<worktree absolu>"}`, `only: ["api"]`. Échec : `{ok: false, error: {kind, fix}}`. Migrations et routes internes : `sandbox_exec`, `sandbox_http` (`internal: true`), seulement sur un bac à sable isolé (`devSecrets: true`) créé par le même agent ; `secretsFrom` est refusé à un agent.
 - Un commit remplace toute la configuration : lire avec `show_config`, modifier, puis `commit_config`.
 - Garde-fous : aucune fusion dans une branche protégée, aucun ajout de montage du Mac ni de référence de secret par un agent. Les actions sont signées `agent:<nom>`.
 - Une branche « endormie » reste en marche : la première connexion sur un de ses ports la réveille. `branch_cost {project}` donne le coût mémoire et CPU de chaque branche ; `branch_sleep` et `branch_wake` endorment et réveillent à la demande.

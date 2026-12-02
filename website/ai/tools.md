@@ -459,8 +459,8 @@ Démarre une copie isolée d'une référence : réseau propre, volumes neufs, po
 | `ref` | chaîne | non | branche active | Branche, tag ou commit |
 | `services` | objet | non | — | Service construit → source : chemin **absolu** d'un worktree du dépôt de ce service, ou référence Git **locale** (branche non poussée, tag, SHA), résolue sans `fetch`. Le dossier n'est jamais modifié |
 | `only` | liste | non | tous | Seulement ces services et leurs dépendances (`dependsOn` et services joints par leur environnement, transitivement) : seuls leurs secrets sont requis |
-| `devSecrets` | booléen | non | `false` | Générer les secrets **absents** du trousseau (ceux du trousseau sont gardés), propres au bac à sable et détruits avec lui |
-| `secretsFrom` | chaîne | non | — | Chemin absolu d'un fichier `.env` sous le dossier personnel : ses valeurs, par le nom du secret en majuscules (`db-password` ← `DB_PASSWORD`), servent à ce bac à sable seulement. Aucune valeur n'est renvoyée |
+| `devSecrets` | booléen | non | `false` | Générer **tous** les secrets, propres au bac à sable et détruits avec lui ; le trousseau n'est jamais lu. Le bac à sable est **isolé** : seul ce cas admet `sandbox_exec` et `sandbox_http` |
+| `secretsFrom` | chaîne | non | — | **Refusé pour un agent** (`accessDenied`) : un humain peut lancer `origami sandbox up … --secrets-from <.env>` |
 
 ```json
 {"project":"shop","ref":"feature/checkout"}
@@ -472,7 +472,7 @@ Démarre une copie isolée d'une référence : réseau propre, volumes neufs, po
    {"container":"origami-shop-sandbox-f32c9c-db","name":"db","state":"running","urls":{}}]}
 ```
 
-Ici `urls` est un **objet** indexé par port du conteneur. Avec `devSecrets` ou `secretsFrom`, `secrets` donne la provenance de chaque secret (`keychain`, `imported`, `generated`) : des noms, jamais de valeur. Voir [Bacs à sable](/ai/sandboxes).
+Ici `urls` est un **objet** indexé par port du conteneur. Avec `devSecrets`, `secrets` donne la provenance de chaque secret (`generated`) et `isolated` vaut `true` : des noms, jamais de valeur. Voir [Bacs à sable](/ai/sandboxes).
 
 En cas d'échec, l'erreur (`isError: true`) est un JSON structuré, avec les commandes qui règlent le problème :
 
@@ -517,7 +517,7 @@ Arguments : aucun. Renvoie un tableau de bacs à sable, chacun au format de `san
 
 ### sandbox_exec {#sandbox-exec}
 
-Exécute une commande dans un service d'un **bac à sable**, jamais dans les conteneurs des branches de l'utilisateur. Sans shell : passez `["sh", "-c", "…"]` pour en utiliser un. L'environnement du conteneur porte déjà ses secrets : migrations, seed, ou un appel interne avec `$INTERNAL_API_SECRET`.
+Exécute une commande dans un service d'un **bac à sable isolé** (`devSecrets: true`) **créé par le même agent**, jamais dans les conteneurs des branches de l'utilisateur. Sinon : `Bac à sable introuvable` (celui d'un autre), ou `accessDenied` avec le `fix` « recréez-le avec devSecrets: true » (secrets du trousseau). Sans shell : passez `["sh", "-c", "…"]` pour en utiliser un. L'environnement du conteneur porte déjà ses secrets : migrations, seed, ou un appel interne avec `$INTERNAL_API_SECRET`.
 
 | Argument | Type | Obligatoire | Défaut | Rôle |
 |---|---|---|---|---|
@@ -537,7 +537,7 @@ Chaque flux est borné (32 000 caractères, la fin est gardée, `truncated: true
 
 ### sandbox_http {#sandbox-http}
 
-Appel HTTP vers un service d'un bac à sable, par son port publié sur le Mac (redirections non suivies). Origami ajoute **lui-même** les en-têtes de confiance du projet : l'agent ne voit jamais leur valeur.
+Appel HTTP vers un service d'un bac à sable isolé créé par le même agent (mêmes règles que `sandbox_exec`), par son port publié sur le Mac (redirections non suivies). Origami ajoute **lui-même** les en-têtes de confiance du projet : l'agent ne voit jamais leur valeur.
 
 | Argument | Type | Obligatoire | Rôle |
 |---|---|---|---|
@@ -563,7 +563,7 @@ Statut, en-têtes et corps (64 000 caractères au plus) sont expurgés des valeu
 
 ### sandbox_destroy {#sandbox-destroy}
 
-Supprime un bac à sable : conteneurs, réseau, volumes, et ses secrets générés ou repris.
+Supprime un bac à sable : conteneurs, réseau, volumes, et ses secrets générés ou repris. Seulement un bac à sable créé par le même agent ; sinon `Bac à sable introuvable`.
 
 | Argument | Type | Obligatoire | Rôle |
 |---|---|---|---|

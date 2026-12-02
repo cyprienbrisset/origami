@@ -172,7 +172,8 @@ public struct Press: Sendable {
                 do {
                     return try await vat.provide(build, labels: labels, engine: engine)
                 } catch {
-                    throw BuildFailure(service: build.facetName, message: error.localizedDescription)
+                    // Le journal d'une construction peut citer un argument secret : jamais tel quel.
+                    throw BuildFailure(service: build.facetName, message: Trial.scrub(error.localizedDescription, values: build.secretValues))
                 }
             }
         }

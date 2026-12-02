@@ -430,3 +430,79 @@ private final class CapturedRequest: @unchecked Sendable {
     #expect(Sandboxes.hasCompleted(Container(id: "x", name: "x", image: "", state: .exited, status: "Exited (0) 2 seconds ago")))
     #expect(!Sandboxes.hasCompleted(Container(id: "x", name: "x", image: "", state: .exited, status: "Exited (137) 2 seconds ago")))
 }
+
+// MARK: Revue de sécurité : bacs à sable isolés, propriété, expurgation des constructions
+
+@Test func anIsolatedSandboxNeverReadsTheKeychain() async throws {
+    let engine = FakeEngine()
+    let vault = temporaryVault()
+    let sandboxes = Sandboxes(engine: engine, vault: vault)
+    // Le trousseau a toutes les valeurs ; un bac à sable isolé n'en utilise aucune.
+    let info = try await sandboxes.create(project: "shop", ref: "main", pattern: pattern(), secrets: MemorySecretStore(allSecrets),
+                                          agent: "agent:a", options: SandboxOptions(devSecrets: true, isolated: true))
+    #expect(info.isolated == true)
+    #expect(info.secrets?.values.allSatisfy { $0 == "generated" } == true)
+    let bodies = engine.names.compactMap { engine.byName($0)?.body.description }.joined()
+    for value in allSecrets.values { #expect(!bodies.contains(value)) }
+    #expect(Set(vault.read(info.id).keys) == ["db-password", "api-token", "internal-api-secret", "worker-key"])
+    #expect(try await sandboxes.info(info.id)?.isolated == true)
+    // Même un trousseau qui refuse l'accès ne bloque pas un bac à sable isolé.
+    let report = await Sandboxes.check(project: "shop", ref: "main", pattern: pattern(), secrets: DeniedStore(), sources: nil,
+                                       options: SandboxOptions(devSecrets: true, isolated: true), engine: engine)
+    #expect(report.ok && report.secrets.values.allSatisfy { $0 == "generated" })
+    await sandboxes.destroy(info.id)
+}
+
+@Test func agentsReachOnlyTheirOwnIsolatedSandboxes() async throws {
+    let engine = FakeEngine()
+    let sandboxes = Sandboxes(engine: engine, vault: temporaryVault())
+    let isolated = try await sandboxes.create(project: "shop", ref: "main", pattern: pattern(), secrets: MemorySecretStore(),
+                                              agent: "agent:a", options: SandboxOptions(devSecrets: true, isolated: true))
+    let keychain = try await sandboxes.create(project: "shop", ref: "main", pattern: pattern(), secrets: MemorySecretStore(allSecrets),
+                                              agent: "agent:a")
+    #expect(try await sandboxes.info(keychain.id)?.isolated == false)
+    // Le sien et isolé : admis.
+    let own = try await sandboxes.info(isolated.id)
+    #expect(try Sandboxes.admitAgent(own, id: isolated.id, actor: "agent:a", needsIsolation: true).id == isolated.id)
+    // Celui d'un autre agent ou de l'utilisateur : « introuvable », même pour le supprimer.
+    for actor in ["agent:b", "cyprien"] {
+        do {
+            _ = try Sandboxes.admitAgent(own, id: isolated.id, actor: actor, needsIsolation: false)
+            Issue.record("bac à sable d'un autre admis")
+        } catch let problem as SandboxProblem {
+            #expect(problem.kind == .sandboxNotFound)
+        }
+    }
+    // Le sien mais avec des secrets du trousseau : créé et visible, mais ni exec ni http.
+    let fromKeychain = try await sandboxes.info(keychain.id)
+    #expect(try Sandboxes.admitAgent(fromKeychain, id: keychain.id, actor: "agent:a", needsIsolation: false).id == keychain.id)
+    do {
+        _ = try Sandboxes.admitAgent(fromKeychain, id: keychain.id, actor: "agent:a", needsIsolation: true)
+        Issue.record("exec admis sur un bac à sable qui porte des secrets du trousseau")
+    } catch let problem as SandboxProblem {
+        #expect(problem.kind == .accessDenied && problem.fix.contains { $0.contains("devSecrets: true") })
+    }
+    await sandboxes.destroy(isolated.id)
+    await sandboxes.destroy(keychain.id)
+}
+
+@Test func buildFailuresNeverQuoteSecretArguments() async throws {
+    let engine = FakeEngine()
+    engine.failBuilds = true
+    let built = CreasePattern(kind: .full, facets: [
+        Facet(id: api, kind: .container, name: "api", spec: .object(["build": .object([
+            "source": .object(["repo": .string("app")]), "args": .object(["NPM_TOKEN": .string("secret:npm-token"), "MODE": .string("prod")]),
+        ])])),
+    ])
+    let sandboxes = Sandboxes(engine: engine, vault: temporaryVault())
+    let desk = RecordingDesk(path: try folder(["Dockerfile": "FROM alpine"]))
+    do {
+        _ = try await sandboxes.create(project: "shop", ref: "main", pattern: built,
+                                       secrets: MemorySecretStore(["shop/npm-token": "npm-s3cret-value"]), sources: desk)
+        Issue.record("construction en échec non signalée")
+    } catch let problem as SandboxProblem {
+        #expect(problem.kind == .buildFailed)
+        #expect(!problem.message.contains("npm-s3cret-value") && problem.message.contains("•••"))
+        #expect(problem.message.contains("MODE=prod"))
+    }
+}
