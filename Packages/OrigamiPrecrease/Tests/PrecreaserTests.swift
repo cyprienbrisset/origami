@@ -208,6 +208,39 @@ func monorepo() throws -> Fixture {
     #expect(!result.everything.contains("sk_live_zzz") && !result.everything.contains("abc123456"))
 }
 
+@Test func usernameEqualToThePasswordStaysInClear() throws {
+    let fixture = try Fixture([
+        "compose.yml": """
+        services:
+          db:
+            image: postgres:17
+            environment:
+              POSTGRES_USER: admin
+              POSTGRES_PASSWORD: admin
+          mongo:
+            image: mongo:7
+            environment:
+              MONGO_INITDB_ROOT_USERNAME: admin
+              MONGO_INITDB_ROOT_PASSWORD: admin
+          api:
+            image: api:1
+            environment:
+              DATABASE_URL: postgres://admin:admin@db:5432/app
+              MONGODB_URL: mongodb://admin:admin@mongo:27017
+              ADMIN_COPY: admin
+        """,
+    ])
+    let result = try Precreaser.analyze([fixture.stock("repo")])
+    // Un nom d'utilisateur n'est pas un secret : sinon, avec des secrets générés, il devient aléatoire
+    // alors que les URL de connexion gardent `admin`.
+    #expect(result.env("db")["POSTGRES_USER"] == "admin")
+    #expect(result.env("mongo")["MONGO_INITDB_ROOT_USERNAME"] == "admin")
+    #expect(result.env("db")["POSTGRES_PASSWORD"]?.hasPrefix("secret:") == true)
+    #expect(result.env("api")["DATABASE_URL"]?.hasPrefix("postgres://admin:secret:") == true)
+    // Une recopie du mot de passe dans une variable qui n'est pas un identifiant reste masquée.
+    #expect(result.env("api")["ADMIN_COPY"]?.hasPrefix("secret:") == true)
+}
+
 @Test func literalPasswordReusedInURLBecomesTheSameSecret() throws {
     let fixture = try Fixture([
         "compose.yml": """
