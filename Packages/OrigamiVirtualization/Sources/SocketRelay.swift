@@ -71,13 +71,23 @@ public final class SocketRelay: @unchecked Sendable {
             var noSigPipe: Int32 = 1
             setsockopt(client, SOL_SOCKET, SO_NOSIGPIPE, &noSigPipe, socklen_t(MemoryLayout<Int32>.size))
             let upstream = connectUpstream
+            let path = socketPath
             Task.detached {
-                do {
-                    let (remote, keepAlive) = try await upstream()
-                    Self.splice(client, remote, keepAlive: keepAlive)
-                } catch {
-                    close(client)
+                // Une connexion vers la VM peut échouer passagèrement (rafale de requêtes au démarrage
+                // d'une pile) : fermer le client sans un octet lui ferait croire à un moteur tombé.
+                var lastError: Error?
+                for attempt in 0..<5 {
+                    do {
+                        let (remote, keepAlive) = try await upstream()
+                        Self.splice(client, remote, keepAlive: keepAlive)
+                        return
+                    } catch {
+                        lastError = error
+                        try? await Task.sleep(for: .milliseconds(50 << attempt))
+                    }
                 }
+                FileHandle.standardError.write(Data("relais \(path) : connexion à l'atelier impossible (\(lastError.map { "\($0)" } ?? "?"))\n".utf8))
+                close(client)
             }
         }
     }

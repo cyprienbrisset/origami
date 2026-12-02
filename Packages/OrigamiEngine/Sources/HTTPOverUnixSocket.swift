@@ -54,9 +54,22 @@ public struct UnixSocketTransport: EngineTransport {
     public func send(_ request: EngineRequest) async throws -> EngineResponse {
         let path = socketPath
         let timeout = timeout
-        return try await Task.detached {
-            try Self.exchange(request, socketPath: path, timeout: timeout)
-        }.value
+        // Connexion fermée sans réponse : une lecture (GET) est rejouée, elle ne change rien au moteur.
+        // Une écriture ne l'est pas : rien ne dit qu'elle n'a pas été exécutée.
+        let attempts = request.method == "GET" || request.method == "HEAD" ? 3 : 1
+        for attempt in 1...attempts {
+            do {
+                return try await Task.detached {
+                    try Self.exchange(request, socketPath: path, timeout: timeout)
+                }.value
+            } catch let closed as ClosedWithoutResponse where attempt < attempts {
+                _ = closed
+                try await Task.sleep(for: .milliseconds(200 * attempt))
+            } catch let closed as ClosedWithoutResponse {
+                throw OrigamiError.storage(closed.description)
+            }
+        }
+        throw OrigamiError.storage("réponse HTTP incomplète")
     }
 
     static func exchange(_ request: EngineRequest, socketPath: String, timeout: TimeInterval) throws -> EngineResponse {
@@ -136,8 +149,15 @@ public struct UnixSocketTransport: EngineTransport {
                 throw OrigamiError.storage("lecture du socket : \(String(cString: strerror(errno)))")
             }
         }
+        // Connexion fermée sans un octet de réponse : nommer la requête, seule piste pour savoir ce
+        // que le moteur a refusé (redémarrage du démon, relais coupé, requête qui le fait tomber).
+        guard !raw.isEmpty else {
+            throw ClosedWithoutResponse(description: "le moteur a fermé la connexion sans répondre (\(request.method) \(request.path.split(separator: "?").first ?? ""))")
+        }
         return try HTTPResponseParser.parse(raw)
     }
+
+    struct ClosedWithoutResponse: Error { let description: String }
 
     private static func writeAll(_ fd: Int32, _ data: Data) throws {
         try data.withUnsafeBytes { buffer in

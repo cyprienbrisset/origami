@@ -110,3 +110,53 @@ final class LockedLines: @unchecked Sendable {
     func append(_ line: String) { lock.withLock { storage.append(line) } }
     var lines: [String] { lock.withLock { storage } }
 }
+
+/// Moteur simulé qui ferme les `closing` premières connexions sans répondre (relais coupé).
+private func flakyEngine(closing: Int, hits: LockedLines) throws -> String {
+    let path = FileManager.default.temporaryDirectory.appendingPathComponent("fe-\(UUID().uuidString.prefix(6)).sock").path
+    let fd = socket(AF_UNIX, SOCK_STREAM, 0)
+    var address = sockaddr_un()
+    address.sun_family = sa_family_t(AF_UNIX)
+    withUnsafeMutableBytes(of: &address.sun_path) { buffer in
+        buffer.copyBytes(from: path.utf8)
+        buffer[path.utf8.count] = 0
+    }
+    _ = withUnsafePointer(to: &address) {
+        $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { bind(fd, $0, socklen_t(MemoryLayout<sockaddr_un>.size)) }
+    }
+    listen(fd, 4)
+    Thread.detachNewThread {
+        var count = 0
+        while true {
+            let client = accept(fd, nil, nil)
+            guard client >= 0 else { return }
+            var buffer = [UInt8](repeating: 0, count: 4096)
+            let size = read(client, &buffer, buffer.count)
+            hits.append(String(decoding: buffer.prefix(max(size, 0)), as: UTF8.self).components(separatedBy: " ").first ?? "")
+            count += 1
+            if count > closing {
+                let answer = Array("HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nOK".utf8)
+                _ = write(client, answer, answer.count)
+            }
+            close(client)
+        }
+    }
+    return path
+}
+
+@Test func aReadClosedWithoutResponseIsRetriedButNotAWrite() async throws {
+    let reads = LockedLines()
+    let transport = UnixSocketTransport(socketPath: try flakyEngine(closing: 1, hits: reads), timeout: 5)
+    let response = try await transport.send(EngineRequest("GET", "/_ping"))
+    #expect(response.status == 200 && reads.lines == ["GET", "GET"])
+
+    let writes = LockedLines()
+    let writer = UnixSocketTransport(socketPath: try flakyEngine(closing: 1, hits: writes), timeout: 5)
+    do {
+        _ = try await writer.send(EngineRequest("POST", "/containers/x/start"))
+        Issue.record("écriture rejouée")
+    } catch {
+        #expect("\(error)".contains("POST /containers/x/start"))
+    }
+    #expect(writes.lines == ["POST"])
+}
