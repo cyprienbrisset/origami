@@ -17,6 +17,11 @@ on:
 permissions:
   contents: read
 
+# Un nouveau commit remplace la construction en cours de la même branche (elle dure jusqu'à une heure).
+concurrency:
+  group: guest-${{ github.ref }}-${{ github.event_name }}
+  cancel-in-progress: true
+
 jobs:
   build:
     strategy:
@@ -27,20 +32,32 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 120
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-go@v5
+      # Actions épinglées par empreinte de commit (une étiquette peut être déplacée).
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version-file: Guest/guestd/go.mod
+          go-version: stable
+          cache: false   # outils sans dépendance : rien à mettre en cache
+      # Téléchargements (sources, chaîne de compilation, base NVD) et cache de compilation (ccache) :
+      # gardés d'une exécution à l'autre, par architecture.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .vm/ci-cache
+          key: guest-${{ matrix.arch }}-${{ hashFiles('Guest/system/configs/**', 'Guest/system/board/**', 'Guest/system/builder/**') }}
+          restore-keys: guest-${{ matrix.arch }}-
       - name: Système invité et rapport de vulnérabilités
         env:
           ARCH: ${{ matrix.arch }}
           ORIGAMI_GUEST_CVE: "1"
+          # La vérification hebdomadaire ne lit que la configuration : pas de construction.
+          ORIGAMI_GUEST_CVE_ONLY: ${{ github.event_name == 'schedule' && '1' || '0' }}
+          ORIGAMI_GUEST_CACHE: ${{ github.workspace }}/.vm/ci-cache
           ORIGAMI_GUEST_DIR: ${{ github.workspace }}/.vm/guest-${{ matrix.arch }}
         run: ./scripts/build-guest.sh
       - name: Rapport
         if: always()
         run: cat ".vm/result-${{ matrix.arch }}/cve.txt" >> "$GITHUB_STEP_SUMMARY" || true
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: guest-${{ matrix.arch }}

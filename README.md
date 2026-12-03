@@ -96,7 +96,8 @@ Prérequis : macOS 15 ou plus récent, Swift 6 (Xcode ou Command Line Tools), Go
 git clone git@github.com:cyprienbrisset/origami.git && cd origami
 swift build
 ./scripts/build-guest.sh      # noyau et système invité → ~/.origami/guest
-                              # (ORIGAMI_GUEST_CVE=1 : rapport de vulnérabilités NVD en plus)
+                              # (ORIGAMI_GUEST_CVE=1 : rapport de vulnérabilités NVD en plus ;
+                              #  ORIGAMI_GUEST_CVE_ONLY=1 : le rapport seul, sans construire)
 ./scripts/build-engine.sh     # moteur signé (entitlement de virtualisation)
 ./scripts/bundle-app.sh       # build/Origami.app
 open build/Origami.app        # l'onboarding démarre le moteur

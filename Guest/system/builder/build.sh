@@ -13,10 +13,15 @@ if [ ! -d "buildroot-$VERSION" ]; then
 fi
 export ORIGAMI_STAGE=/stage BR2_DL_DIR=/build/dl
 OUT="/build/out-$ARCH"
+# --config-only : la configuration suffit au rapport de vulnérabilités (cve.sh) ; rien n'est construit
+# ni nettoyé.
+if [ "${2:-}" = "--config-only" ]; then
+    exec make -C "buildroot-$VERSION" O="$OUT" BR2_EXTERNAL=/external "origami_${ARCH}_defconfig" >/dev/null
+fi
 # Buildroot ne voit pas les changements de fragments : BusyBox et le noyau sont reconstruits quand
 # les leurs changent (empreinte gardée dans le dossier de sortie).
 for package in busybox linux; do
-    sum=$(cat /external/configs/*_defconfig /external/board/origami/$package.fragment | sha256sum | cut -c1-16)
+    sum=$(cat /external/configs/*_defconfig /external/board/origami/$package*.fragment | sha256sum | cut -c1-16)
     if [ -d "$OUT" ] && [ "$(cat "$OUT/.origami-$package" 2>/dev/null)" != "$sum" ]; then
         make -C "buildroot-$VERSION" O="$OUT" BR2_EXTERNAL=/external "$package-dirclean" >/dev/null 2>&1 || true
     fi

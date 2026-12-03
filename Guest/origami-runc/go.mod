@@ -1,3 +1,3 @@
 module origami.dev/guest/origami-runc
 
-go 1.22
+go 1.26

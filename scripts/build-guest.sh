@@ -4,6 +4,8 @@
 #   ./scripts/build-guest.sh            → ~/.origami/guest/{vmlinuz,rootfs.img}
 #   ORIGAMI_GUEST_CVE=1 ./scripts/build-guest.sh   → en plus, rapport de vulnérabilités (NVD) dans
 #                                        .vm/result-<arch>/cve.{txt,json} ; échec sur une CVE non examinée
+#   ORIGAMI_GUEST_CVE_ONLY=1             → le rapport seul, sans rien construire (il ne lit que la configuration)
+#   ORIGAMI_GUEST_CACHE=<dossier>        → téléchargements et ccache dans ce dossier (cache de la CI)
 # La construction tourne dans un conteneur Linux (DOCKER_HOST, par défaut le moteur Origami s'il
 # tourne). Téléchargements vérifiés par SHA-256 ; dossiers de travail et cache dans un volume Docker.
 set -eu
@@ -25,6 +27,25 @@ if [ -z "${DOCKER_HOST:-}" ] && [ -S "$HOME/.origami/run/docker.sock" ]; then
 fi
 mkdir -p "$CACHE" "$OUT"
 rm -rf "$STAGE" "$RESULT" && mkdir -p "$STAGE/bin" "$RESULT" && chmod 777 "$RESULT"
+# Volume de travail ; avec ORIGAMI_GUEST_CACHE, téléchargements et ccache sont pris dans un dossier de l'hôte.
+set -- -v origami-guest-build:/build -v "$PWD/Guest/system:/external:ro" -v "$RESULT:/out"
+if [ -n "${ORIGAMI_GUEST_CACHE:-}" ]; then
+    mkdir -p "$ORIGAMI_GUEST_CACHE/dl" "$ORIGAMI_GUEST_CACHE/ccache"
+    chmod 777 "$ORIGAMI_GUEST_CACHE/dl" "$ORIGAMI_GUEST_CACHE/ccache"
+    set -- "$@" -v "$ORIGAMI_GUEST_CACHE/dl:/build/dl" -v "$ORIGAMI_GUEST_CACHE/ccache:/build/ccache"
+fi
+docker build -q -t origami/guest-builder Guest/system/builder >/dev/null
+cve() {
+    docker run --rm "$@" -v "$PWD/Guest/system/builder/cve.sh:/usr/local/bin/cve:ro" \
+        -v "$PWD/Guest/system/builder/cve-report.py:/usr/local/bin/cve-report:ro" \
+        origami/guest-builder cve "$ARCH"
+}
+if [ "${ORIGAMI_GUEST_CVE_ONLY:-0}" = 1 ]; then
+    docker run --rm "$@" -v "$PWD/Guest/system/builder/build.sh:/usr/local/bin/build-guest:ro" \
+        origami/guest-builder build-guest "$ARCH" --config-only
+    cve "$@"
+    exit
+fi
 
 tarball="$CACHE/docker-$DOCKER_VERSION-$ARCH.tgz"
 if [ ! -f "$tarball" ] || ! echo "$DOCKER_SHA  $tarball" | shasum -a 256 -c - >/dev/null 2>&1; then
@@ -45,16 +66,9 @@ VERSION=$( (find Guest/system Guest/ksm-exec Guest/origami-runc Guest/guestd -ty
     | shasum -a 256 | cut -c1-12)
 echo "$VERSION" > "$STAGE/version"
 
-docker build -q -t origami/guest-builder Guest/system/builder >/dev/null
-docker run --rm -v origami-guest-build:/build -v "$PWD/Guest/system:/external:ro" -v "$STAGE:/stage:ro" \
-    -v "$RESULT:/out" -v "$PWD/Guest/system/builder/build.sh:/usr/local/bin/build-guest:ro" \
+docker run --rm "$@" -v "$STAGE:/stage:ro" -v "$PWD/Guest/system/builder/build.sh:/usr/local/bin/build-guest:ro" \
     origami/guest-builder build-guest "$ARCH"
-if [ "${ORIGAMI_GUEST_CVE:-0}" = 1 ]; then
-    docker run --rm -v origami-guest-build:/build -v "$PWD/Guest/system:/external:ro" -v "$RESULT:/out" \
-        -v "$PWD/Guest/system/builder/cve.sh:/usr/local/bin/cve:ro" \
-        -v "$PWD/Guest/system/builder/cve-report.py:/usr/local/bin/cve-report:ro" \
-        origami/guest-builder cve "$ARCH"
-fi
+if [ "${ORIGAMI_GUEST_CVE:-0}" = 1 ]; then cve "$@"; fi
 
 cp "$RESULT/vmlinuz" "$OUT/vmlinuz.tmp" && mv "$OUT/vmlinuz.tmp" "$OUT/vmlinuz"
 cp "$RESULT/rootfs.img" "$OUT/rootfs.img.tmp" && mv "$OUT/rootfs.img.tmp" "$OUT/rootfs.img"
