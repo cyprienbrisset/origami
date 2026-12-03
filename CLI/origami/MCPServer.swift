@@ -224,6 +224,9 @@ final class MCPServer {
                           "user": .object(["type": "object", "description": "Identité simulée : {id, roles: [..], org, …} → en-têtes x-user-*"]),
                           "port": integer("Port du conteneur à joindre (défaut : le premier publié)")],
              required: ["id", "service", "method", "path"]),
+        Tool(name: "sandbox_secret", description: "Valeur d'un secret généré pour un bac à sable isolé créé par cet agent (devSecrets: true), par exemple le mot de passe d'un compte à saisir dans un navigateur. Seulement les valeurs propres au bac à sable (jamais celles du trousseau), détruites avec lui. Renvoie {name, value}.",
+             properties: ["id": string("Identifiant du bac à sable"), "name": string("Nom du secret dans la configuration (ex. kc-db-password)")],
+             required: ["id", "name"]),
         Tool(name: "sandbox_list", description: "Lister les bacs à sable en marche et leurs URL.", properties: [:], required: []),
         Tool(name: "sandbox_destroy", description: "Supprimer un bac à sable (conteneurs, réseau, volumes).",
              properties: ["id": string("Identifiant du bac à sable")], required: ["id"]),
@@ -601,6 +604,23 @@ final class MCPServer {
                 try? origamist.recordSandbox("exec", in: located.sheet, ["id": located.info.id, "service": service,
                                                                         "command": command.first ?? "", "exitCode": String(result.exitCode)])
                 return try json(result)
+            } catch let problem as SandboxProblem {
+                throw ToolError(SandboxSupport.failure(problem).description)
+            }
+
+        case "sandbox_secret":
+            let engine = try engine()
+            let sandboxes = Sandboxes(engine: engine, desk: SocketWorkshopDesk.standard())
+            let name = try arguments.string("name")
+            do {
+                let id = try arguments.string("id")
+                // Seulement le bac à sable de cet agent, et seulement s'il est isolé : toutes ses valeurs ont été générées pour lui.
+                _ = try Sandboxes.admitAgent(try await sandboxes.info(id), id: id, actor: origamist.actor, needsIsolation: true)
+                let located = try await SandboxSupport.locate(origamist, sandboxes, id)
+                let value = try SandboxSupport.headerSecret(name, located, sandboxes)
+                // Le nom seulement, jamais la valeur.
+                try? origamist.recordSandbox("secret", in: located.sheet, ["id": located.info.id, "name": name])
+                return .object(["name": .string(name), "value": .string(value)])
             } catch let problem as SandboxProblem {
                 throw ToolError(SandboxSupport.failure(problem).description)
             }

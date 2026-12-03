@@ -231,4 +231,4 @@ Origami choisit d'avance un port libre du Mac pour chaque port d'hôte déclaré
 
 L'app les liste dans l'écran **Bacs à sable** de la barre latérale (auteur, âge, ports cliquables) et permet de les détruire ; elle n'en crée pas.
 
-Pour un agent, les outils `sandbox_create`, `sandbox_check`, `sandbox_list`, `sandbox_exec`, `sandbox_http` et `sandbox_destroy` font la même chose ([Outils MCP](/ai/tools)), avec les [garde-fous](/ai/guardrails) du serveur MCP. Options complètes : [référence de `origami sandbox`](/reference/sandbox).
+Pour un agent, les outils `sandbox_create`, `sandbox_check`, `sandbox_list`, `sandbox_exec`, `sandbox_http` et `sandbox_destroy` font la même chose ; `sandbox_secret` donne en plus à l'agent un secret généré de son bac à sable isolé (mot de passe à saisir dans un navigateur, par exemple) ([Outils MCP](/ai/tools)), avec les [garde-fous](/ai/guardrails) du serveur MCP. Options complètes : [référence de `origami sandbox`](/reference/sandbox).

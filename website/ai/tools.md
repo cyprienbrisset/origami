@@ -1,11 +1,11 @@
 ---
-description: Référence des 35 outils du serveur MCP d'Origami, avec leurs arguments, leurs résultats et des exemples d'appels.
+description: Référence des 36 outils du serveur MCP d'Origami, avec leurs arguments, leurs résultats et des exemples d'appels.
 outline: [2, 3]
 ---
 
 # Outils MCP
 
-Le serveur `origami mcp` expose 35 outils. Chacun s'appelle par `tools/call` et renvoie un texte JSON dans `content[0].text`. Cette page donne, pour chaque outil, ses arguments, la forme de son résultat et un exemple.
+Le serveur `origami mcp` expose 36 outils. Chacun s'appelle par `tools/call` et renvoie un texte JSON dans `content[0].text`. Cette page donne, pour chaque outil, ses arguments, la forme de son résultat et un exemple.
 
 ```json
 {"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"<outil>","arguments":{ … }}}
@@ -39,6 +39,7 @@ Dans les exemples ci-dessous, seul le contenu de `arguments` et le texte du rés
 | [`sandbox_list`](#sandbox-list) | — | liste de bacs à sable | oui |
 | [`sandbox_exec`](#sandbox-exec) | `id`, `service`, `command`, `timeout?` | `{exitCode, stdout, stderr, truncated}` | oui |
 | [`sandbox_http`](#sandbox-http) | `id`, `service`, `method`, `path`, `headers?`, `body?`, `internal?`, `secretHeader?`, `user?`, `port?` | `{status, headers, body, truncated, url, added}` | oui |
+| [`sandbox_secret`](#sandbox-secret) | `id`, `name` | `{name, value}` | oui |
 | [`sandbox_destroy`](#sandbox-destroy) | `id` | `{destroyed}` | oui |
 | [`snapshot_create`](#snapshot-create) | `project`, `branch`, `message?` | `{id, commit, branch, volumes, notes, …}` | oui |
 | [`snapshot_list`](#snapshot-list) | `project` | `[{id, commit, branch, volumes, exclusiveBytes, …}]` | non (taille `null` sans moteur) |
@@ -510,6 +511,22 @@ Mêmes arguments que `sandbox_create`. Liste tout ce qui bloquerait sa création
 ```
 
 `secrets` vaut, pour chaque nom : `keychain`, `imported`, `generated`, `missing` ou `denied`. `cached` vaut `null` si le moteur ne répond pas.
+
+### sandbox_secret {#sandbox-secret}
+
+Valeur d'un secret généré pour un bac à sable isolé (`devSecrets: true`) créé par le même agent : par exemple le mot de passe d'un compte à saisir dans un navigateur piloté par l'agent. Seules les valeurs propres au bac à sable sont rendues, jamais celles du trousseau ; elles sont détruites avec lui. L'audit inscrit le nom du secret, pas sa valeur. Sur un bac à sable non isolé, ou d'un autre agent : refus, comme `sandbox_exec`.
+
+| Argument | Type | Obligatoire | Défaut | Rôle |
+|---|---|---|---|---|
+| `id` | chaîne | oui | — | Identifiant du bac à sable |
+| `name` | chaîne | oui | — | Nom du secret dans la configuration (`secret:<nom>`) |
+
+```json
+{"id":"625BDA02-846B-4A4E-86B6-3B9BAAC94A49","name":"kc-db-password"}
+```
+```json
+{"name":"kc-db-password","value":"…"}
+```
 
 ### sandbox_list {#sandbox-list}
 

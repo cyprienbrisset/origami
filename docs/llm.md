@@ -86,6 +86,7 @@ Chaque outil renvoie un texte JSON dans `content[0].text`. En cas d'erreur, `isE
 | `sandbox_check` | mêmes arguments | `{ok, services, secrets, builds, problems, notes}`, sans rien démarrer |
 | `sandbox_exec` | `id`, `service`, `command` (liste, sans shell), `timeout?` | `{exitCode, stdout, stderr, truncated}`, expurgé des secrets |
 | `sandbox_http` | `id`, `service`, `method`, `path`, `headers?`, `body?`, `internal?`, `secretHeader?`, `user?`, `port?` | `{status, headers, body, truncated, url, added}`, expurgé des secrets |
+| `sandbox_secret` | `id`, `name` | `{name, value}` : secret généré d'un bac à sable isolé de cet agent (jamais du trousseau) |
 | `sandbox_list` | — | liste des bacs à sable |
 | `sandbox_destroy` | `id` | `{destroyed}` |
 | `snapshot_create` | `project`, `branch`, `message?` | `{id, commit, branch, message, author, date, volumes, exclusiveBytes, notes}` : fige les volumes d'une branche en marche, rattachés à son commit |

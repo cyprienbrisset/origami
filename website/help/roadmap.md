@@ -20,7 +20,7 @@ Origami est en **alpha**. Cette page distingue ce qui fonctionne aujourd'hui de 
 | Logique GitHub | Demandes de fusion avec vérifications, essai d'exécution, commentaires sur une ressource, approbations et changements demandés |
 | Lien Git | `origami.json` versionné avec le code, `git status`, `pull`, `write`, `sync`, hooks |
 | Partage | Paquets `.origami` (export, import, fork) entre machines |
-| Accès IA | Serveur MCP à 35 outils, bacs à sable e2e avec URL, garde-fous, actions signées `agent:<nom>`, `llms.txt` |
+| Accès IA | Serveur MCP à 36 outils, bacs à sable e2e avec URL, garde-fous, actions signées `agent:<nom>`, `llms.txt` |
 | Interface | App SwiftUI (direction Sumi-e), onboarding, historique, branches endormies et coût par branche, schéma de connexion des services (plan en bandes pour les grands projets, secrets saisis service par service), demandes de fusion, instantanés de données (figer, restaurer, brancher sur ces données), diff de schéma des bases dans les demandes, bacs à sable, Réglages (⌘,) : machine, pliage profond, dossiers partagés, contexte `docker`, conteneurs, images, volumes, réseaux, barre des menus (moteur, mémoire, branches en marche ou endormies) |
 | Secrets | Trousseau macOS, références `secret:<nom>` dans la configuration |
 

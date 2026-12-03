@@ -127,6 +127,7 @@ struct SandboxSupportTests {
         #expect(Set(tools["sandbox_check"]?.properties.keys.map { $0 } ?? []) == Set(tools["sandbox_create"]?.properties.keys.map { $0 } ?? []))
         #expect(tools["sandbox_exec"]?.required == ["id", "service", "command"])
         #expect(tools["sandbox_http"]?.required == ["id", "service", "method", "path"])
+        #expect(tools["sandbox_secret"]?.required == ["id", "name"])
         let httpProperties = Set(tools["sandbox_http"]?.properties.keys.map { $0 } ?? [])
         #expect(httpProperties.isSuperset(of: ["internal", "user", "headers", "secretHeader"]))
         // Un agent ne donne qu'un chemin absolu ; l'erreur est structurée.
