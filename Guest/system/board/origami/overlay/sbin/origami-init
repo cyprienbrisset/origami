@@ -10,6 +10,9 @@ mount -t sysfs sys /sys
 mount -t devtmpfs dev /dev 2>/dev/null
 
 log() { echo "origami[init]: [$(cut -d" " -f1 /proc/uptime) s] $*" > /dev/console; }
+# Disque vierge : ses 4 premiers Mio sont nuls (image creuse neuve). Un disque abîmé, que blkid ne
+# reconnaît plus (superbloc effacé), garde ses autres structures : il n'est pas vierge.
+blank() { [ -z "$(head -c 4194304 "$1" 2>/dev/null | tr -d '\000' | head -c 1)" ]; }
 fail() { log "ÉCHEC : $*"; exec /bin/sh; }
 
 log "démarrage du noyau $(uname -r)"
@@ -37,6 +40,10 @@ if blkid /dev/vda 2>/dev/null | grep -q 'TYPE="ext4"'; then
     if [ $status -lt 4 ] && mount -t ext4 -o noatime /dev/vda "$NEW/var/lib/origami" 2>/dev/null; then
         log "disque de données monté"
     fi
+elif ! blank /dev/vda; then
+    # Ni ext4 ni vierge : jamais formaté (ce serait effacer les images et les volumes).
+    log "disque de données illisible (aucun système de fichiers reconnu), réparation manuelle nécessaire"
+    echo "illisible" > "$NEW/etc/origami/data-disk-damaged"
 fi
 # Préchargement des gros binaires de Docker pendant la suite du démarrage : lus au lancement de
 # dockerd, ils retardaient l'API d'environ 1 s.

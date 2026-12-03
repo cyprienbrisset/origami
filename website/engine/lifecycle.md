@@ -106,7 +106,7 @@ origami[boot]: [0.69 s] prêt
 origami[dockerd]: [0.69 s] démarrage de Docker
 ```
 
-Avant de monter le disque de données, l'init le vérifie (`e2fsck -p`) : après un arrêt brutal, le journal est rejoué et ce qui est sûr est réparé (`disque de données réparé`). Un disque que `e2fsck` ne sait pas réparer seul, ou qui ne se monte pas (de même pour le disque des volumes), n'est jamais remplacé par la mémoire : Docker ne démarre pas, et la console l'indique (`ÉCHEC : disque de données non monté, Docker ne démarre pas`). Les images et les volumes restent intacts sur le disque, à réparer avant de relancer le moteur.
+Avant de monter le disque de données, l'init le vérifie (`e2fsck -p`) : après un arrêt brutal, le journal est rejoué et ce qui est sûr est réparé (`disque de données réparé`). Seul un disque vierge (ses 4 premiers Mio nuls, comme une image creuse neuve) est formaté : un disque abîmé que plus rien ne reconnaît (superbloc effacé) n'est jamais effacé (`disque de données illisible`). Un disque que `e2fsck` ne sait pas réparer seul, illisible, ou qui ne se monte pas (de même pour le disque des volumes), n'est jamais remplacé par la mémoire : Docker ne démarre pas, et la console l'indique (`ÉCHEC : disque de données non monté, Docker ne démarre pas`). Les images et les volumes restent intacts sur le disque, à réparer avant de relancer le moteur.
 
 Au premier démarrage, l'init ne trouve pas de disque de données formaté : `boot.sh` le formate (`premier démarrage : formatage du disque`), puis le disque des volumes (`premier démarrage : formatage du disque des volumes en btrfs`). Chaque ligne porte le temps écoulé depuis le démarrage du noyau.
 

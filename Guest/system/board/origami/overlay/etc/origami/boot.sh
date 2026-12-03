@@ -4,6 +4,9 @@
 log() { echo "origami[boot]: [$(cut -d" " -f1 /proc/uptime) s] $*"; }
 
 param() { tr ' ' '\n' < /etc/origami/cmdline | sed -n "s/^$1=//p" | tail -n 1; }
+# Disque vierge : ses 4 premiers Mio sont nuls (image creuse neuve). Seul un disque vierge est formaté :
+# un disque abîmé que blkid ne reconnaît plus garde ses autres structures et n'est jamais effacé.
+blank() { [ -z "$(head -c 4194304 "$1" 2>/dev/null | tr -d '\000' | head -c 1)" ]; }
 
 mount -t tmpfs -o mode=755 run /run
 mount -t tmpfs tmpfs /tmp
@@ -58,9 +61,9 @@ mkdir -p /var/lib/origami
 # Déjà monté par l'init quand le disque existe ; sinon premier démarrage : formatage puis montage.
 # Un disque qu'e2fsck n'a pas su réparer (verdict de l'init) n'est jamais monté ici.
 if ! mountpoint -q /var/lib/origami && [ ! -e /etc/origami/data-disk-damaged ]; then
-    # Formaté seulement s'il est vierge (blkid n'y trouve rien) : un disque qui porte des données,
-    # même mal reconnues, n'est jamais effacé.
-    if [ -z "$(blkid /dev/vda 2>/dev/null)" ]; then
+    # Formaté seulement s'il est vierge : un disque qui porte des données, même mal reconnues,
+    # n'est jamais effacé.
+    if [ -z "$(blkid /dev/vda 2>/dev/null)" ] && blank /dev/vda; then
         log "premier démarrage : formatage du disque"
         mkfs.ext4 -q -L origami /dev/vda || log "formatage impossible"
     fi
@@ -91,7 +94,7 @@ fi
 log "disque des volumes"
 mkdir -p /var/lib/origami/volumes
 if [ -b /dev/vdb ]; then
-    if [ -z "$(blkid /dev/vdb 2>/dev/null)" ]; then
+    if [ -z "$(blkid /dev/vdb 2>/dev/null)" ] && blank /dev/vdb; then
         log "premier démarrage : formatage du disque des volumes en btrfs"
         mkfs.btrfs -q -L origami-volumes /dev/vdb || log "formatage btrfs impossible"
     fi
@@ -103,8 +106,12 @@ if [ -b /dev/vdb ]; then
             log "ÉCHEC : disque des volumes non monté, Docker ne démarre pas (voir la console de la VM)"
             echo "disque des volumes" > /run/origami/disk-failed
         fi
+    elif blank /dev/vdb; then
+        log "disque des volumes ignoré : formatage impossible"
     else
-        log "disque des volumes ignoré : il n'est pas en btrfs"
+        # Illisible : les volumes seraient recréés vides sur le disque principal.
+        log "ÉCHEC : disque des volumes illisible (pas en btrfs), Docker ne démarre pas (voir la console de la VM)"
+        echo "disque des volumes" > /run/origami/disk-failed
     fi
 fi
 
