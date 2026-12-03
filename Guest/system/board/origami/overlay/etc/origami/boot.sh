@@ -56,7 +56,8 @@ fi
 log "disque de données"
 mkdir -p /var/lib/origami
 # Déjà monté par l'init quand le disque existe ; sinon premier démarrage : formatage puis montage.
-if ! mountpoint -q /var/lib/origami; then
+# Un disque qu'e2fsck n'a pas su réparer (verdict de l'init) n'est jamais monté ici.
+if ! mountpoint -q /var/lib/origami && [ ! -e /etc/origami/data-disk-damaged ]; then
     # Formaté seulement s'il est vierge (blkid n'y trouve rien) : un disque qui porte des données,
     # même mal reconnues, n'est jamais effacé.
     if [ -z "$(blkid /dev/vda 2>/dev/null)" ]; then

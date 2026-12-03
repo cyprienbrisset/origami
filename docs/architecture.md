@@ -35,7 +35,7 @@ L'application SwiftUI, la CLI `origami` et le serveur MCP sont trois façades su
 | `OrigamiDiff` | `Diagrammer` : diff par identité stable, champ par champ (`FoldDiagram`) | Domain |
 | `OrigamiMerge` | `Interlock` : fusion à trois voies, `Tear` (conflit) et `Mend` (résolution) | Diff |
 | `OrigamiBranching` | `Origamist` (façade), `CreaseGraph` (DAG), `Portfolio` (stockage abstrait), `Folio` (paquet d'export), `PlyPlanner`, `FoldLayout`, `FoldMap` (schéma de connexion), audit chaîné | Merge |
-| `OrigamiPersistence` | `SQLitePortfolio`, migrations incrémentales (schéma v8) | Branching |
+| `OrigamiPersistence` | `SQLitePortfolio`, migrations incrémentales (schéma v9) | Branching |
 | `OrigamiEngine` | Client de l'API Docker sur socket Unix (`ContainerEngine`, `DockerEngine`), construction d'images (`BuildContext`, `.dockerignore`, tar en flux), `PatternTracer` (import de conteneurs existants), agent invité (`WorkshopDesk`), pliage profond (`DeepFolder`, `Flattener`, `Hemline`, `Crimper`, `BalloonGauge`, `FlapCost`) | Core, Domain |
 | `OrigamiPress` | Matérialisation : `PressPlan`, `Press`, `Trial`, `Sandboxes`, coffre de secrets (Keychain) | Branching, Engine |
 | `OrigamiGit` | `GitRepository` (lecture par `git`, sans shell), `GitBridge` : branches Git ↔ branches Origami ; `ReamDesk` (commit d'un dépôt pour une construction), `ReamAddress`, clone | Branching |
@@ -133,7 +133,7 @@ Un `Folio` est un projet relié en un fichier JSON (`.origami`). Son manifeste p
 
 ### Persistance
 
-`SQLitePortfolio` stocke projets, branches, commits, tags, demandes, notes, revues, essais et audit dans un seul fichier SQLite. Le schéma (v6) est migré pas à pas à l'ouverture. La v6 ajoute l'origine des forks (`sheets.origin_sheet_id`, `origin_name`) et la lignée des commits (`creases.lineage_id`, initialisée à l'identifiant pour les commits existants). La v7 ajoute la table `reams` (dépôts de code d'un projet : nom, chemin, adresse, branche suivie, SHA importé), créée avec `CREATE TABLE IF NOT EXISTS` pour qu'un catalogue déjà en v6 la reçoive. La v8 ajoute la table `imprints` (instantanés de données : projet, branche, commit, message, auteur, volumes figés en JSON), de la même façon. Les dates sont stockées en `timeIntervalSinceReferenceDate` pour être restituées sans perte.
+`SQLitePortfolio` stocke projets, branches, commits, tags, demandes, notes, revues, essais et audit dans un seul fichier SQLite. Le schéma (v9) est migré pas à pas à l'ouverture. Le fichier est partagé par l'app, la CLI et le serveur MCP : il est en WAL (lectures concurrentes), chaque écriture ouvre une transaction `BEGIN IMMEDIATE` qui attend son tour jusqu'à 15 s (`busy_timeout`) au lieu d'échouer en « database is locked », et la migration relit la version du schéma sous ce verrou, si bien que deux processus qui ouvrent ensemble un catalogue neuf ne le migrent qu'une fois. La v6 ajoute l'origine des forks (`sheets.origin_sheet_id`, `origin_name`) et la lignée des commits (`creases.lineage_id`, initialisée à l'identifiant pour les commits existants). La v7 ajoute la table `reams` (dépôts de code d'un projet : nom, chemin, adresse, branche suivie, SHA importé), créée avec `CREATE TABLE IF NOT EXISTS` pour qu'un catalogue déjà en v6 la reçoive. La v8 ajoute la table `imprints` (instantanés de données : projet, branche, commit, message, auteur, volumes figés en JSON), de la même façon. Les dates sont stockées en `timeIntervalSinceReferenceDate` pour être restituées sans perte.
 
 ## Exécution
 

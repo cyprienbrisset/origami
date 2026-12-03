@@ -28,7 +28,11 @@ cp /proc/cmdline "$NEW/etc/origami/cmdline"
 if blkid /dev/vda 2>/dev/null | grep -q 'TYPE="ext4"'; then
     e2fsck -p /dev/vda > /dev/console 2>&1
     status=$?
-    [ $status -ge 4 ] && log "disque de données endommagé (e2fsck : $status), réparation manuelle nécessaire"
+    if [ $status -ge 4 ]; then
+        log "disque de données endommagé (e2fsck : $status), réparation manuelle nécessaire"
+        # Verdict transmis à boot.sh, qui ne doit ni monter ce disque ni démarrer Docker.
+        echo "e2fsck : $status" > "$NEW/etc/origami/data-disk-damaged"
+    fi
     [ $status -eq 1 ] && log "disque de données réparé"
     if [ $status -lt 4 ] && mount -t ext4 -o noatime /dev/vda "$NEW/var/lib/origami" 2>/dev/null; then
         log "disque de données monté"

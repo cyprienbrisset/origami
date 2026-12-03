@@ -102,7 +102,7 @@ Une branche protégée refuse les commits directs ; ses fusions demandent une co
 
 ### Persistance
 
-`SQLitePortfolio` stocke projets, branches, commits, tags, demandes, notes, revues, essais et audit dans un seul fichier SQLite. Le schéma est migré pas à pas à l'ouverture. Les dates sont stockées en `timeIntervalSinceReferenceDate` pour être restituées sans perte.
+`SQLitePortfolio` stocke projets, branches, commits, tags, demandes, notes, revues, essais et audit dans un seul fichier SQLite. Le schéma est migré pas à pas à l'ouverture. Le fichier est partagé par l'app, la CLI et le serveur MCP : il est en WAL (lectures concurrentes), chaque écriture ouvre une transaction `BEGIN IMMEDIATE` qui attend son tour jusqu'à 15 s (`busy_timeout`) au lieu d'échouer en « database is locked », et la migration relit la version du schéma sous ce verrou, si bien que deux processus qui ouvrent ensemble un catalogue neuf ne le migrent qu'une fois. Les dates sont stockées en `timeIntervalSinceReferenceDate` pour être restituées sans perte.
 
 ## Exécution
 

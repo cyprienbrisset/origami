@@ -47,9 +47,27 @@ final class SQLiteDatabase {
             sqlite3_close(handle)
             throw OrigamiError.storage("\(path) : \(message)")
         }
+        // L'app, la CLI et le serveur MCP partagent ce fichier : une connexion attend son tour (jusqu'à
+        // 15 s) plutôt que d'échouer. Le délai est posé d'abord, pour couvrir aussi le passage en WAL.
+        try execute("PRAGMA busy_timeout = 15000")
         try execute("PRAGMA foreign_keys = ON")
-        try execute("PRAGMA journal_mode = WAL")
-        try execute("PRAGMA busy_timeout = 5000")
+        try enableWAL()
+    }
+
+    /// Passage en WAL (une fois pour toutes, le mode est gardé dans le fichier). SQLite n'applique pas
+    /// `busy_timeout` à ce changement : sur un catalogue neuf ouvert par plusieurs processus à la fois,
+    /// on réessaie le temps que l'autre ait fini.
+    private func enableWAL() throws {
+        let deadline = Date().addingTimeInterval(15)
+        while true {
+            if try query("PRAGMA journal_mode", map: { $0.text(0) }).first?.lowercased() == "wal" { return }
+            let status = sqlite3_exec(handle, "PRAGMA journal_mode = WAL", nil, nil, nil)
+            if status == SQLITE_OK { return }
+            guard status == SQLITE_BUSY || status == SQLITE_LOCKED, Date() < deadline else {
+                throw lastError("PRAGMA journal_mode = WAL")
+            }
+            Thread.sleep(forTimeInterval: 0.02)
+        }
     }
 
     deinit {

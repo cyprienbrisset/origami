@@ -29,10 +29,12 @@ public final class SQLitePortfolio: Portfolio {
     }
 
     private func migrate() throws {
-        let version = try db.query("PRAGMA user_version") { Int($0.integer(0)) }.first ?? 0
-        guard version < Self.schemaVersion else { return }
-        // Migrations incrémentales : un catalogue existant ne reçoit que ce qui lui manque.
+        guard try schemaVersionOnDisk() < Self.schemaVersion else { return }
+        // Migrations incrémentales : un catalogue existant ne reçoit que ce qui lui manque. La version
+        // est relue sous le verrou d'écriture : un autre processus a pu migrer entre-temps.
         try withTransaction {
+            let version = try schemaVersionOnDisk()
+            guard version < Self.schemaVersion else { return }
             if version < 1 { try db.execute(Self.schemaV1) }
             if version < 2 { try db.execute(Self.schemaV2) }
             if version < 3 { try db.execute(Self.schemaV3) }
@@ -43,6 +45,10 @@ public final class SQLitePortfolio: Portfolio {
             if version < 9 { try db.execute(Self.schemaV9) }
             try db.execute("PRAGMA user_version = \(Self.schemaVersion)")
         }
+    }
+
+    private func schemaVersionOnDisk() throws -> Int {
+        try db.query("PRAGMA user_version") { Int($0.integer(0)) }.first ?? 0
     }
 
     /// v6 : origine d'un fork (projets) et identité de lignée (plis). La v5 est réservée aux dépôts
@@ -62,18 +68,27 @@ public final class SQLitePortfolio: Portfolio {
         try db.execute("ALTER TABLE \(table) ADD COLUMN \(column) \(definition)")
     }
 
+    /// Transaction de premier niveau en `BEGIN IMMEDIATE` : le verrou d'écriture est pris d'emblée,
+    /// en attendant son tour (`busy_timeout`). Une transaction différée qui lit puis écrit échouerait
+    /// aussitôt (SQLITE_BUSY, sans attente) si un autre processus avait écrit entre-temps.
+    /// Les transactions imbriquées sont des points de sauvegarde.
     public func withTransaction<T>(_ body: () throws -> T) throws -> T {
+        let nested = transactionDepth > 0
         let savepoint = "sp\(transactionDepth)"
-        try db.execute("SAVEPOINT \(savepoint)")
+        try db.execute(nested ? "SAVEPOINT \(savepoint)" : "BEGIN IMMEDIATE")
         transactionDepth += 1
         defer { transactionDepth -= 1 }
         do {
             let result = try body()
-            try db.execute("RELEASE \(savepoint)")
+            try db.execute(nested ? "RELEASE \(savepoint)" : "COMMIT")
             return result
         } catch {
-            try? db.execute("ROLLBACK TO \(savepoint)")
-            try? db.execute("RELEASE \(savepoint)")
+            if nested {
+                try? db.execute("ROLLBACK TO \(savepoint)")
+                try? db.execute("RELEASE \(savepoint)")
+            } else {
+                try? db.execute("ROLLBACK")
+            }
             throw error
         }
     }

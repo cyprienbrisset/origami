@@ -216,3 +216,40 @@ private let sketch = Sketch(facets: [
     #expect(try reopened.imprints(in: sheet).isEmpty)
     #expect(try reopened.portfolio.auditEvents(sheetID: sheet.id).suffix(2).map(\.action) == ["imprint", "imprint.delete"])
 }
+
+/// L'app, la CLI et le serveur MCP ouvrent le même catalogue : deux connexions qui écrivent en même
+/// temps attendent leur tour au lieu d'échouer en « database is locked ».
+@Test func concurrentWritersWaitForEachOther() throws {
+    let path = temporaryPath()
+    let sheet = try Origamist(portfolio: try SQLitePortfolio(path: path), actor: "tests").createSheet(named: "api", kind: .full)
+    let failures = Failures()
+    DispatchQueue.concurrentPerform(iterations: 2) { writer in
+        do {
+            let origamist = Origamist(portfolio: try SQLitePortfolio(path: path), actor: "writer\(writer)")
+            for index in 0..<40 { try origamist.createFlap(named: "w\(writer)/\(index)", in: sheet) }
+        } catch {
+            failures.add("\(error)")
+        }
+    }
+    #expect(failures.all.isEmpty)
+    let origamist = Origamist(portfolio: try SQLitePortfolio(path: path), actor: "tests")
+    #expect(try origamist.portfolio.flaps(sheetID: sheet.id).count == 81)
+    #expect(try origamist.verifyAuditChain())
+}
+
+/// Deux processus qui ouvrent ensemble un catalogue neuf : un seul crée le schéma.
+@Test func concurrentFirstOpensMigrateOnce() throws {
+    let path = temporaryPath()
+    let failures = Failures()
+    DispatchQueue.concurrentPerform(iterations: 4) { _ in
+        do { _ = try SQLitePortfolio(path: path) } catch { failures.add("\(error)") }
+    }
+    #expect(failures.all.isEmpty)
+}
+
+private final class Failures: @unchecked Sendable {
+    private let lock = NSLock()
+    private var list: [String] = []
+    func add(_ failure: String) { lock.withLock { list.append(failure) } }
+    var all: [String] { lock.withLock { list } }
+}
