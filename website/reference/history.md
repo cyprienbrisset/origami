@@ -143,9 +143,20 @@ Libère l'espace des **données orphelines** : les sous-volumes btrfs que plus a
 Retire aussi les **réseaux** d'un projet qui n'a plus aucun conteneur, même arrêté (essais, catalogues supprimés) : Docker refait les règles de pare-feu de chaque réseau à son démarrage, chacun le ralentit d'environ 0,1 s. Ils sont recréés au prochain `origami up`.
 
 ```bash
-origami prune --dry-run    # liste et taille, sans rien supprimer
+origami prune --dry-run    # place occupée, et ce que chaque option libérerait
 origami prune
 ```
+
+Sur demande, la même commande libère aussi ce qui prend de la place dans le moteur (comme **Réglages › Stockage**) :
+
+| Option | Retire |
+|---|---|
+| `--images` | images qu'aucun conteneur n'utilise (retéléchargées ou reconstruites au besoin) |
+| `--build-cache` | cache de construction inutilisé |
+| `--containers` | conteneurs arrêtés hors Origami |
+| `--volumes` | volumes anonymes inutilisés (jamais un volume nommé) |
+| `--compact` | rien : rend au Mac la place libérée dans les disques de la VM (TRIM) |
+| `--all` | tout cela |
 
 ```text
 58 sous-volume(s) supprimé(s), 5,36 GB libérés.

@@ -147,37 +147,66 @@ extension Pressroom {
     }
 }
 
-/// `origami prune` : supprime les sous-volumes de données que plus aucun volume ne référence.
+/// `origami prune` : libère la place prise sans servir (voir `ScrapBin`).
 struct PruneCommand: AsyncParsableCommand {
     static let configuration = CommandConfiguration(
         commandName: "prune",
-        abstract: "Libérer les données orphelines (sous-volumes qu'aucun volume ne référence) et les réseaux inutilisés.",
+        abstract: "Libérer de la place : données orphelines d'Origami, et sur demande images, cache de construction, conteneurs arrêtés, volumes anonymes, disques de la VM.",
         discussion: """
-        Un `docker volume rm` fait à la main, ou un arrêt brutal, laisse le sous-volume btrfs du volume dans
-        la VM. Les instantanés de données (origami snapshot) ne sont jamais supprimés par cette commande.
-        Les réseaux d'un projet sans aucun conteneur sont aussi retirés : Docker refait les règles de
-        pare-feu de chaque réseau à son démarrage, chacun le ralentit.
+        Sans option : les sous-volumes de données qu'aucun volume ne référence (un `docker volume rm` fait
+        à la main, un arrêt brutal) et les réseaux d'Origami sans conteneur. Les instantanés (origami
+        snapshot), les volumes nommés (données des branches) et ce qui tourne ne sont jamais touchés.
+          --images        images qu'aucun conteneur n'utilise (retéléchargées ou reconstruites au besoin)
+          --build-cache   cache de construction inutilisé
+          --containers    conteneurs arrêtés hors Origami (ceux d'Origami sont recréés par origami up)
+          --volumes       volumes anonymes inutilisés
+          --compact       rendre au Mac la place libérée dans les disques de la VM (TRIM)
+          --all           tout cela
+        --dry-run montre la place occupée et ce que chaque option libérerait.
         À lancer quand aucune branche n'est en train de démarrer.
         """
     )
-    @Flag(name: .customLong("dry-run"), help: "Lister sans rien supprimer.") var dryRun = false
+    @Flag(name: .customLong("dry-run"), help: "Montrer la place occupée et ce qui serait libéré, sans rien supprimer.") var dryRun = false
+    @Flag(help: "Images qu'aucun conteneur n'utilise.") var images = false
+    @Flag(name: .customLong("build-cache"), help: "Cache de construction inutilisé.") var buildCache = false
+    @Flag(help: "Conteneurs arrêtés hors Origami.") var containers = false
+    @Flag(help: "Volumes anonymes inutilisés.") var volumes = false
+    @Flag(help: "Rendre au Mac la place libérée dans les disques de la VM.") var compact = false
+    @Flag(help: "Tout ce qui précède, plus les données orphelines d'Origami.") var all = false
 
     func run() async throws {
         guard FileManager.default.fileExists(atPath: EngineLocator.socketPath) else {
             throw ValidationError("Le moteur Origami n'est pas démarré (origami-engine run).")
         }
-        let press = Press(engine: DockerEngine(socketPath: EngineLocator.socketPath), desk: SocketWorkshopDesk.standard())
-        let networks = try await press.pruneNetworks(dryRun: dryRun)
-        for name in networks { print(Style.dim("  \(dryRun ? "·" : "-") réseau \(name)")) }
-        if !networks.isEmpty {
-            print(dryRun ? "\(networks.count) réseau(x) inutilisé(s) (origami prune pour supprimer)."
-                         : "\(networks.count) réseau(x) supprimé(s).")
+        let bin = ScrapBin(engine: DockerEngine(socketPath: EngineLocator.socketPath), desk: SocketWorkshopDesk.standard())
+        var scraps: Set<ScrapBin.Scrap> = [.origami]
+        if images || all { scraps.insert(.images) }
+        if buildCache || all { scraps.insert(.buildCache) }
+        if containers || all { scraps.insert(.containers) }
+        if volumes || all { scraps.insert(.volumes) }
+        let size = { (bytes: Int64) in ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file) }
+        let survey = try await bin.survey()
+        if dryRun {
+            let engine = survey.engine
+            print("Place occupée dans la VM, et ce qui peut être libéré :")
+            print("  images                \(size(engine.images)), \(size(engine.unusedImages)) inutilisées (\(engine.unusedImageCount))   --images")
+            print("  cache de construction \(size(engine.buildCache)), \(size(engine.unusedBuildCache)) inutilisé   --build-cache")
+            print("  conteneurs arrêtés    \(engine.stoppedContainerCount) hors Origami, \(size(engine.stoppedContainers))   --containers")
+            print("  volumes               \(size(engine.volumes)), \(engine.unusedAnonymousVolumeCount) anonymes inutilisés, \(size(engine.unusedAnonymousVolumes))   --volumes")
+            print("  orphelins d'Origami   \(survey.orphanSubvolumes) sous-volume(s), \(size(survey.orphanSubvolumeBytes)) ; \(survey.orphanNetworks) réseau(x)   (par défaut)")
+            for (name, disk) in survey.disks.sorted(by: { $0.key < $1.key }) {
+                print("  disque \(name) de la VM    \(size(disk.size - disk.free)) utilisés sur \(size(disk.size))")
+            }
+            for file in survey.files {
+                print("  sur le Mac : \(file.name) prend \(size(file.allocated)) (\(size(file.logical)) au plus)   --compact")
+            }
+            return
         }
-        let (names, bytes) = try await press.pruneSubvolumes(dryRun: dryRun)
-        guard !names.isEmpty else { return print("Aucune donnée orpheline.") }
-        for name in names { print(Style.dim("  \(dryRun ? "·" : "-") \(name)")) }
-        let size = ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
-        print(dryRun ? "\(names.count) sous-volume(s) orphelin(s), \(size) à libérer (origami prune pour supprimer)."
-                     : "\(names.count) sous-volume(s) supprimé(s), \(size) libérés.")
+        let reclaimed = try await bin.sweep(scraps)
+        print("\(size(reclaimed)) libérés dans la VM.")
+        if compact || all {
+            let returned = try await bin.compact()
+            print("\(size(returned)) rendus au Mac.")
+        }
     }
 }

@@ -415,7 +415,7 @@ public struct DockerEngine: ContainerEngine {
     /// Lecture JSON (liste, inspection) : jamais plus de 30 s. Une inspection peut rester sans
     /// réponse quand le démon est occupé (conteneur qui démarre sous charge) ; sans échéance,
     /// l'appelant attendait le délai du transport (5 min).
-    private func get<T: Decodable>(_ type: T.Type, _ path: String) async throws -> T {
+    func get<T: Decodable>(_ type: T.Type, _ path: String) async throws -> T {
         // Une lecture est idempotente : une seconde tentative avant d'abandonner.
         let data: Data
         do {
@@ -435,7 +435,7 @@ public struct DockerEngine: ContainerEngine {
     }
 
     @discardableResult
-    private func call(_ method: String, _ path: String, body: JSONValue? = nil, deadline: Date? = nil) async throws -> Data {
+    func call(_ method: String, _ path: String, body: JSONValue? = nil, deadline: Date? = nil) async throws -> Data {
         var request = EngineRequest(method, path, body: try body.map { try CanonicalJSON.encode($0) })
         request.deadline = deadline
         let response = try await transport.send(request)
@@ -448,7 +448,7 @@ public struct DockerEngine: ContainerEngine {
         return response.body
     }
 
-    private static func escape(_ value: String) -> String {
+    static func escape(_ value: String) -> String {
         value.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed.subtracting(CharacterSet(charactersIn: "&=+"))) ?? value
     }
 }
