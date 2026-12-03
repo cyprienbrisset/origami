@@ -72,6 +72,9 @@ struct SandboxSupportTests {
         let (origamist, sheet) = try catalog()
         let agent = try SandboxSupport.prepare(origamist, sheet, ref: "main", SandboxSupport.Request(devSecrets: true, agent: true))
         #expect(agent.options.isolated)
+        // Même sans devSecrets (par exemple pour construire son worktree), un agent n'est jamais servi par le trousseau.
+        let bare = try SandboxSupport.prepare(origamist, sheet, ref: "main", SandboxSupport.Request(agent: true))
+        #expect(bare.options.isolated && bare.options.devSecrets)
         // Un humain garde ses secrets du trousseau avec --dev-secrets.
         let human = try SandboxSupport.prepare(origamist, sheet, ref: "main", SandboxSupport.Request(devSecrets: true))
         #expect(!human.options.isolated)

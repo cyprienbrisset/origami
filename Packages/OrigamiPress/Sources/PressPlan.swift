@@ -189,7 +189,7 @@ public struct PressPlan: Sendable {
             }
             if let recipe {
                 // Image construite : étiquette déterministe tirée du commit et de l'empreinte du contexte.
-                let build = try Self.build(recipe, project: project, facet: facet.name, sources: sources) {
+                let build = try Self.build(recipe, project: project, facet: facet.name, sources: sources, scope: secrets.imageScope) {
                     resolve($0, project: project, secrets: secrets, missing: &missing)
                 }
                 builds[build.tag] = build
@@ -337,7 +337,7 @@ public struct PressPlan: Sendable {
     /// Prépare la construction d'une image : contenu du dépôt (dossier de travail ou commit),
     /// contexte confiné au dépôt, étiquette déterministe.
     static func build(_ recipe: BuildRecipe, project: String, facet: String, sources: (any SourceDesk)?,
-                      resolve: (String) -> String) throws -> Build {
+                      scope: String = "", resolve: (String) -> String) throws -> Build {
         guard let sources else {
             throw OrigamiError.notFound("dépôt de code de \(facet) (projet sans dépôt lié : origami import)")
         }
@@ -346,7 +346,7 @@ public struct PressPlan: Sendable {
         let context = URL(fileURLWithPath: root + "/" + recipe.context).resolvingSymlinksInPath().standardizedFileURL.path
         guard context == root || context.hasPrefix(root + "/") else { throw BuildContextError.outside(recipe.context) }
         let fingerprint = try BuildContext(directory: context, dockerfile: recipe.dockerfile, inline: recipe.dockerfileInline)
-            .fingerprint(dockerfile: recipe.dockerfile, args: recipe.args, target: recipe.target)
+            .fingerprint(dockerfile: recipe.dockerfile, args: scoped(recipe.args, scope), target: recipe.target)
         let version = (checkout.sha.map { String($0.prefix(12)) } ?? "wd") + "-" + fingerprint.prefix(12)
         // Une image ne sort pas de son projet : ses arguments `secret:` y sont résolus, et ses caches de
         // construction y sont propres (un dépôt tiers importé ne peut rien piéger ailleurs).
@@ -359,6 +359,13 @@ public struct PressPlan: Sendable {
             args: recipe.args.mapValues(resolve), target: recipe.target, dockerfileInline: recipe.dockerfileInline,
             secretValues: Set(recipe.args.values.filter { $0.contains("secret:") }.map(resolve).filter { !$0.isEmpty })
         )
+    }
+
+    /// Arguments de build pour l'empreinte : ceux qui portent un secret prennent la portée du coffre.
+    /// L'image d'un bac à sable n'est ainsi jamais celle de la branche, construite avec les vrais
+    /// secrets (un agent la lirait par `sandbox_exec`), ni l'inverse.
+    static func scoped(_ args: [String: String], _ scope: String) -> [String: String] {
+        scope.isEmpty ? args : args.mapValues { $0.contains("secret:") ? $0 + "\u{0}" + scope : $0 }
     }
 
     /// Remplace chaque `secret:<nom>` par sa valeur, y compris au milieu d'une chaîne (`--password=secret:x`).

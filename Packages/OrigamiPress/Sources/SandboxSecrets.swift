@@ -186,6 +186,7 @@ public final class SandboxSecretStore: SecretStore, @unchecked Sendable {
     private let lock = NSLock()
     private var generated: [String: String] = [:]
     private var served: [String: Origin] = [:]
+    public let imageScope = UUID().uuidString
 
     /// - Parameter imported: secret → valeur reprise d'un fichier `.env` (voir `SecretImport`).
     public init(base: SecretStore, imported: [String: String] = [:], generate: Bool) {

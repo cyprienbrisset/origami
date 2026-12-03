@@ -82,7 +82,7 @@ Chaque outil renvoie un texte JSON dans `content[0].text`. En cas d'erreur, `isE
 | `branch_sleep` | `project`, `branches[]` | `{branches, frozen}` : endort sans arrêter (conteneurs propres gelés, mémoire vers zram) ; une connexion sur un port publié la réveille |
 | `branch_wake` | `project`, `branches[]?` (défaut : branche active) | `{branches, thawed}` |
 | `branch_cost` | `project` | coûts des branches en marche (lecture seule) : `{sampledAt, branches: [{branch, state, marginalBytes, sharedBytes, swappedBytes, ksmMergedBytes, cpuPercent, …}], ksm, zram, balloon}`, ou `null` si le moteur n'a pas de relevé récent ; `state` vaut `active` ou `endormie` |
-| `sandbox_create` | `project`, `ref?`, `services?` (service → worktree absolu ou ref locale), `only?`, `devSecrets?` (tous les secrets générés : bac à sable isolé, seul admis par exec/http), `secretsFrom?` (refusé à un agent) | `{id, project, ref, services: [{name, container, state, urls}], secrets?}` ; échec : `{ok: false, error: {kind, message, details, fix}}` |
+| `sandbox_create` | `project`, `ref?`, `services?` (service → worktree absolu ou ref locale), `only?`, `devSecrets?` (toujours vrai pour un agent : tous les secrets générés, bac à sable isolé), `secretsFrom?` (refusé à un agent) | `{id, project, ref, services: [{name, container, state, urls}], secrets?}` ; échec : `{ok: false, error: {kind, message, details, fix}}` |
 | `sandbox_check` | mêmes arguments | `{ok, services, secrets, builds, problems, notes}`, sans rien démarrer |
 | `sandbox_exec` | `id`, `service`, `command` (liste, sans shell), `timeout?` | `{exitCode, stdout, stderr, truncated}`, expurgé des secrets |
 | `sandbox_http` | `id`, `service`, `method`, `path`, `headers?`, `body?`, `internal?`, `secretHeader?`, `user?`, `port?` | `{status, headers, body, truncated, url, added}`, expurgé des secrets |
@@ -196,7 +196,7 @@ L'analyse lit les fichiers Compose (y compris dans les sous-dossiers d'un monore
 
 ### Test e2e d'une branche
 
-1. `sandbox_check {project, ref: "feature/x"}` si besoin ; puis `sandbox_create {project, ref: "feature/x"}` (ajoutez `devSecrets: true` si des secrets manquent, `services: {"api": "<worktree absolu>"}` pour une branche non poussée, `only: ["api"]` pour un sous-ensemble) ; notez `id` et les `urls`. En cas d'échec, lisez `error.kind` et proposez à l'utilisateur les commandes de `error.fix`.
+1. `sandbox_check {project, ref: "feature/x"}` si besoin ; puis `sandbox_create {project, ref: "feature/x"}` (ses secrets sont générés, le trousseau n'est jamais lu ; `services: {"api": "<worktree absolu>"}` pour une branche non poussée, `only: ["api"]` pour un sous-ensemble) ; notez `id` et les `urls`. En cas d'échec, lisez `error.kind` et proposez à l'utilisateur les commandes de `error.fix`.
    Pour préparer la base ou appeler une route interne : `sandbox_exec {id, service, command: ["npx", "prisma", "migrate", "deploy"]}`, `sandbox_http {id, service, method: "GET", path: "/internal/…", internal: true}`.
 2. Lancez les tests (Playwright, curl, k6…) contre les URL renvoyées. Un service peut mettre quelques secondes à accepter les connexions : réessayez pendant 30 s environ avant de conclure à un échec.
 3. En cas d'échec, `logs {container}` pour chaque service du bac à sable.

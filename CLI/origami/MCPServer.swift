@@ -108,7 +108,7 @@ final class MCPServer {
         projets, branches, commits de configuration, diff, demandes de fusion. Pour des tests e2e : \
         sandbox_create démarre une copie isolée d'une branche et renvoie les URL de ses services ; \
         lancez vos tests contre ces URL, puis sandbox_destroy. sandbox_check dit d'avance ce qui bloquerait \
-        (secrets, références) ; devSecrets génère des secrets jetables, services construit un service depuis un \
+        (secrets, références) ; tous ses secrets sont générés (le trousseau n'est jamais lu), services construit un service depuis un \
         worktree ou une branche locale, only réduit le bac à sable. sandbox_exec (migrations, seed) et sandbox_http \
         (en-têtes de confiance ajoutés par Origami) agissent seulement dans un bac à sable. Pour repartir de données connues entre deux \
         tests sur une branche en marche : snapshot_create une fois, puis snapshot_restore avant chaque test \
@@ -149,7 +149,7 @@ final class MCPServer {
         "project": project, "ref": string("Référence (défaut : branche active)"),
         "services": .object(["type": "object", "description": "Service → source à construire : chemin absolu d'un worktree du clone Origami du service (pas d'une autre copie du dépôt : l'erreur invalidFolder donne le chemin du clone), ou branche locale de ce clone (non poussée ; y amener la sienne avec git -C <clone> fetch <copie> <branche>:<branche>). Ex. {\"api\": \"/Users/moi/src/api-wt\"}"]),
         "only": strings("Seulement ces services, leurs dependsOn et les bases ou l'infrastructure qu'ils utilisent ; pas les autres services applicatifs qu'ils citent"),
-        "devSecrets": .object(["type": "boolean", "description": "Générer TOUS les secrets (le trousseau n'est jamais lu) : bac à sable isolé, seul admis par sandbox_exec et sandbox_http"]),
+        "devSecrets": .object(["type": "boolean", "description": "Toujours vrai pour un agent : tous les secrets sont générés et le trousseau n'est jamais lu (bac à sable isolé)"]),
         "secretsFrom": string("Refusé pour un agent : un humain peut lancer origami sandbox up … --secrets-from <.env>"),
     ]
     static let auditLimit = 200
@@ -668,17 +668,25 @@ final class MCPServer {
                 throw ToolError("conteneur introuvable : \(wanted)")
             }
             let lines = try await engine.logs(container: container.id, tail: (try? arguments.integer("tail")) ?? 100)
-            // Bac à sable isolé : aucune valeur du trousseau n'y est entrée ; on masque ses secrets générés, sans lire le trousseau.
+            // Valeurs masquées avec leurs formes base64 et hexadécimale. Bac à sable isolé : aucune valeur du
+            // trousseau n'y est entrée, on masque ses secrets sans lire le trousseau. Autre bac à sable : aussi
+            // les valeurs de son coffre (`--secrets-from`, `--dev-secrets`), absentes du trousseau.
             let secrets: Set<String>
-            if container.labels["dev.origami.sandbox.isolated"] == "1", let id = container.labels["dev.origami.sheet"] {
-                let sandboxes = Sandboxes(engine: engine, desk: SocketWorkshopDesk.standard())
-                do {
-                    secrets = try await SandboxSupport.secretValues(engine, try await SandboxSupport.locate(origamist, sandboxes, id))
-                } catch let problem as SandboxProblem {
-                    throw ToolError(SandboxSupport.failure(problem).description)
+            let sandboxes = Sandboxes(engine: engine, desk: SocketWorkshopDesk.standard())
+            if container.labels["dev.origami.sandbox"] == "1", let id = container.labels["dev.origami.sheet"] {
+                let carried: Set<String>
+                if container.labels["dev.origami.sandbox.isolated"] == "1" {
+                    do {
+                        carried = try await SandboxSupport.secretValues(engine, try await SandboxSupport.locate(origamist, sandboxes, id))
+                    } catch let problem as SandboxProblem {
+                        throw ToolError(SandboxSupport.failure(problem).description)
+                    }
+                } else {
+                    carried = try knownSecretValues()
                 }
+                secrets = sandboxes.redactionValues(id, extra: carried)
             } else {
-                secrets = try knownSecretValues()
+                secrets = Sandboxes.redactionForms(try knownSecretValues())
             }
             return .array(lines.map {
                 .object(["stream": .string($0.stream == .stderr ? "stderr" : "stdout"), "text": .string(Trial.scrub($0.text, values: secrets))])

@@ -10,10 +10,14 @@ public protocol SecretStore: Sendable {
     /// Lève `SecretAccessDenied` si les secrets du projet existent mais sont refusés à ce programme
     /// (à distinguer de secrets simplement absents).
     func checkAccess(project: String) throws
+    /// Portée des images construites avec ces secrets en argument de build : vide pour le trousseau,
+    /// propre à chaque coffre de bac à sable (une image qui a reçu un secret n'est jamais partagée entre les deux).
+    var imageScope: String { get }
 }
 
 extension SecretStore {
     public func checkAccess(project: String) throws {}
+    public var imageScope: String { "" }
 }
 
 /// Le trousseau refuse les secrets d'un projet à ce programme : ils existent, mais ce programme

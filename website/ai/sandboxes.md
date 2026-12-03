@@ -137,7 +137,7 @@ origami sandbox up feature/x --secrets-from ~/src/stack/.env    # reprendre ceux
 
 `--secrets-from` reprend les valeurs d'un fichier `.env` par le nom du secret en majuscules (`db-password` ← `DB_PASSWORD`, la règle de [`origami secret import`](/reference/run)) ; elles passent avant le trousseau.
 
-Pour un **agent** (MCP), `devSecrets: true` génère **tous** les secrets : le trousseau n'est jamais lu et le bac à sable est **isolé** (étiquette `dev.origami.sandbox.isolated=1`) ; seul un bac à sable isolé, créé par le même agent, admet `sandbox_exec` et `sandbox_http`. `secretsFrom` est refusé à un agent. Voir [Garde-fous](/ai/guardrails#bacs-a-sable).
+Pour un **agent** (MCP), le bac à sable est **toujours isolé**, même sans `devSecrets` et même quand il construit son propre worktree (`services`) : **tous** les secrets sont générés, le trousseau n'est jamais lu (étiquette `dev.origami.sandbox.isolated=1`). Seul un bac à sable isolé, créé par le même agent, admet `sandbox_exec` et `sandbox_http`. Une image construite avec un secret en argument de build (`build.args`) est propre à chaque bac à sable : il ne réutilise jamais celle d'une branche, construite avec les vrais secrets, et inversement. `secretsFrom` est refusé à un agent. Voir [Garde-fous](/ai/guardrails#bacs-a-sable).
 
 Ces valeurs sont **propres au bac à sable** : jamais écrites dans le trousseau, elles sont conservées dans `~/.origami/run/sandboxes/<id>/secrets.json` (fichier `600`) pour `sandbox exec` et `sandbox http`, et supprimées avec le bac à sable. Les valeurs du trousseau n'y sont jamais recopiées. La sortie indique seulement leur provenance (`secrets` : `keychain`, `imported`, `generated`).
 

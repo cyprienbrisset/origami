@@ -591,7 +591,7 @@ public struct Sandboxes: Sendable {
         Self.redactionForms(extra.union(vault.read(id).values))
     }
 
-    static func redactionForms(_ values: Set<String>) -> Set<String> {
+    public static func redactionForms(_ values: Set<String>) -> Set<String> {
         var forms = values
         for value in values where value.count >= 6 {
             for variant in [value, value + "\n"] {

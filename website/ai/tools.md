@@ -371,7 +371,7 @@ Ici `urls` est un **tableau** d'adresses joignables depuis le Mac.
 
 ### logs {#logs}
 
-Dernières lignes du journal d'un conteneur, expurgées des valeurs secrètes connues. Pour un conteneur d'un bac à sable isolé (`devSecrets: true`), ce sont les secrets générés pour lui, sans lecture du trousseau ; pour tout autre conteneur, les secrets du trousseau de chaque projet.
+Dernières lignes du journal d'un conteneur, expurgées des valeurs secrètes connues. Pour un conteneur d'un bac à sable isolé, ce sont les secrets générés pour lui, sans lecture du trousseau ; pour un autre bac à sable, aussi les valeurs de son coffre (`--secrets-from`, `--dev-secrets`) ; pour tout autre conteneur, les secrets du trousseau de chaque projet. Chaque valeur est aussi masquée sous ses formes base64 et hexadécimale.
 
 | Argument | Type | Obligatoire | Défaut | Rôle |
 |---|---|---|---|---|
@@ -460,7 +460,7 @@ Démarre une copie isolée d'une référence : réseau propre, volumes neufs, po
 | `ref` | chaîne | non | branche active | Branche, tag ou commit |
 | `services` | objet | non | — | Service construit → source : chemin **absolu** d'un worktree du dépôt de ce service, ou référence Git **locale** (branche non poussée, tag, SHA), résolue sans `fetch`. Le dossier n'est jamais modifié |
 | `only` | liste | non | tous | Seulement ces services, leurs `dependsOn`, les bases ou l'infrastructure qu'ils utilisent et leurs tâches d'initialisation, transitivement (pas les autres services applicatifs qu'ils citent) : seuls leurs secrets sont requis |
-| `devSecrets` | booléen | non | `false` | Générer **tous** les secrets, propres au bac à sable et détruits avec lui ; le trousseau n'est jamais lu. Le bac à sable est **isolé** : seul ce cas admet `sandbox_exec` et `sandbox_http` |
+| `devSecrets` | booléen | non | `true` | Toujours vrai pour un agent : **tous** les secrets sont générés, propres au bac à sable et détruits avec lui ; le trousseau n'est jamais lu. Le bac à sable est **isolé**, ce qui admet `sandbox_exec` et `sandbox_http` |
 | `secretsFrom` | chaîne | non | — | **Refusé pour un agent** (`accessDenied`) : un humain peut lancer `origami sandbox up … --secrets-from <.env>` |
 
 ```json
@@ -473,7 +473,7 @@ Démarre une copie isolée d'une référence : réseau propre, volumes neufs, po
    {"container":"origami-shop-sandbox-f32c9c-db","name":"db","state":"running","urls":{}}]}
 ```
 
-Ici `urls` est un **objet** indexé par port du conteneur. Avec `devSecrets`, `secrets` donne la provenance de chaque secret (`generated`) et `isolated` vaut `true` : des noms, jamais de valeur. Voir [Bacs à sable](/ai/sandboxes).
+Ici `urls` est un **objet** indexé par port du conteneur. `secrets` donne la provenance de chaque secret (`generated`) et `isolated` vaut `true` : des noms, jamais de valeur. Voir [Bacs à sable](/ai/sandboxes).
 
 En cas d'échec, l'erreur (`isError: true`) est un JSON structuré, avec les commandes qui règlent le problème :
 

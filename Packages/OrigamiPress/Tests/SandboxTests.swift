@@ -555,3 +555,11 @@ private final class CapturedRequest: @unchecked Sendable {
         #expect(problem.message.contains("MODE=prod"))
     }
 }
+
+@Test func encodedSecretsAreRedactedToo() {
+    let secret = "s3cr3t-value"
+    let hex = Data(secret.utf8).map { String(format: "%02x", $0) }.joined()
+    let base64 = Data(secret.utf8).base64EncodedString().trimmingCharacters(in: CharacterSet(charactersIn: "="))
+    let scrubbed = Trial.scrub("raw=\(secret) hex=\(hex) b64=\(base64)", values: Sandboxes.redactionForms([secret]))
+    #expect(!scrubbed.contains(secret) && !scrubbed.contains(hex) && !scrubbed.contains(base64))
+}

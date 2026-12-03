@@ -122,6 +122,21 @@ private let secrets = MemorySecretStore(["shop/npm-token": "npm-xyz"])
     #expect(engine.builds.count == 2)
 }
 
+@Test func sandboxImagesWithSecretArgumentsAreNeverTheBranchImages() throws {
+    let main = try folder(["api/Dockerfile": "FROM alpine", "api/app.txt": "main"])
+    let desk = FolderDesk(folders: ["app@main": main])
+    let make = { (store: SecretStore) in try PressPlan.make(project: "shop", sheetID: UUID(), flaps: [flap: "main"], active: flap,
+                                                            patterns: [flap: pattern(ref: "main")], secrets: store, sources: desk).builds[0].tag }
+    let branch = try make(secrets)
+    // Un coffre de bac à sable (même s'il reprend les vraies valeurs) a sa propre image, et chaque bac à sable la sienne.
+    let sandbox = try make(SandboxSecretStore(base: MemorySecretStore(), generate: true))
+    #expect(sandbox != branch)
+    #expect(try make(SandboxSecretStore(base: secrets, generate: false)) != branch)
+    #expect(try make(SandboxSecretStore(base: MemorySecretStore(), generate: true)) != sandbox)
+    // Sans argument secret, l'image reste partagée.
+    #expect(PressPlan.scoped(["A": "1"], "x") == ["A": "1"])
+}
+
 @Test func workingDirectoryChangesRebuild() async throws {
     let root = try folder(["api/Dockerfile": "FROM alpine", "api/app.txt": "1"])
     let desk = FolderDesk(folders: ["app": root])

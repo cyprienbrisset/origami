@@ -87,9 +87,10 @@ enum SandboxSupport {
             }
             return Prepared(pattern: pattern,
                             sources: overrides.isEmpty ? desk : OverlaySourceDesk(base: desk, overrides: overrides),
-                            options: SandboxOptions(only: request.only, devSecrets: request.devSecrets, importedSecrets: imported,
-                                                   // Un agent : devSecrets génère tout, le trousseau n'est jamais lu.
-                                                   isolated: request.agent && request.devSecrets))
+                            // Un agent : toujours isolé, tout est généré et le trousseau n'est jamais lu,
+                            // même s'il construit son propre code (`services`) sans demander devSecrets.
+                            options: SandboxOptions(only: request.only, devSecrets: request.devSecrets || request.agent,
+                                                   importedSecrets: imported, isolated: request.agent))
         } catch {
             throw SandboxProblem.classify(error, project: sheet.name, ref: ref, pattern: pattern)
         }
