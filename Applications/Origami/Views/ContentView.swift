@@ -10,22 +10,10 @@ struct ContentView: View {
     @Environment(EngineController.self) private var controller
     @State private var promptText = ""
     @AppStorage("onboarding.completed") private var onboardingCompleted = false
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    /// Dépliage de lancement : la fenêtre est une feuille pliée qui s'ouvre pendant le chargement.
-    @State private var launch = LaunchState()
-
-    struct LaunchState {
-        let start = Date()
-        var revealed = false
-        /// Les captures de développement sautent le dépliage, sauf ORIGAMI_SNAPSHOT_LAUNCH=1.
-        static let skip = ProcessInfo.processInfo.environment["ORIGAMI_SNAPSHOT"] != nil
-            && ProcessInfo.processInfo.environment["ORIGAMI_SNAPSHOT_LAUNCH"] != "1"
-    }
 
     var body: some View {
         @Bindable var table = table
 
-        let revealed = launch.revealed || LaunchState.skip
         NavigationSplitView {
             Sidebar()
                 .navigationSplitViewColumnWidth(min: 210, ideal: 240, max: 320)
@@ -91,17 +79,9 @@ struct ContentView: View {
         .background(Kami.board)
         .foregroundStyle(Kami.ink)
         .font(Kami.font(13))
-        .background {
-            if !LaunchState.skip {
-                LaunchCurtain(start: launch.start, revealed: revealed)
-            }
-        }
-        .task {
-            if !LaunchState.skip { await unfold() }
-        }
         .modifier(KnownSheets())
         .overlay {
-            if revealed, !onboardingCompleted || table.showOnboarding {
+            if !onboardingCompleted || table.showOnboarding {
                 OnboardingView {
                     onboardingCompleted = true
                     table.showOnboarding = false
@@ -161,18 +141,6 @@ struct ContentView: View {
         } message: {
             Text(promptMessage)
         }
-    }
-
-    /// Laisse la feuille se déplier, attend la fin du premier chargement (connexion au moteur,
-    /// 4 s au plus), puis révèle l'interface en fondu.
-    private func unfold() async {
-        let unfoldTime = reduceMotion ? 0.2 : LaunchUnfold.duration
-        try? await Task.sleep(for: .seconds(unfoldTime))
-        let deadline = Date().addingTimeInterval(4)
-        while desk.connection == .searching, Date() < deadline {
-            try? await Task.sleep(for: .milliseconds(100))
-        }
-        withAnimation(.easeOut(duration: reduceMotion ? 0.2 : 0.35)) { launch.revealed = true }
     }
 
     // MARK: - Saisie d'un nom

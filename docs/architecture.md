@@ -280,8 +280,7 @@ Seul le processus hôte peut joindre les ports vsock de l'invité, car le noyau 
 
 - palette washi : chaque branche a sa couleur de papier (kon, wakatake, yamabuki, momo…) et la feuille est dessinée avec un coin plié ;
 - graphe des commits en notation de pliage ;
-- typographie Hiragino Sans ;
-- animation de lancement : une grue en origami se déplie pour devenir la fenêtre.
+- typographie Hiragino Sans.
 
 Les vues reposent sur des modèles `@Observable` : `FoldingTable` (catalogue), `EngineDesk` (moteur Docker), `PressDesk` (branches en marche), `EngineController` (démarrage et arrêt du moteur embarqué). L'app embarque `origami-engine`, signé, dans `Contents/MacOS`.
 
