@@ -28,7 +28,9 @@ enum WindowSnapshot {
     @MainActor
     private static func capture(to path: String) {
         let windows = NSApplication.shared.windows.filter(\.isVisible)
-        guard let window = windows.first(where: { $0.attachedSheet != nil }) ?? windows.first(where: \.isMainWindow) ?? windows.first,
+        // Fenêtre active d'abord : les Réglages ouverts par ORIGAMI_SETTINGS_PANE passent devant la fenêtre principale.
+        guard let window = windows.first(where: { $0.attachedSheet != nil }) ?? windows.first(where: \.isKeyWindow)
+                ?? windows.first(where: \.isMainWindow) ?? windows.first,
               let view = window.contentView?.superview ?? window.contentView
         else { return }
 

@@ -148,8 +148,11 @@ struct Run: AsyncParsableCommand {
 
         let ports = Task {
             let engine = DockerEngine(socketPath: Paths.socket)
+            let desk = SocketWorkshopDesk(socketPath: Paths.guestSocket, timeout: 10)
             var reported = Set<Int>()
             while !Task.isCancelled {
+                // Kubernetes : son API et ses services LoadBalancer, relayés comme les ports publiés.
+                let kube = configuration.kubernetes ? ((try? await desk.kubePorts()) ?? []) : []
                 if let containers = try? await engine.containers() {
                     // Seuls les ports publiés sur toutes les interfaces de la VM (-p 8080:80) sont
                     // relayés ; un port réservé à la VM (-p 127.0.0.1:8080:80) reste dans la VM.
@@ -158,7 +161,7 @@ struct Run: AsyncParsableCommand {
                     let published = Set(containers.filter { $0.isRunning || $0.state == .paused }.flatMap(\.ports)
                         .filter { $0.proto == "tcp" && [nil, "", "0.0.0.0", "::"].contains($0.hostIP) }
                         .compactMap(\.publicPort))
-                    let unavailable = forwarder.ensure(published)
+                    let unavailable = forwarder.ensure(published.union(kube))
                     for port in unavailable.subtracting(reported) {
                         FileHandle.standardError.write(Data("port \(port) déjà utilisé sur le Mac : non relayé\n".utf8))
                     }
@@ -177,6 +180,27 @@ struct Run: AsyncParsableCommand {
                     FileHandle.standardError.write(Data("horloge de la VM réglée sur celle du Mac (écart \(offset) ms)\n".utf8))
                 }
                 try? await Task.sleep(for: .seconds(30))
+            }
+        }
+
+        // Kubernetes prêt : contexte kubectl « origami » dans ~/.kube/config (repris à chaque
+        // démarrage du moteur, et si k3s renouvelle ses certificats).
+        let kubeconfig = Task {
+            guard configuration.kubernetes else { return }
+            let desk = SocketWorkshopDesk(socketPath: Paths.guestSocket, timeout: 15)
+            while !Task.isCancelled {
+                if let state = try? await desk.kubeState(), state.ready, let text = try? await desk.kubeconfig() {
+                    do {
+                        if try KubeconfigFile.install(k3s: text) {
+                            FileHandle.standardError.write(Data("Kubernetes \(state.version ?? "") prêt : contexte kubectl « origami » dans \(KubeconfigFile.userPath)\n".utf8))
+                        }
+                    } catch {
+                        FileHandle.standardError.write(Data("contexte kubectl non écrit : \(error.localizedDescription)\n".utf8))
+                    }
+                    try? await Task.sleep(for: .seconds(300))
+                } else {
+                    try? await Task.sleep(for: .seconds(3))
+                }
             }
         }
 
@@ -220,6 +244,7 @@ struct Run: AsyncParsableCommand {
         print("\nArrêt de l'atelier…")
         ports.cancel()
         clock.cancel()
+        kubeconfig.cancel()
         memory.cancel()
         deepFold.cancel()
         unlink(WorkshopMemory.path)

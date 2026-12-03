@@ -41,7 +41,7 @@ L'application SwiftUI, la CLI `origami` et le serveur MCP sont trois façades su
 | `OrigamiBranching` | `Origamist` (façade), `CreaseGraph` (DAG), `Portfolio` (stockage abstrait), `PlyPlanner`, `FoldLayout`, audit chaîné | Merge |
 | `OrigamiPersistence` | `SQLitePortfolio`, migrations incrémentales | Branching |
 | `OrigamiEngine` | Client de l'API Docker sur socket Unix (`ContainerEngine`, `DockerEngine`), `PatternTracer` (import de conteneurs existants) | Core, Domain |
-| `OrigamiPress` | Matérialisation : `PressPlan`, `Press`, `Trial`, `Sandboxes`, coffre de secrets (Keychain) | Branching, Engine |
+| `OrigamiPress` | Matérialisation : `PressPlan`, `Press`, `Trial`, `Sandboxes`, `Tessellator` (branches sur Kubernetes), `ScrapBin` (place disque), coffre de secrets (Keychain) | Branching, Engine |
 | `OrigamiGit` | `GitRepository` (lecture par `git`, sans shell), `GitBridge` : branches Git ↔ branches Origami | Branching |
 | `OrigamiVirtualization` | `Workshop` (VM), `WorkshopConfiguration`, `SocketRelay`, `PortForwarder` | Core |
 

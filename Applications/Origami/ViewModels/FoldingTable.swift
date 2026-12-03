@@ -7,6 +7,7 @@ import OrigamiDomain
 import OrigamiMerge
 import OrigamiPersistence
 import OrigamiEngine
+import OrigamiGit
 import OrigamiPress
 
 /// Message d'erreur présenté à l'utilisateur.
@@ -323,6 +324,13 @@ final class FoldingTable {
     }
 
     /// Dépôts liés au projet (import GitHub), pour les cadres du schéma.
+    /// Dépôts de code d'un projet, pour construire ses services (même règle que la CLI).
+    func sources(of sheet: Sheet) -> ReamDesk? {
+        let reams = reams(of: sheet)
+        guard !reams.isEmpty else { return nil }
+        return ReamDesk(reams: reams, cache: ProcessInfo.processInfo.environment["ORIGAMI_SOURCE_CACHE"] ?? ReamDesk.defaultCache)
+    }
+
     func reams(of sheet: Sheet) -> [Ream] {
         cachedByRevision(&reamsCache, sheet.id) { (try? origamist?.reams(of: sheet)) ?? [] }
     }

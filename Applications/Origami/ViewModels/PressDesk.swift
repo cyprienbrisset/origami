@@ -63,12 +63,13 @@ final class PressDesk {
                 let names = Dictionary(uniqueKeysWithValues: table.flaps(of: sheet).filter { running.contains($0.id) }.map { ($0.id, $0.name) })
                 var pinned = try await press.pinned(sheetID: sheet.id)
                 if let receiving { pinned[receiving, default: []].formUnion(imprinted.keys) }
-                let plan = try PressPlan.make(
-                    project: sheet.name, sheetID: sheet.id, flaps: names,
-                    active: sheet.activeFlapID, patterns: patterns, secrets: secrets,
-                    pinned: pinned,
-                    sharedFolders: EngineLocator.sharedFolders()
-                )
+                // Dépôts du projet : sans eux, un service construit depuis son code ne démarrait pas.
+                // Le plan lit les dépôts (empreinte des contextes de construction) : hors du fil principal.
+                let (sources, secrets, active, shared) = (table.sources(of: sheet), secrets, sheet.activeFlapID, EngineLocator.sharedFolders())
+                let plan = try await Task.detached {
+                    try PressPlan.make(project: sheet.name, sheetID: sheet.id, flaps: names, active: active, patterns: patterns,
+                                       secrets: secrets, sources: sources, pinned: pinned, sharedFolders: shared)
+                }.value
                 try await press.apply(plan, imprinted: imprinted)
             }
         } catch let missing as MissingSecrets {
@@ -78,6 +79,51 @@ final class PressDesk {
         }
         await desk.refreshContainers()
     }
+
+    // MARK: Kubernetes
+
+    /// Déploie une branche sur le cluster Kubernetes de la VM, dans son namespace (comme `origami kube up`).
+    func deploy(_ flap: Flap, in sheet: Sheet, table: FoldingTable, desk: EngineDesk) async {
+        guard let engine = desk.engine, !busy.contains(sheet.id) else { return }
+        busy.insert(sheet.id)
+        defer { busy.remove(sheet.id) }
+        do {
+            guard let guest = SocketWorkshopDesk.standard(), try await guest.kubeState().ready else {
+                failure = Failure(title: "Kubernetes indisponible",
+                                  message: "Activez Kubernetes dans Réglages › Kubernetes, puis redémarrez le moteur ; le cluster met environ une minute à démarrer.")
+                return
+            }
+            guard let pattern = table.patterns(of: [flap.id], in: sheet)?[flap.id] else { return }
+            let (sources, secrets, shared) = (table.sources(of: sheet), secrets, EngineLocator.sharedFolders())
+            let isActive = sheet.activeFlapID == flap.id
+            let tessellation = try await Task.detached {
+                try Tessellator.render(project: sheet.name, sheetID: sheet.id, flap: flap.id, branch: flap.name, pattern: pattern,
+                                       secrets: secrets, sources: sources, sharedFolders: shared, active: isActive)
+            }.value
+            let tessellator = Tessellator(cluster: try await ClusterDesk.standard(desk: guest), engine: engine)
+            try await tessellator.up(tessellation, sheetID: sheet.id)
+            deployed[sheet.id, default: []].insert(flap.id)
+        } catch let missing as MissingSecrets {
+            failure = Failure(title: "Secrets à renseigner", message: "Démarrez d'abord la branche avec Docker pour les saisir : \(missing.names.joined(separator: ", ")).")
+        } catch {
+            failure = Failure(title: "Déploiement sur Kubernetes impossible", message: error.localizedDescription)
+        }
+    }
+
+    /// Retire une branche du cluster (son namespace et les données de ses volumes).
+    func undeploy(_ flap: Flap, in sheet: Sheet, desk: EngineDesk) async {
+        guard let engine = desk.engine, let guest = SocketWorkshopDesk.standard() else { return }
+        do {
+            let tessellator = Tessellator(cluster: try await ClusterDesk.standard(desk: guest), engine: engine)
+            try await tessellator.down(namespace: Tessellator.namespace(project: sheet.name, branch: flap.name))
+            deployed[sheet.id]?.remove(flap.id)
+        } catch {
+            failure = Failure(title: "Retrait de Kubernetes impossible", message: error.localizedDescription)
+        }
+    }
+
+    /// Branches déployées sur Kubernetes depuis l'app (pendant cette session).
+    private(set) var deployed: [UUID: Set<UUID>] = [:]
 
     /// Endort une branche : ses conteneurs propres sont gelés, sa mémoire part vers zram ; une connexion
     /// sur un port publié la réveille.

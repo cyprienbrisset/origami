@@ -38,6 +38,7 @@ Points essentiels pour un agent :
 
 - [CLI origami](https://cyprienbrisset.github.io/origami/reference/cli) : toutes les commandes et options
 - [origami-engine](https://cyprienbrisset.github.io/origami/reference/engine) : moteur, VM, API Docker
+- [Kubernetes](https://cyprienbrisset.github.io/origami/engine/kubernetes) : cluster k3s dans la VM (contexte kubectl `origami`), `origami kube up` (une branche par namespace), `origami kube sandbox up`
 - [Fichiers et emplacements](https://cyprienbrisset.github.io/origami/reference/files)
 - [Dépannage](https://cyprienbrisset.github.io/origami/help/troubleshooting) : messages d'erreur et corrections
 

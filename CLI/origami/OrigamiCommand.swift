@@ -42,6 +42,7 @@ struct OrigamiCommand: AsyncParsableCommand {
             GraphCommand.self,
             ServiceCommand.self,
             SandboxCommand.self,
+            KubeCommand.self,
             MCPCommand.self,
         ]
     )

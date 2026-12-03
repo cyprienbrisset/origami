@@ -51,6 +51,9 @@ public struct WorkshopConfiguration: Sendable, Codable, Equatable {
     public var deepFolding = DeepFolding()
     /// Synchronisation des écritures des disques de la VM sur le Mac.
     public var diskSynchronization: DiskSynchronization = .fsync
+    /// Kubernetes (k3s) dans la VM, sur le runtime Docker ; API sur localhost:26443 et contexte
+    /// kubectl « origami ». Désactivé par défaut (≈ 500 Mio de mémoire).
+    public var kubernetes = false
 
     /// Ce que coûte un `fsync` de l'invité (bases de données, journaux) :
     /// - `full` : `F_FULLFSYNC` sur le Mac, les données survivent à une coupure de courant (≈ 50 fsync/s mesurés) ;
@@ -145,13 +148,15 @@ public struct WorkshopConfiguration: Sendable, Codable, Equatable {
         let root = usesSystemImage ? " root=/dev/vdc rootfstype=squashfs ro init=/sbin/origami-init" : ""
         // psi=1 : le pliage profond (M2, juste assez de mémoire) lit memory.pressure de chaque conteneur.
         let line = "\(commandLine)\(root) psi=1 origami.zram=\(zramPercent) origami.cache=\(pageCacheMiB)"
-        return denseMemory ? "\(line) origami.dense=1" : line
+        let dense = denseMemory ? "\(line) origami.dense=1" : line
+        return kubernetes ? "\(dense) origami.k8s=1" : dense
     }
 
     private enum CodingKeys: String, CodingKey {
         case cpus, memoryMiB, kernelPath, initialRamdiskPath, commandLine, dataDiskPath, dataDiskGiB
         case volumesDiskPath, volumesDiskGiB
         case shares, macAddress, consoleLogPath, denseMemory, zramPercent, pageCacheMiB, deepFolding, diskSynchronization
+        case kubernetes
     }
 
     public init(from decoder: Decoder) throws {
@@ -176,6 +181,7 @@ public struct WorkshopConfiguration: Sendable, Codable, Equatable {
         pageCacheMiB = try container.decodeIfPresent(Int.self, forKey: .pageCacheMiB) ?? 512
         deepFolding = try container.decodeIfPresent(DeepFolding.self, forKey: .deepFolding) ?? DeepFolding()
         diskSynchronization = try container.decodeIfPresent(DiskSynchronization.self, forKey: .diskSynchronization) ?? .fsync
+        kubernetes = try container.decodeIfPresent(Bool.self, forKey: .kubernetes) ?? false
     }
 
     // MARK: Validation

@@ -229,6 +229,16 @@ private struct ProjectToolbar: ToolbarContent {
                 Button("Nouvelle demande de fusion…") { table.presentation = .newRequest(source: table.selectedFlap?.name) }
                 Button("Fusionner directement…") { table.presentation = .interlock(source: nil) }
                 Button("Comparer…") { table.presentation = .compare }
+                // Kubernetes activé (Réglages) : la branche dans son namespace du cluster de la VM.
+                if EngineSettings.load().kubernetes, let sheet = table.selectedSheet, let flap = table.selectedFlap {
+                    Divider()
+                    Button("Déployer « \(flap.name) » sur Kubernetes") {
+                        Task { await press.deploy(flap, in: sheet, table: table, desk: desk) }
+                    }
+                    Button("Retirer « \(flap.name) » de Kubernetes") {
+                        Task { await press.undeploy(flap, in: sheet, desk: desk) }
+                    }
+                }
             } label: {
                 Label("Branches", systemImage: "arrow.triangle.branch")
             }

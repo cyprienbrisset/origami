@@ -8,7 +8,7 @@ La VM du moteur se règle dans un seul fichier JSON, `~/.origami/engine.json`. I
 
 ## Dans l'app
 
-**Origami › Réglages…** (⌘,) édite le même fichier, en quatre onglets, précédés de **Général** (préférences de l'app, appliquées tout de suite) :
+**Origami › Réglages…** (⌘,) édite le même fichier, en onglets, précédés de **Général** (préférences de l'app, appliquées tout de suite) ; **Stockage** agit tout de suite, sans rien enregistrer :
 
 | Onglet | Réglages |
 |---|---|
@@ -17,6 +17,8 @@ La VM du moteur se règle dans un seul fichier JSON, `~/.origami/engine.json`. I
 | **Pliage profond** | délai avant d'endormir une branche inactive (ou jamais), ballon mémoire et sa réserve, mémoire juste suffisante, fusion guidée KSM, priorité CPU des branches de fond |
 | **Dossiers partagés** | dossiers du Mac visibles dans la VM (ajout, retrait, lecture seule) : un service qui monte un fichier hors de ces dossiers est refusé au démarrage |
 | **Docker** | contexte `origami` du CLI `docker` du Mac, en un clic |
+| **Kubernetes** | cluster k3s dans la VM (désactivé par défaut), état du cluster, commandes `kubectl` : voir [Kubernetes](/engine/kubernetes) |
+| **Stockage** | place prise dans la VM et sur le Mac, et de quoi la libérer : voir [ci-dessous](#liberer-de-la-place) |
 
 ![Réglages, onglet Machine](/assets/settings-machine.png)
 
@@ -87,6 +89,7 @@ L'onboarding de l'app propose aussi de régler CPU, mémoire et mémoire dense (
 | `zramPercent` | `50` | swap compressé en mémoire (zram) de la VM, en % de `memoryMiB` (0 à 200 ; 0 : aucun) |
 | `pageCacheMiB` | `512` | plafond du cache de fichiers de la VM, en Mio (0 à 65536 ; 0 : aucun), voir [Mémoire prise au Mac](/engine/memory#memoire-prise-au-mac) |
 | `deepFolding` | voir [ci-dessous](#pliage-profond) | hibernation, poids CPU, mémoire juste suffisante, KSM guidé, ballon mémoire |
+| `kubernetes` | `false` | cluster Kubernetes (k3s) dans la VM, contexte kubectl `origami` : voir [Kubernetes](/engine/kubernetes) |
 | `shares` | `[{"tag": "home", "path": "$HOME"}]` | dossiers partagés en virtiofs ([Partage de fichiers](/engine/file-sharing)) |
 | `kernelPath` | `~/.origami/guest/vmlinuz` | noyau de l'invité ; l'image système `rootfs.img` est cherchée dans le même dossier |
 | `initialRamdiskPath` | absent | image de démarrage de l'ancien système invité (Alpine) ; ignorée dès que `rootfs.img` est à côté du noyau, gardée pour lire les anciens fichiers |
@@ -94,7 +97,7 @@ L'onboarding de l'app propose aussi de régler CPU, mémoire et mémoire dense (
 | `macAddress` | tirée au premier lancement | adresse MAC fixe, pour garder la même adresse IP |
 | `consoleLogPath` | `~/.origami/logs/console.log` | console série de la VM |
 
-La ligne de commande transmise au noyau reçoit en plus ` root=/dev/vdc rootfstype=squashfs ro init=/sbin/origami-init` (l'image système, attachée en lecture seule comme troisième disque), ` psi=1 origami.zram=<zramPercent> origami.cache=<pageCacheMiB>` (la mesure de pression mémoire, PSI, sert au pliage profond), et ` origami.dense=1` avec la mémoire dense.
+La ligne de commande transmise au noyau reçoit en plus ` root=/dev/vdc rootfstype=squashfs ro init=/sbin/origami-init` (l'image système, attachée en lecture seule comme troisième disque), ` psi=1 origami.zram=<zramPercent> origami.cache=<pageCacheMiB>` (la mesure de pression mémoire, PSI, sert au pliage profond), ` origami.dense=1` avec la mémoire dense, et ` origami.k8s=1` avec Kubernetes.
 
 ### Exemple : 6 CPU, 8 Gio, 128 Gio de disque
 
@@ -167,6 +170,28 @@ ls -lh ~/.origami/data/disk.img     # taille déclarée
 Le disque et ses dossiers ne sont accessibles qu'à vous (fichier 600, dossiers 700).
 
 Un second disque creux, `~/.origami/data/volumes.img`, porte les volumes des branches. Il est créé au démarrage s'il manque (y compris avec un `engine.json` plus ancien), puis formaté en **btrfs** par la VM s'il est vierge. Les volumes existants restent sur le premier disque et restent lisibles ; seuls les nouveaux volumes d'Origami vont sur le second, où brancher une base se fait par instantané.
+
+## Libérer de la place
+
+Images, cache de construction et disques de la VM grossissent avec le temps. **Réglages › Stockage** montre ce qui prend de la place et le libère, catégorie par catégorie (bouton **Libérer**) ou d'un coup (**Tout libérer**) :
+
+| Catégorie | Ce qui est retiré | Ce qui reste |
+|---|---|---|
+| Cache de construction | tout le cache inutilisé de BuildKit | les prochaines constructions repartent de zéro |
+| Images inutilisées | images qu'aucun conteneur n'utilise (même arrêté) | retéléchargées ou reconstruites au besoin |
+| Données orphelines d'Origami | sous-volumes qu'aucun volume ne référence, réseaux sans conteneur | les instantanés (`origami snapshot`) |
+| Conteneurs arrêtés | ceux qui ne viennent pas d'Origami | ceux d'Origami (recréés par `origami up`) |
+| Volumes anonymes | volumes sans nom et sans conteneur | les volumes nommés (données des branches) |
+
+Rien de ce qui tourne n'est touché. Un disque de la VM ne rend jamais seul au Mac la place libérée à l'intérieur : **Rendre la place au Mac** la lui signale (TRIM, comme `fstrim`), sans rien supprimer. Mesuré : un fichier de 1 Gio écrit puis supprimé dans la VM restait pris sur le Mac ; après compactage, 1,1 Go rendus.
+
+La même chose en ligne de commande :
+
+```bash
+origami prune --dry-run            # place occupée et ce que chaque option libérerait
+origami prune --build-cache --images
+origami prune --all                # tout, plus le compactage des disques
+```
 
 ::: danger
 Supprimer `~/.origami/data/disk.img` efface toutes les images, tous les conteneurs et tous les volumes du moteur ; supprimer `volumes.img` efface les données des volumes d'Origami et leurs instantanés. Le catalogue Origami (projets, branches, historique) n'est pas touché : il est ailleurs.

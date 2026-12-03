@@ -37,7 +37,7 @@ L'application SwiftUI, la CLI `origami` et le serveur MCP sont trois façades su
 | `OrigamiBranching` | `Origamist` (façade), `CreaseGraph` (DAG), `Portfolio` (stockage abstrait), `Folio` (paquet d'export), `PlyPlanner`, `FoldLayout`, `FoldMap` (schéma de connexion), audit chaîné | Merge |
 | `OrigamiPersistence` | `SQLitePortfolio`, migrations incrémentales (schéma v9) | Branching |
 | `OrigamiEngine` | Client de l'API Docker sur socket Unix (`ContainerEngine`, `DockerEngine`), construction d'images (`BuildContext`, `.dockerignore`, tar en flux), `PatternTracer` (import de conteneurs existants), agent invité (`WorkshopDesk`), pliage profond (`DeepFolder`, `Flattener`, `Hemline`, `Crimper`, `BalloonGauge`, `FlapCost`) | Core, Domain |
-| `OrigamiPress` | Matérialisation : `PressPlan`, `Press`, `Trial`, `Sandboxes`, coffre de secrets (Keychain) | Branching, Engine |
+| `OrigamiPress` | Matérialisation : `PressPlan`, `Press`, `Trial`, `Sandboxes`, `Tessellator` (branches sur Kubernetes), `ScrapBin` (place disque), coffre de secrets (Keychain) | Branching, Engine |
 | `OrigamiGit` | `GitRepository` (lecture par `git`, sans shell), `GitBridge` : branches Git ↔ branches Origami ; `ReamDesk` (commit d'un dépôt pour une construction), `ReamAddress`, clone | Branching |
 | `OrigamiPrecrease` | Pré-pliage : analyse de dépôts (Compose via Yams, Dockerfile, manifestes des applications, `.env`) en `Sketch` + `PrecreaseReport` (architecture comprise : piles, liens, bases, librairies) ; Dockerfile généré (`Mould`) ; `PrecreaseEdits` | Domain, Yams |
 | `OrigamiPrefold` | Import en trois temps pour la CLI et l'app : `Prefolder.prepare`, `Precreaser.analyze`, `Prefolder.apply` → `ImportOutcome` | Precrease, Git, Press |
@@ -218,6 +218,7 @@ Sorties : `~/.origami/guest/vmlinuz` (≈ 12 Mo), `~/.origami/guest/rootfs.img` 
 - `SocketRelay` publie `~/.origami/run/docker.sock` (droits 600). Chaque client reçoit sa propre connexion vsock vers le port 2375.
 - `PortForwarder` surveille les ports publiés par les conteneurs et ouvre, pour chacun, une écoute sur `127.0.0.1` **et** `::1`, jamais sur le réseau local. Chaque connexion traverse vsock (port 2378, en-tête `<port>\n`) vers `127.0.0.1:<port>` dans la VM, ce qui évite toute permission « réseau local » de macOS. Un port déjà occupé sur le Mac n'est pas relayé, et c'est signalé.
 - L'arrêt (Ctrl-C, SIGTERM, SIGHUP, ou depuis l'app) passe par vsock 2377 : les conteneurs s'arrêtent proprement et le disque est démonté.
+- Kubernetes (`kubernetes: true`, `origami.k8s=1`) : `k3s.sh` lance k3s sur le runtime Docker ; le moteur relaie l'API (26443) et les services `LoadBalancer` comme des ports publiés, et écrit le contexte kubectl `origami` (`KubeconfigFile`). `ClusterDesk` parle à l'API avec le jeton du compte `origami` en ne faisant confiance qu'à l'autorité du cluster ; `Tessellator` traduit la configuration d'une branche (corps de `PressPlan`) en namespace, Deployments ou Jobs, Secrets, Services headless et `LoadBalancer`, PVC, et les applique en server-side apply. Le noyau ajoute pour cela xtables legacy, `xt_statistic` et ipset (`k3s check-config` passe en x86_64 et en aarch64).
 - Un verrou exclusif (`flock` sur `run/engine.lock`) interdit un second moteur sur le même dossier : deux VM sur les mêmes disques les corrompraient.
 - L'horloge de l'invité est réglée sur celle du Mac au démarrage puis toutes les 30 s (`clock set`), ce qui rattrape la veille. Les fichiers d'état (`memory.json`, `branches.json`) suivent `ORIGAMI_ENGINE_ROOT`.
 
@@ -264,6 +265,12 @@ Agent Go (`Guest/guestd/`), sur vsock 2380, relayé sur `~/.origami/run/guestd.s
 | `ksm stat` | `{run, pagesShared, pagesSharing, pagesUnshared, pagesVolatile, pagesScanned, fullScans, pagesToScan, sleepMillisecs, generalProfit}` |
 | `traffic flows` | connexions TCP de la VM (`conntrack -L`, comptage des octets activé par `boot.sh`) : `[{src, dst, sport, dport, bytes, state}]`, 2 000 au plus ; l'app (`TrafficWatch`, `TrafficMeter`) en tire le débit de chaque liaison entre services |
 | `zram stat` | `{enabled, disksize, algorithm, origDataSize, comprDataSize, memUsedTotal}` |
+| `disk stat` | place des disques montés de la VM : `{data: {size, free}, volumes: {…}}` |
+| `disk trim` | rend au Mac les blocs libres des deux disques (ioctl `FITRIM`) → octets signalés par disque |
+| `kube status` | `{enabled, ready, version}` du cluster k3s |
+| `kube config` | configuration kubectl de k3s (recopiée par le moteur dans `~/.kube/config`, contexte `origami`) |
+| `kube token` | crée au besoin le compte de service `origami` (cluster-admin) et rend `{token, ca, server}` pour `ClusterDesk` |
+| `kube ports` | ports à relayer : API 26443 et services `LoadBalancer` ; écrits aussi dans `/run/origami/kube-ports`, que `forward-one.sh` joint par l'adresse du nœud |
 | `clock set <ns>` | règle l'horloge de l'invité sur l'heure du Mac (nanosecondes depuis 1970) au-delà de 0,5 s d'écart → `{offsetMs, adjusted}` ; le moteur l'appelle au démarrage puis toutes les 30 s (veille) |
 | `subvolume create <nom>` | `btrfs subvolume create` → `{name, path}` |
 | `subvolume snapshot <source> <dest> [readonly]` | `btrfs subvolume snapshot [-r]` ; la destination ne doit pas exister → `{name, path, readonly}` |

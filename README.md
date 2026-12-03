@@ -65,6 +65,8 @@ Docker Desktop et les autres moteurs de conteneurs font tourner des conteneurs. 
 | **Logique GitHub** | Demandes de fusion avec vérifications (conflits, validité, essai d'exécution, revues), commentaires sur une ressource, approbation, changements demandés, branches protégées |
 | **Mutualisation** | Plis partagés entre branches, mémoire dense (KSM et ASLR désactivée : 6 conteneurs Python passent de 130 à 70 Mo) |
 | **Accès IA** | Serveur MCP (`origami mcp`, 36 outils), bacs à sable éphémères avec URL, sorties JSON, actions signées `agent:<nom>` |
+| **Kubernetes** | Cluster k3s dans la VM (Réglages › Kubernetes) sur les images de Docker, sans registre ; contexte kubectl `origami`, services `LoadBalancer` sur `localhost` ; `origami kube up` déploie chaque branche dans son namespace (mêmes configuration, secrets et images), `origami kube sandbox up` crée un bac à sable jetable ([Kubernetes](https://cyprienbrisset.github.io/origami/engine/kubernetes)) |
+| **Place disque** | Réglages › Stockage et `origami prune` : cache de construction, images et volumes anonymes inutilisés, données orphelines, et compactage des disques de la VM, qui rend au Mac la place libérée |
 | **Interface** | App SwiftUI, direction **Sumi-e** (encre de nuit, or, sceaux), graphe en notation de pliage, endormir ou réveiller une branche et voir son coût (propre, commun, compressé, fusionné, CPU), schéma de connexion des services à la Railway, en colonnes, étoile, cercle ou constellation (automatique : la forme qui croise le moins ; cartes déplaçables, gardées avec le projet) (plan en bandes par famille au-delà de 12 services, bases partagées en pastilles ; santé de chaque service, redémarrage, terminal et journaux en direct), instantanés de données par commit, diff de schéma des bases dans les demandes, écran des bacs à sable des agents, Réglages (⌘, : machine, pliage profond, dossiers partagés, contexte docker), journal d'activité (humains et agents IA, chaîne d'audit vérifiée), palette de commandes ⌘K, barre des menus, onboarding ; mise à jour seule quand la CLI ou un agent écrit dans le catalogue, reconnexion automatique au moteur, sobre au repos (relevé toutes les 30 s sans fenêtre à l'écran) |
 | **Secrets** | Trousseau macOS ; la configuration ne contient que des noms (`secret:db-password`) ; jamais affichés dans le schéma, saisis service par service |
 
@@ -214,7 +216,8 @@ open -n --env ORIGAMI_PORTFOLIO=/tmp/demo.sqlite build/Origami.app
 - [x] Pliage profond : hibernation, réveil à la connexion, mémoire juste suffisante, zram, ballon, coût par branche
 - [x] Import de dépôts GitHub (monorepo et multi-dépôts) avec détection de l'architecture, schéma de connexion des services
 - [x] Import d'un dossier sans Compose ni Dockerfile : piles reconnues par leurs manifestes, Dockerfile généré, liens et bases déduits des dépendances
-- [ ] Exécution Kubernetes
+- [x] Kubernetes : cluster k3s dans la VM sur les images de Docker, branches déployées chacune dans son namespace, bacs à sable
+- [x] Place disque : nettoyage par catégorie et compactage des disques de la VM (Réglages › Stockage, `origami prune`)
 - [ ] Build `release` et distribution signée
 - [ ] Assistance Apple Intelligence sur l'appareil (Apple Silicon) : messages de commit, demandes de fusion, conflits, diagnostic des échecs… ([PRD §22](docs/PRD.md#22-apple-intelligence--assistance-sur-lappareil-jalon-envisagé))
 

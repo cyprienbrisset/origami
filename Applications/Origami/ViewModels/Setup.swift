@@ -1,11 +1,13 @@
 import Foundation
 import OrigamiCore
 import OrigamiDomain
+import OrigamiEngine
 import OrigamiVirtualization
 
 /// Réglages du moteur, lus et écrits dans `~/.origami/engine.json` (le fichier que lit origami-engine).
 enum EngineSettings {
-    static let path = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".origami/engine.json")
+    /// Configuration du moteur visé (`ORIGAMI_ENGINE_ROOT` pour un moteur d'essai, comme le moteur lui-même).
+    static var path: URL { EngineLocator.root.appendingPathComponent("engine.json") }
 
     static func load() -> WorkshopConfiguration {
         if let data = try? Data(contentsOf: path), let configuration = try? JSONDecoder().decode(WorkshopConfiguration.self, from: data) {

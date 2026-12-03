@@ -35,6 +35,7 @@ export const sidebar = [
       { text: 'Ports et réseau', link: '/engine/networking' },
       { text: 'Partage de fichiers', link: '/engine/file-sharing' },
       { text: 'Réglages', link: '/engine/settings' },
+      { text: 'Kubernetes', link: '/engine/kubernetes' },
       { text: 'Mémoire et relevé', link: '/engine/memory' },
       { text: 'Arrêt et cycle de vie', link: '/engine/lifecycle' },
     ],

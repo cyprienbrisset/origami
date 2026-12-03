@@ -156,7 +156,7 @@ Voir [Bacs à sable](/ai/sandboxes).
 
 ## Réglages
 
-**Origami › Réglages…** (⌘,) : apparence (sombre par défaut, claire ou comme le système) et notifications, machine virtuelle (processeurs, mémoire, zram, disques, mémoire dense), pliage profond (veille automatique des branches, ballon mémoire, priorité CPU), dossiers du Mac partagés avec la VM et contexte `docker`. Détail : [Réglages du moteur](/engine/settings#dans-l-app).
+**Origami › Réglages…** (⌘,) : apparence (sombre par défaut, claire ou comme le système) et notifications, machine virtuelle (processeurs, mémoire, zram, disques, mémoire dense), pliage profond (veille automatique des branches, ballon mémoire, priorité CPU), dossiers du Mac partagés avec la VM, contexte `docker`, Kubernetes (cluster k3s, état, commandes) et stockage (place prise et nettoyage, compactage des disques). Avec Kubernetes activé, le menu **Branches** propose aussi **Déployer sur Kubernetes** et **Retirer de Kubernetes**. Détail : [Réglages du moteur](/engine/settings#dans-l-app).
 
 ![Réglages, onglet Pliage profond](/assets/settings-folding.png)
 

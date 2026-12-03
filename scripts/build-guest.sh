@@ -12,9 +12,13 @@ set -eu
 cd "$(dirname "$0")/.."
 
 DOCKER_VERSION=28.5.2
+# Kubernetes : k3s, canal stable (https://update.k3s.io/v1-release/channels).
+K3S_VERSION=v1.37.2+k3s1
 case "${ARCH:-$(uname -m)}" in
-    x86_64) ARCH=x86_64 GOARCH=amd64 DOCKER_SHA=ea90cfd12e1eeb12aa1c971741adb8bd4ed88e2a574eaac13f5029a1dbc6300d ;;
-    arm64|aarch64) ARCH=aarch64 GOARCH=arm64 DOCKER_SHA=9e4f82996ab790724094475ebed33a736434bfe5d45231b676fef22ffb80044d ;;
+    x86_64) ARCH=x86_64 GOARCH=amd64 DOCKER_SHA=ea90cfd12e1eeb12aa1c971741adb8bd4ed88e2a574eaac13f5029a1dbc6300d
+        K3S_ASSET=k3s K3S_SHA=265b3ee6a3198ef14033c63ef46cbb32370d83795199fb6d1b01f21575eddbda ;;
+    arm64|aarch64) ARCH=aarch64 GOARCH=arm64 DOCKER_SHA=9e4f82996ab790724094475ebed33a736434bfe5d45231b676fef22ffb80044d
+        K3S_ASSET=k3s-arm64 K3S_SHA=a779ccf1e5e2e33a62f5a29c2f1c0bbf99431e100579d4c10f0aa0742a6aa84b ;;
     *) echo "Architecture non prise en charge : $ARCH" >&2; exit 1 ;;
 esac
 OUT="${ORIGAMI_GUEST_DIR:-$HOME/.origami/guest}"
@@ -56,6 +60,15 @@ fi
 echo "$DOCKER_SHA  $tarball" | shasum -a 256 -c - >/dev/null || { echo "Empreinte invalide pour $tarball" >&2; exit 1; }
 cp "$tarball" "$STAGE/docker.tgz"
 
+k3s="$CACHE/k3s-$K3S_VERSION-$ARCH"
+if [ ! -f "$k3s" ] || ! echo "$K3S_SHA  $k3s" | shasum -a 256 -c - >/dev/null 2>&1; then
+    echo "Téléchargement de k3s $K3S_VERSION ($ARCH)"
+    curl -fL --progress-bar -o "$k3s.part" "https://github.com/k3s-io/k3s/releases/download/$(echo "$K3S_VERSION" | sed 's/+/%2B/')/$K3S_ASSET"
+    mv "$k3s.part" "$k3s"
+fi
+echo "$K3S_SHA  $k3s" | shasum -a 256 -c - >/dev/null || { echo "Empreinte invalide pour $k3s" >&2; exit 1; }
+cp "$k3s" "$STAGE/bin/k3s" && chmod 755 "$STAGE/bin/k3s"
+
 # Outils Go d'Origami (fusion mémoire KSM, runtime OCI, agent invité), compilés pour l'invité.
 for tool in ksm-exec origami-runc guestd; do
     case "$tool" in ksm-exec) name=origami-ksm-exec ;; guestd) name=origami-guestd ;; *) name=$tool ;; esac
@@ -64,6 +77,7 @@ done
 # Version du système : contenu de l'arbre Buildroot, des outils et de Docker.
 VERSION=$( (find Guest/system Guest/ksm-exec Guest/origami-runc Guest/guestd -type f ! -path '*/.*' | LC_ALL=C sort | xargs shasum -a 256; echo "$DOCKER_SHA") \
     | shasum -a 256 | cut -c1-12)
+VERSION=$(echo "$VERSION $K3S_SHA" | shasum -a 256 | cut -c1-12)
 echo "$VERSION" > "$STAGE/version"
 
 docker run --rm "$@" -v "$STAGE:/stage:ro" -v "$PWD/Guest/system/builder/build.sh:/usr/local/bin/build-guest:ro" \

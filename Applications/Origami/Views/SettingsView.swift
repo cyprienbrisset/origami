@@ -14,6 +14,8 @@ struct SettingsView: View {
         case folding = "Pliage profond"
         case shares = "Dossiers partagés"
         case docker = "Docker"
+        case kubernetes = "Kubernetes"
+        case storage = "Stockage"
         var id: String { rawValue }
         var symbol: String {
             switch self {
@@ -22,6 +24,8 @@ struct SettingsView: View {
             case .folding: "square.stack.3d.down.right"
             case .shares: "folder"
             case .docker: "shippingbox"
+            case .kubernetes: "helm"
+            case .storage: "internaldrive"
             }
         }
     }
@@ -54,7 +58,7 @@ struct SettingsView: View {
                             Image(systemName: item.symbol).font(.system(size: 17))
                             Text(item.rawValue).font(Kami.font(11.5, pane == item ? .bold : .regular))
                         }
-                        .frame(width: 108, height: 52)
+                        .frame(width: 88, height: 52)
                         .foregroundStyle(pane == item ? Kami.kin : Kami.inkSoft)
                         .background(RoundedRectangle(cornerRadius: 8).fill(pane == item ? Kami.kin.opacity(0.10) : .clear))
                         .contentShape(Rectangle())
@@ -72,13 +76,18 @@ struct SettingsView: View {
                     case .folding: folding
                     case .shares: SharesEditor(shares: $settings.shares)
                     case .docker: DockerPane()
+                    case .kubernetes: KubernetesPane(enabled: $settings.kubernetes, saved: saved.kubernetes)
+                    case .storage: StoragePane()
                     }
                 }
                 .padding(22)
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
-            Divider()
-            footer
+            // Stockage agit tout de suite : rien à enregistrer.
+            if pane != .storage {
+                Divider()
+                footer
+            }
         }
         .frame(width: 680, height: 560)
         .background(Kami.board)

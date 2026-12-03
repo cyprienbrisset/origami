@@ -21,12 +21,12 @@ Origami est en **alpha**. Cette page distingue ce qui fonctionne aujourd'hui de 
 | Lien Git | `origami.json` versionné avec le code, `git status`, `pull`, `write`, `sync`, hooks |
 | Partage | Paquets `.origami` (export, import, fork) entre machines |
 | Accès IA | Serveur MCP à 36 outils, bacs à sable e2e avec URL, garde-fous, actions signées `agent:<nom>`, `llms.txt` |
+| Kubernetes | Cluster k3s dans la VM sur les images de Docker, contexte kubectl `origami`, services `LoadBalancer` sur localhost ; branches d'un projet déployées chacune dans son namespace, bacs à sable jetables |
 | Interface | App SwiftUI (direction Sumi-e), onboarding, historique, branches endormies et coût par branche, schéma de connexion des services (plan en bandes pour les grands projets, secrets saisis service par service), demandes de fusion, instantanés de données (figer, restaurer, brancher sur ces données), diff de schéma des bases dans les demandes, bacs à sable, Réglages (⌘,) : machine, pliage profond, dossiers partagés, contexte `docker`, conteneurs, images, volumes, réseaux, barre des menus (moteur, mémoire, branches en marche ou endormies) |
 | Secrets | Trousseau macOS, références `secret:<nom>` dans la configuration |
 
 ## Prévu
 
-- **Exécution Kubernetes** : un cluster k3s dans la VM pour exécuter les ressources Kubernetes, déjà versionnées.
 - **Build `release` et distribution signée** : app notarisée, mises à jour.
 - **Lecture de `compose.yaml`** comme source de configuration versionnée.
 - **Machines Linux** complètes (Ubuntu, Debian…) avec shell et dossier personnel partagé.

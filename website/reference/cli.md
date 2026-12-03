@@ -23,6 +23,7 @@ USAGE: origami <subcommand>
 | Exécution | `up`, `down`, `plies`, `cost`, `sleep`, `wake`, `secret set` | [up, down, plies, cost, sleep, wake, secret](/reference/run) |
 | Demandes de fusion | `request list`, `open`, `show`, `test`, `comment`, `approve`, `request-changes`, `merge`, `close`, `reopen` | [request](/reference/request) |
 | Bacs à sable | `sandbox up`, `sandbox list`, `sandbox down` | [sandbox](/reference/sandbox) |
+| Kubernetes | `kube up`, `kube down`, `kube status`, `kube sandbox up`, `kube sandbox list`, `kube sandbox down` | [Kubernetes](/engine/kubernetes) |
 | Lien Git | `git link`, `git unlink`, `git status`, `git pull`, `git write`, `git sync`, `git hook` | [git](/reference/git) |
 | Agents IA | `mcp` | [mcp](/reference/mcp) |
 

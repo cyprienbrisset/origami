@@ -6,5 +6,6 @@
 ::respawn:/etc/origami/stats.sh
 ::respawn:/etc/origami/control.sh
 ::respawn:/usr/local/bin/origami-guestd
+::respawn:/etc/origami/k3s.sh
 ::ctrlaltdel:/sbin/poweroff
 ::shutdown:/etc/origami/shutdown.sh

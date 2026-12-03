@@ -608,6 +608,8 @@ Les utilisateurs manipulent des notions familières de Git (branche, commit, mer
 | Snapshot de données | `Imprint` | L'empreinte laissée par le modèle |
 | Pile technique d'une application importée | `Fiber`, `FiberReader` | La fibre : ce dont le papier est fait |
 | Dockerfile généré à l'import | `Mould` | Le moule du papetier, qui donne sa forme à la feuille |
+| Branche déployée sur Kubernetes | `Tessellator` → `Tessellation` | La tessellation : un même motif répété sur la feuille, un namespace par branche |
+| Place disque inutile et son nettoyage | `ScrapBin`, `Scrap` | La corbeille où l'on jette les chutes de papier |
 
 ## 5. Stockage hybride
 

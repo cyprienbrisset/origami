@@ -18,7 +18,11 @@ let package = Package(
     ],
     targets: [
         .target(name: "OrigamiCore", path: "Packages/OrigamiCore/Sources"),
-        .target(name: "OrigamiEngine", dependencies: ["OrigamiCore", "OrigamiDomain"], path: "Packages/OrigamiEngine/Sources"),
+        .target(
+            name: "OrigamiEngine",
+            dependencies: ["OrigamiCore", "OrigamiDomain", .product(name: "Yams", package: "Yams")],
+            path: "Packages/OrigamiEngine/Sources"
+        ),
         .target(
             name: "OrigamiVirtualization",
             dependencies: ["OrigamiCore"],
