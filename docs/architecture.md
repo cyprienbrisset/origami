@@ -287,7 +287,7 @@ Seul le processus hôte peut joindre les ports vsock de l'invité, car le noyau 
 - graphe des commits en notation de pliage ;
 - typographie Hiragino Sans.
 
-Les vues reposent sur des modèles `@Observable` : `FoldingTable` (catalogue), `EngineDesk` (moteur Docker), `PressDesk` (branches en marche), `EngineController` (démarrage et arrêt du moteur embarqué). L'app embarque `origami-engine`, signé, dans `Contents/MacOS`.
+Les vues reposent sur des modèles `@Observable` : `FoldingTable` (catalogue), `EngineDesk` (moteur Docker), `PressDesk` (branches en marche), `EngineController` (démarrage et arrêt du moteur embarqué). `FoldingTable` relit `PRAGMA data_version` toutes les 2 s et recharge quand un autre processus (CLI, serveur MCP) a écrit ; la configuration d'un commit, immuable, est décodée une fois et gardée en cache, les autres lectures jusqu'au rechargement suivant. `EngineDesk` n'affecte une liste que si elle a changé (une affectation redessine les vues qui la lisent), relève les conteneurs toutes les 3 s avec une fenêtre à l'écran et toutes les 30 s sinon, et se reconnecte seul au moteur, de plus en plus espacé, après une erreur. L'app embarque `origami-engine`, signé, dans `Contents/MacOS`.
 
 ## Construire et tester
 

@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import Observation
 import OrigamiCore
@@ -57,6 +58,7 @@ final class EngineDesk {
     var showKubernetesContainers = false
 
     private var pollTask: Task<Void, Never>?
+    private var reconnectTask: Task<Void, Never>?
 
     var selectedContainer: Container? {
         containers.first { $0.id == selectedContainerID }
@@ -79,7 +81,10 @@ final class EngineDesk {
     // MARK: Connexion et rafraîchissement
 
     func connect() async {
-        connection = .searching
+        // Déjà constaté arrêté : on le reste pendant la recherche (l'écran ne clignote pas entre
+        // « Recherche du moteur… » et « moteur arrêté » à chaque tentative pendant un démarrage).
+        if connection != .unavailable { connection = .searching }
+        reconnectTask?.cancel()
         guard let engine = await EngineLocator.locate() else {
             self.engine = nil
             connection = .unavailable
@@ -137,10 +142,12 @@ final class EngineDesk {
 
     func refreshContainers() async {
         guard let engine else { return }
-        memory = WorkshopMemory.current()
-        ledger = FlapLedger.current()
+        // Chaque affectation, même d'une valeur identique, redessine les vues qui la lisent : on
+        // n'affecte que ce qui a changé.
+        update(\.memory, WorkshopMemory.current())
+        update(\.ledger, FlapLedger.current())
         do {
-            containers = try await engine.containers()
+            update(\.containers, try await engine.containers())
             notifier.observe(containers, sheets: knownSheets)
         } catch {
             await lostConnection(error)
@@ -148,49 +155,84 @@ final class EngineDesk {
     }
 
     func refreshImages() async {
-        guard let engine else { return }
-        images = (try? await engine.images()) ?? images
+        guard let engine, let value = try? await engine.images() else { return }
+        update(\.images, value)
     }
 
     func refreshVolumes() async {
-        guard let engine else { return }
-        volumes = (try? await engine.volumes()) ?? volumes
+        guard let engine, let value = try? await engine.volumes() else { return }
+        update(\.volumes, value)
     }
 
     func refreshNetworks() async {
-        guard let engine else { return }
-        networks = (try? await engine.networks()) ?? networks
+        guard let engine, let value = try? await engine.networks() else { return }
+        update(\.networks, value)
+    }
+
+    private func update<Value: Equatable>(_ keyPath: ReferenceWritableKeyPath<EngineDesk, Value>, _ value: Value) {
+        if self[keyPath: keyPath] != value { self[keyPath: keyPath] = value }
+    }
+
+    /// Une fenêtre de l'app (fenêtre principale, panneau de la barre des menus, réglages) est à l'écran.
+    private var isOnScreen: Bool {
+        NSApp.windows.contains { $0.isVisible && $0.occlusionState.contains(.visible) }
     }
 
     /// Rafraîchit les conteneurs toutes les 3 s, et les logs et statistiques du conteneur sélectionné.
+    /// Sans fenêtre à l'écran (app gardée par la barre des menus), toutes les 30 s et sans la sélection :
+    /// juste assez pour les notifications (service tombé, redémarrages en boucle).
     private func startPolling() {
         pollTask?.cancel()
         pollTask = Task { [weak self] in
             while !Task.isCancelled {
                 guard let self else { return }
+                let visible = self.isOnScreen
                 await self.refreshContainers()
-                await self.refreshSelection()
-                try? await Task.sleep(for: .seconds(3))
+                if visible { await self.refreshSelection() }
+                try? await Task.sleep(for: .seconds(visible ? 3 : 30))
             }
         }
     }
 
     func refreshSelection() async {
         guard let engine, let id = selectedContainerID else { return }
-        if let lines = try? await engine.logs(container: id, tail: 400), selectedContainerID == id { logs = lines }
+        if let lines = try? await engine.logs(container: id, tail: 400), selectedContainerID == id { update(\.logs, lines) }
         if inspection == nil, let value = try? await engine.inspect(container: id), selectedContainerID == id { inspection = value }
         if selectedContainer?.isRunning == true, let value = try? await engine.stats(container: id), selectedContainerID == id {
-            stats = value
+            update(\.stats, value)
         } else if selectedContainer?.isRunning == false {
-            stats = nil
+            update(\.stats, nil)
         }
     }
 
+    /// Connexion perdue : les listes sont vidées (rien de périmé n'est affiché), puis le pupitre
+    /// retente seul, de plus en plus espacé (2 s, 4 s… 30 s) ; une erreur passagère (moteur chargé,
+    /// délai dépassé) ne laisse plus l'app sur « moteur arrêté ».
     private func lostConnection(_ error: Error) async {
         pollTask?.cancel()
         engine = nil
         connection = .unavailable
         containers = []
+        images = []
+        volumes = []
+        networks = []
+        logs = []
+        stats = nil
+        inspection = nil
+        reconnectTask?.cancel()
+        reconnectTask = Task { [weak self] in
+            var delay = 2.0
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(delay))
+                guard !Task.isCancelled, let self else { return }
+                if self.engine != nil { return }
+                if await EngineLocator.locate() != nil {
+                    await self.connect()
+                    return
+                }
+                delay = min(delay * 2, 30)
+            }
+        }
     }
 
     // MARK: Bacs à sable

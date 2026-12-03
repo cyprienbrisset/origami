@@ -4,7 +4,9 @@ description: L'app Origami écran par écran - onboarding, conteneurs, historiqu
 
 # Visite de l'app
 
-L'app Origami (SwiftUI, macOS 15) réunit le moteur et le versionnement dans une seule fenêtre. Elle lit le même catalogue que la CLI et le serveur MCP : tout ce qu'un script ou un agent fait y apparaît après actualisation (`⌘R`).
+L'app Origami (SwiftUI, macOS 15) réunit le moteur et le versionnement dans une seule fenêtre. Elle lit le même catalogue que la CLI et le serveur MCP : tout ce qu'un script ou un agent y écrit (un commit, une branche, une demande de fusion) apparaît en 2 s au plus, sans rien actualiser.
+
+L'app reste sobre : l'état des conteneurs est relevé toutes les 3 s quand une de ses fenêtres est à l'écran, toutes les 30 s sinon (fenêtre fermée, app gardée par la barre des menus), juste assez pour les notifications. Si la connexion au moteur se perd (moteur chargé, délai dépassé), l'app vide ses listes plutôt que d'afficher un état périmé, puis se reconnecte seule (2 s, 4 s… jusqu'à 30 s entre deux essais).
 
 ![Historique des branches d'un projet dans Origami](/assets/history-light.png)
 
@@ -105,7 +107,7 @@ La vue **Schéma** dessine la configuration de la branche sélectionnée à la m
   | Constellation | un maillage dense | Fruchterman-Reingold (forces), feuilles posées contre leur voisine, puis cartes écartées sans chevauchement |
 
   En **automatique**, Origami calcule les quatre et garde celle dont les liens se croisent le moins et passent le moins sous des cartes, sans s'étaler plus que les colonnes ; la forme retenue est affichée (« automatique (constellation) »). La forme choisie est gardée avec le projet.
-- **Appels en direct** : les connexions réelles entre services, relevées toutes les 2 s dans la VM (suivi des connexions du noyau), s'animent sur le schéma : des points dorés circulent de l'appelant vers l'appelé, plus nombreux quand le débit monte. Un appel réel qu'aucune variable de la configuration ne déclare est tracé en pointillés dorés. Le débit et le nombre de connexions des liaisons du service sélectionné s'affichent (« 12 Ko/s · 3 conn. »).
+- **Appels en direct** : les connexions réelles entre services, relevées toutes les 2 s dans la VM (suivi des connexions du noyau), s'animent sur le schéma : des points dorés circulent de l'appelant vers l'appelé, plus nombreux quand le débit monte (immobiles si « Réduire les animations » est activé dans Réglages Système › Accessibilité). Un appel réel qu'aucune variable de la configuration ne déclare est tracé en pointillés dorés. Le débit et le nombre de connexions des liaisons du service sélectionné s'affichent (« 12 Ko/s · 3 conn. »).
 - **Naviguer et zoomer** : défilement dans les deux sens (trackpad, molette), pincement au trackpad, ou les commandes en bas à droite (−, pourcentage pour revenir à 100 %, +, « Ajuster » à la fenêtre) et ⌘−, ⌘0, ⌘+. Par défaut, le schéma s'ajuste à la fenêtre ; zoom de 25 à 250 %.
 - **Glisser une carte** la déplace : sa place est gardée avec le projet (dans le catalogue, hors historique : un déplacement n'est pas un commit), et les liens la suivent. Clic droit › « Remettre à sa place automatique » pour une carte, bouton **Disposition automatique** en bas du schéma pour toutes.
 - Au-delà de 12 services, le schéma passe en plan en **bandes par famille de dépôt** ; une base utilisée par au moins 3 services devient une **pastille** sur leurs cartes plutôt qu'un faisceau de fils.
@@ -190,7 +192,7 @@ Toute opération sensible sur une branche protégée (fusion, revert, restore, r
 | `⇧⌘D` | Comparer… |
 | `⇧⌘K` | Basculer sur cette branche |
 | `⌘,` | Réglages… |
-| `⌘R` | Actualiser |
+| `⌘R` | Actualiser (rarement utile : l'app suit seule le catalogue) |
 
 ## Variables utiles
 

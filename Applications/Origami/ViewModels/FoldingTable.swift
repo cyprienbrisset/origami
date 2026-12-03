@@ -118,12 +118,32 @@ final class FoldingTable {
             failure = Failure(title: "Impossible d'ouvrir le catalogue", message: "\(path)\n\(error.localizedDescription)")
         }
         reload()
+        watchCatalog()
         // Outil de développement : ORIGAMI_PROJECT=<nom> ouvre ce projet plutôt que le premier.
         let wanted = ProcessInfo.processInfo.environment["ORIGAMI_PROJECT"]
         if selection == nil, let sheet = sheets.first(where: { $0.name == wanted }) ?? sheets.first, let active = sheet.activeFlapID {
             selection = FlapSelection(sheetID: sheet.id, flapID: active)
         }
     }
+
+    /// Recharge quand la CLI, le serveur MCP (un agent qui commite) ou une autre app écrit dans le
+    /// catalogue : `PRAGMA data_version` relu toutes les 2 s, rechargement seulement s'il a changé.
+    private func watchCatalog() {
+        guard let portfolio = origamist?.portfolio as? SQLitePortfolio else { return }
+        watchTask = Task { [weak self] in
+            var seen = try? portfolio.dataVersion()
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(2))
+                guard let self else { return }
+                let now = try? portfolio.dataVersion()
+                if now != seen {
+                    seen = now
+                    self.reload()
+                }
+            }
+        }
+    }
+    @ObservationIgnored private var watchTask: Task<Void, Never>?
 
     // MARK: - Lecture
 
@@ -200,15 +220,27 @@ final class FoldingTable {
         return flaps(of: sheet).map(\.name) + (tags[sheet.id] ?? []).map(\.name)
     }
 
+    /// Configuration d'un commit. Un commit ne change jamais : elle est lue et décodée une fois (les
+    /// vues la redemandent à chaque image, par exemple pendant le déplacement d'une carte du schéma).
     func pattern(of crease: Crease) -> CreasePattern? {
-        guard let origamist, let sheet = selectedSheet else { return nil }
-        return try? origamist.pattern(at: crease.id.uuidString, in: sheet)
+        if let cached = patternCache[crease.id] { return cached }
+        guard let origamist, let sheet = selectedSheet,
+              let pattern = try? origamist.pattern(at: crease.id.uuidString, in: sheet) else { return nil }
+        if patternCache.count > 256 { patternCache.removeAll() }
+        patternCache[crease.id] = pattern
+        return pattern
     }
+    @ObservationIgnored private var patternCache: [UUID: CreasePattern] = [:]
+    @ObservationIgnored private var changesCache: [UUID: FoldDiagram] = [:]
 
     func changes(of crease: Crease) -> FoldDiagram? {
+        if let cached = changesCache[crease.id] { return cached }
         guard let origamist, let sheet = selectedSheet, let after = pattern(of: crease) else { return nil }
         guard let before = try? origamist.parentPattern(of: crease, in: sheet) else { return nil }
-        return Diagrammer.diagram(from: before, to: after)
+        let diagram = Diagrammer.diagram(from: before, to: after)
+        if changesCache.count > 256 { changesCache.removeAll() }
+        changesCache[crease.id] = diagram
+        return diagram
     }
 
     func diagram(from old: String, to new: String) -> Result<FoldDiagram, Error> {
@@ -292,7 +324,18 @@ final class FoldingTable {
 
     /// Dépôts liés au projet (import GitHub), pour les cadres du schéma.
     func reams(of sheet: Sheet) -> [Ream] {
-        (try? origamist?.reams(of: sheet)) ?? []
+        cachedByRevision(&reamsCache, sheet.id) { (try? origamist?.reams(of: sheet)) ?? [] }
+    }
+    @ObservationIgnored private var reamsCache: [UUID: (revision: Int, value: [Ream])] = [:]
+
+    /// Lecture du catalogue gardée jusqu'au prochain rechargement (`revision`) : les vues la
+    /// redemandent à chaque rendu.
+    private func cachedByRevision<Value>(_ cache: inout [UUID: (revision: Int, value: Value)], _ key: UUID, _ read: () -> Value) -> Value {
+        let current = revision
+        if let cached = cache[key], cached.revision == current { return cached.value }
+        let value = read()
+        cache[key] = (current, value)
+        return value
     }
 
     /// Cartes du schéma placées à la main dans un projet (identifiant du nœud → coin haut gauche).
@@ -586,9 +629,9 @@ final class FoldingTable {
     // MARK: - Demandes de fusion
 
     func requests(of sheet: Sheet) -> [InterlockRequest] {
-        _ = revision
-        return (try? origamist?.requests(in: sheet)) ?? []
+        cachedByRevision(&requestsCache, sheet.id) { (try? origamist?.requests(in: sheet)) ?? [] }
     }
+    @ObservationIgnored private var requestsCache: [UUID: (revision: Int, value: [InterlockRequest])] = [:]
 
     func openRequestCount(of sheet: Sheet) -> Int {
         requests(of: sheet).filter { $0.status == .open }.count

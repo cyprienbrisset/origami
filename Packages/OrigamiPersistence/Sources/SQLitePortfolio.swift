@@ -47,6 +47,12 @@ public final class SQLitePortfolio: Portfolio {
         }
     }
 
+    /// Change chaque fois qu'une autre connexion (CLI, serveur MCP, autre app) a écrit dans le
+    /// catalogue ; les écritures de cette connexion ne le changent pas. Lecture sans coût notable.
+    public func dataVersion() throws -> Int {
+        try db.query("PRAGMA data_version") { Int($0.integer(0)) }.first ?? 0
+    }
+
     private func schemaVersionOnDisk() throws -> Int {
         try db.query("PRAGMA user_version") { Int($0.integer(0)) }.first ?? 0
     }

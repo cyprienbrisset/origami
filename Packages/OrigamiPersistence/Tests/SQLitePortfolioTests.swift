@@ -253,3 +253,14 @@ private final class Failures: @unchecked Sendable {
     func add(_ failure: String) { lock.withLock { list.append(failure) } }
     var all: [String] { lock.withLock { list } }
 }
+
+/// L'app recharge son catalogue quand un autre processus (CLI, agent par MCP) y écrit.
+@Test func dataVersionReportsOtherWritersOnly() throws {
+    let path = temporaryPath()
+    let app = try SQLitePortfolio(path: path)
+    let before = try app.dataVersion()
+    _ = try Origamist(portfolio: app, actor: "app").createSheet(named: "mine", kind: .full)
+    #expect(try app.dataVersion() == before)
+    _ = try Origamist(portfolio: try SQLitePortfolio(path: path), actor: "agent:x").createSheet(named: "theirs", kind: .full)
+    #expect(try app.dataVersion() != before)
+}

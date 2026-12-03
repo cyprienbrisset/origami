@@ -16,6 +16,7 @@ struct GraphView: View {
     /// Carte en cours de déplacement et son décalage (les liens la suivent en direct).
     @State private var dragging: String?
     @State private var dragOffset: CGSize = .zero
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// Zoom choisi (nil : le schéma s'ajuste à la fenêtre) et zoom au début d'un pincement.
     @State private var zoom: CGFloat?
     @State private var pinchStart: CGFloat?
@@ -225,7 +226,8 @@ struct GraphView: View {
                 // le débit monte ; un appel réel absent de la configuration est tracé en pointillés.
                 let live = traffic.filter { $0.value.bytesPerSecond > 0 || $0.value.opened > 0 }
                 if !live.isEmpty {
-                    TimelineView(.animation(minimumInterval: 1.0 / 30)) { timeline in
+                    // « Réduire les animations » : les points restent immobiles (le pointillé des appels non déclarés reste).
+                    TimelineView(.animation(minimumInterval: 1.0 / 30, paused: reduceMotion)) { timeline in
                         Canvas { context, _ in
                             let time = timeline.date.timeIntervalSinceReferenceDate
                             for (link, activity) in live {

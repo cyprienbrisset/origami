@@ -120,15 +120,32 @@ private struct RequestDetail: View {
     @State private var choices: [String: MendChoice] = [:]
     @State private var draft = ""
     @State private var merging = false
+    /// Plans de fusion et vérifications : trois fusions à trois voies et des lectures du catalogue,
+    /// recalculées quand la demande, les résolutions ou le catalogue changent, pas à chaque frappe
+    /// dans le message.
+    @State private var analysis = Analysis()
+
+    struct Analysis {
+        var plan: Result<InterlockPlan, Error>?
+        var bare: InterlockPlan?
+        var checks: [RequestCheck] = []
+    }
+
+    private struct AnalysisKey: Equatable {
+        let request: InterlockRequest.ID
+        let status: InterlockRequest.Status
+        let choices: [String: MendChoice]
+        let revision: Int
+    }
 
     var body: some View {
         let names = table.flapNames(of: request)
         let paper = request.status.paper
         let mends = choices.compactMapValues(\.mend)
-        let plan = request.status == .open ? table.plan(of: request, mends: mends) : nil
-        let bare = request.status == .open ? try? table.plan(of: request, mends: [:]).get() : nil
+        let plan = analysis.plan
+        let bare = analysis.bare
         let unresolved = (try? plan?.get())?.result.tears ?? []
-        let checks = table.checks(of: request)
+        let checks = analysis.checks
 
         ScrollView {
                 VStack(alignment: .leading, spacing: 22) {
@@ -262,6 +279,12 @@ private struct RequestDetail: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
         .background(Kami.board)
+        .onChange(of: AnalysisKey(request: request.id, status: request.status, choices: choices, revision: table.revision), initial: true) {
+            let open = request.status == .open
+            analysis = Analysis(plan: open ? table.plan(of: request, mends: choices.compactMapValues(\.mend)) : nil,
+                                bare: open ? try? table.plan(of: request, mends: [:]).get() : nil,
+                                checks: table.checks(of: request))
+        }
     }
 }
 

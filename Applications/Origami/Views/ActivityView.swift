@@ -15,9 +15,18 @@ struct ActivityView: View {
 
     @State private var who: Who = .all
     @State private var search = ""
+    /// Journal et vérification de la chaîne (tous projets, SHA-256 de chaque évènement) : relus quand
+    /// le catalogue change, pas à chaque frappe dans la recherche.
+    @State private var journal: [AuditEvent] = []
+    @State private var intact: Bool?
+
+    private struct JournalKey: Equatable {
+        let sheet: UUID?
+        let revision: Int
+    }
 
     var body: some View {
-        let events = filtered(table.auditEvents)
+        let events = filtered(journal)
         VStack(spacing: 0) {
             HStack(spacing: 12) {
                 Picker("", selection: $who) {
@@ -30,7 +39,7 @@ struct ActivityView: View {
                     .textFieldStyle(.roundedBorder)
                     .frame(maxWidth: 280)
                 Spacer()
-                ChainBadge(intact: table.auditChainIntact)
+                ChainBadge(intact: intact)
             }
             .padding(.horizontal, 20)
             .padding(.vertical, 12)
@@ -53,6 +62,10 @@ struct ActivityView: View {
             }
         }
         .background(Kami.board)
+        .onChange(of: JournalKey(sheet: table.selectedSheet?.id, revision: table.revision), initial: true) {
+            journal = table.auditEvents
+            intact = table.auditChainIntact
+        }
     }
 
     private var branchNames: [String: String] {
