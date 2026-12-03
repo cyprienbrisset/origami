@@ -251,6 +251,39 @@ private struct DeniedStore: SecretStore {
     }
 }
 
+@Test func sandboxPortsMoveAndLocalAddressesFollow() {
+    // keycloak publié sur 8080, le front sur 3004 (port 3000 du conteneur) ; le bac à sable prend 50001 et 50002.
+    let original = CreasePattern(kind: .full, facets: [
+        Facet(kind: .container, name: "keycloak", spec: .object(["image": .string("kc:1"), "ports": .array([.string("8080:8080/tcp"), .string("9000")])])),
+        Facet(kind: .container, name: "front", spec: .object([
+            "image": .string("front:1"), "ports": .array([.string("127.0.0.1:3004:3000/tcp")]),
+            "env": .object([
+                "KEYCLOAK_PUBLIC_URL": .string("http://localhost:8080"),
+                "KEYCLOAK_URL": .string("http://keycloak:8080"),
+                "REDIRECT_URIS": .string("http://localhost:3004/*,http://127.0.0.1:3004/login"),
+                "OTHER": .string("http://localhost:80801,http://localhost:5432"),
+                "PASSWORD": .string("secret:db-password"),
+            ]),
+        ])),
+    ])
+    var next = 50000
+    let moved = Sandboxes.relocate(original, port: { next += 1; return next })
+    let byName = Dictionary(uniqueKeysWithValues: moved.facets.map { ($0.name, $0.spec.objectValue!) })
+    let keycloak = byName["keycloak"]!, front = byName["front"]!
+    let kc = keycloak["ports"]?.arrayValue?.first?.stringValue?.hasPrefix("50001") == true ? 50001 : 50002
+    let web = kc == 50001 ? 50002 : 50001
+    #expect(keycloak["ports"] == .array([.string("\(kc):8080/tcp"), .string("9000/tcp")]))
+    #expect(front["ports"] == .array([.string("127.0.0.1:\(web):3000/tcp")]))
+    let env = front["env"]!.objectValue!
+    #expect(env["KEYCLOAK_PUBLIC_URL"] == .string("http://localhost:\(kc)"))
+    // Adresse interne au réseau du bac à sable : inchangée.
+    #expect(env["KEYCLOAK_URL"] == .string("http://keycloak:8080"))
+    #expect(env["REDIRECT_URIS"] == .string("http://localhost:\(web)/*,http://127.0.0.1:\(web)/login"))
+    // Un port qui n'est pas publié par la configuration, ou un autre nombre : inchangé.
+    #expect(env["OTHER"] == .string("http://localhost:80801,http://localhost:5432"))
+    #expect(env["PASSWORD"] == .string("secret:db-password"))
+}
+
 @Test func aPartialSandboxNeedsOnlyItsOwnSecrets() async throws {
     let engine = FakeEngine()
     let sandboxes = Sandboxes(engine: engine, vault: temporaryVault())

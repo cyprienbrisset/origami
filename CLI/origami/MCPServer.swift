@@ -648,7 +648,18 @@ final class MCPServer {
                 throw ToolError("conteneur introuvable : \(wanted)")
             }
             let lines = try await engine.logs(container: container.id, tail: (try? arguments.integer("tail")) ?? 100)
-            let secrets = try knownSecretValues()
+            // Bac à sable isolé : aucune valeur du trousseau n'y est entrée ; on masque ses secrets générés, sans lire le trousseau.
+            let secrets: Set<String>
+            if container.labels["dev.origami.sandbox.isolated"] == "1", let id = container.labels["dev.origami.sheet"] {
+                let sandboxes = Sandboxes(engine: engine, desk: SocketWorkshopDesk.standard())
+                do {
+                    secrets = try await SandboxSupport.secretValues(engine, try await SandboxSupport.locate(origamist, sandboxes, id))
+                } catch let problem as SandboxProblem {
+                    throw ToolError(SandboxSupport.failure(problem).description)
+                }
+            } else {
+                secrets = try knownSecretValues()
+            }
             return .array(lines.map {
                 .object(["stream": .string($0.stream == .stderr ? "stderr" : "stdout"), "text": .string(Trial.scrub($0.text, values: secrets))])
             })

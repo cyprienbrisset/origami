@@ -18,7 +18,7 @@ Bac à sable F32C9C9B-DA2D-493F-A685-908B5ED32C80  shop @ feature/checkout
 | Propriété | Comment |
 |---|---|
 | Isolation | Réseau propre et volumes neufs : aucune donnée de vos branches n'est lue ni modifiée |
-| Pas de collision de ports | Chaque port déclaré est publié sur un port libre choisi par le moteur ; les ports canoniques (`8080`) restent à la branche active |
+| Pas de collision de ports | Chaque port déclaré est publié sur un port libre du Mac, et les variables `localhost:<port>` suivent ; les ports canoniques (`8080`) restent à la branche active |
 | Parallélisme | Autant de bacs à sable que nécessaire, chacun avec son identifiant |
 | Fidélité | Même configuration que la référence demandée, secrets compris (lus dans le trousseau, ou générés avec `--dev-secrets`) |
 | Nettoyage complet | `down` supprime conteneurs, réseau et volumes ; `down --all` supprime tout |
@@ -217,7 +217,7 @@ export DOCKER_HOST=unix://$HOME/.origami/run/docker.sock
 docker ps --filter label=dev.origami.sandbox=1
 ```
 
-Les ports sont publiés avec un port hôte vide, ce qui laisse Docker choisir un port libre ; le moteur le relaie ensuite sur `localhost` du Mac comme tout port publié (voir [Ports et réseau](/engine/networking)).
+Origami choisit d'avance un port libre du Mac pour chaque port d'hôte déclaré ; le moteur le relaie ensuite sur `localhost` du Mac comme tout port publié (voir [Ports et réseau](/engine/networking)). Les variables qui désignent un port publié de la configuration par `localhost:<port>` ou `127.0.0.1:<port>` sont réécrites avec le port du bac à sable : dans wakastart, `KEYCLOAK_PUBLIC_URL=http://localhost:8080` devient `http://localhost:55517` et `KEYCLOAK_CLIENT_REDIRECT_URIS=http://localhost:3004/*` devient `http://localhost:55521/*`. Le navigateur est donc renvoyé vers le Keycloak du bac à sable, qui accepte son front. Les adresses internes (`http://keycloak:8080`) ne changent pas. Seuls les ports des services présents dans le bac à sable sont déplacés : avec `only`, une adresse vers un service écarté garde son port d'origine.
 
 ## Bac à sable ou essai d'exécution
 

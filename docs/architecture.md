@@ -186,7 +186,7 @@ Sans Compose, `FiberReader` lit les manifestes (`package.json`, `pyproject.toml`
 
 Avec `--with-data`, l'essai part d'instantanés des volumes de la branche cible en marche (`seeds`), à condition que la configuration essayée soit **identique** à la configuration admise (chaque face, quel que soit son type, avec même identité, type, nom, spécification et dépendances, aucune face retirée) : tous les services d'un essai partagent le réseau des bases copiées, et un service, un réseau ou un volume nouveau pourrait lire puis faire sortir ces données. Sinon, l'essai se fait sur des volumes neufs et son détail l'indique. Les bacs à sable appliquent la même règle (`--with-data <branche>`, refus en cas de différence) ; les agents MCP n'y ont pas accès.
 
-`Sandboxes` reprend le même mécanisme, mais garde l'environnement en marche avec une politique de ports `ephemeral` : chaque port déclaré est publié sur un port libre choisi par Docker, et `SandboxInfo` renvoie les URL. Les étiquettes `dev.origami.sandbox`, `.project` et `.ref` permettent de les lister et de les supprimer.
+`Sandboxes` reprend le même mécanisme, mais garde l'environnement en marche sur des ports libres : `Sandboxes.relocate` choisit d'avance un port libre du Mac pour chaque port d'hôte déclaré, et réécrit les variables qui désignent `localhost:<port>` ou `127.0.0.1:<port>` d'un port publié de la configuration (URL publique de Keycloak, adresse du front autorisée en redirection, CORS). `SandboxInfo` renvoie les URL. Les étiquettes `dev.origami.sandbox`, `.project` et `.ref` permettent de les lister et de les supprimer.
 
 ## Moteur et VM
 

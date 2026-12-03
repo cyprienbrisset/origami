@@ -217,11 +217,14 @@ public struct Sandboxes: Sendable {
         let recorder = RecordingSecretStore(own ?? secrets)
         let id = UUID()
         let flap = UUID()
+        // Ports libres choisis d'avance, et adresses `localhost:<port>` des variables réécrites en conséquence :
+        // l'URL publique de Keycloak, l'adresse du front autorisée en redirection suivent le bac à sable.
+        let relocated = Self.relocate(pattern, port: Self.portPicker())
         let plan: PressPlan
         do {
             plan = try PressPlan.make(
                 project: project, sheetID: id, flaps: [flap: "sandbox-\(id.uuidString.prefix(6).lowercased())"],
-                active: nil, patterns: [flap: pattern], secrets: recorder, ports: .ephemeral,
+                active: flap, patterns: [flap: relocated], secrets: recorder, ports: .canonical,
                 labels: [Self.label: "1", Self.projectLabel: project, Self.refLabel: ref]
                     .merging(agent.map { [Self.agentLabel: String($0.prefix(128))] } ?? [:]) { $1 }
                     .merging(options.isolated ? [Self.isolatedLabel: "1"] : [:]) { $1 },
@@ -336,6 +339,77 @@ public struct Sandboxes: Sendable {
             default: return true
             }
         })
+    }
+
+    // MARK: Ports
+
+    /// Port libre du Mac sur la boucle locale (choisi par le système, puis relâché), distinct de ceux déjà pris.
+    static func portPicker() -> () -> Int? {
+        var taken = Set<Int>()
+        return {
+            for _ in 0..<20 {
+                guard let port = freeLoopbackPort() else { return nil }
+                if taken.insert(port).inserted { return port }
+            }
+            return nil
+        }
+    }
+
+    static func freeLoopbackPort() -> Int? {
+        let descriptor = socket(AF_INET, SOCK_STREAM, 0)
+        guard descriptor >= 0 else { return nil }
+        defer { close(descriptor) }
+        var address = sockaddr_in()
+        address.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
+        address.sin_family = sa_family_t(AF_INET)
+        address.sin_addr.s_addr = inet_addr("127.0.0.1")
+        address.sin_port = 0
+        var length = socklen_t(MemoryLayout<sockaddr_in>.size)
+        let bound = withUnsafeMutablePointer(to: &address) { pointer in
+            pointer.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                bind(descriptor, $0, length) == 0 && getsockname(descriptor, $0, &length) == 0
+            }
+        }
+        return bound ? Int(UInt16(bigEndian: address.sin_port)) : nil
+    }
+
+    /// Ports publiés déplacés sur des ports libres (`port`), et variables réécrites : `localhost:8080` ou
+    /// `127.0.0.1:8080` désignant un port publié de la configuration deviennent le port du bac à sable.
+    /// Un port sans port d'hôte reste au choix du moteur ; si aucun port libre n'est trouvé, idem.
+    static func relocate(_ pattern: CreasePattern, port: () -> Int?) -> CreasePattern {
+        var moves: [Int: Int] = [:]
+        var facets = pattern.facets
+        for index in facets.indices where facets[index].kind == .container {
+            guard var spec = facets[index].spec.objectValue, let ports = spec["ports"]?.arrayValue else { continue }
+            spec["ports"] = .array(ports.flatMap { value -> [JSONValue] in
+                guard let tabs = PortTab.parse(value) else { return [value] }
+                return tabs.map { tab in
+                    guard let host = tab.host else { return .string("\(tab.container)/\(tab.proto)") }
+                    let moved = moves[host] ?? port()
+                    if let moved { moves[host] = moved }
+                    let address = tab.bindAddress.map { $0.contains(":") ? "[\($0)]:" : "\($0):" } ?? ""
+                    return .string("\(address)\(moved.map(String.init) ?? ""):\(tab.container)/\(tab.proto)")
+                }
+            })
+            facets[index].spec = .object(spec)
+        }
+        guard !moves.isEmpty, let expression = try? NSRegularExpression(pattern: #"\b(localhost|127\.0\.0\.1):([0-9]{1,5})(?![0-9])"#) else {
+            return CreasePattern(kind: pattern.kind, facets: facets)
+        }
+        func rewrite(_ text: String) -> String {
+            let result = NSMutableString(string: text)
+            for match in expression.matches(in: text, range: NSRange(location: 0, length: result.length)).reversed() {
+                guard let old = Int(result.substring(with: match.range(at: 2))), let new = moves[old] else { continue }
+                result.replaceCharacters(in: match.range(at: 2), with: String(new))
+            }
+            return result as String
+        }
+        for index in facets.indices where facets[index].kind == .container {
+            guard var spec = facets[index].spec.objectValue, let env = spec["env"]?.objectValue else { continue }
+            spec["env"] = .object(env.mapValues { value in value.stringValue.map { .string(rewrite($0)) } ?? value })
+            facets[index].spec = .object(spec)
+        }
+        return CreasePattern(kind: pattern.kind, facets: facets)
     }
 
     // MARK: Vérification

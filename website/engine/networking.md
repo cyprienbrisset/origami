@@ -58,7 +58,7 @@ Arrêtez le service du Mac, ou publiez le conteneur sur un autre port (`"ports":
 |---|---|
 | Branche active | ports canoniques de la configuration (`8080:80` → `localhost:8080`) |
 | Autres branches en marche | aucun : elles tournent sans collision |
-| Bac à sable | chaque port déclaré sur un port libre choisi par Docker ; l'URL est renvoyée |
+| Bac à sable | chaque port déclaré sur un port libre du Mac, choisi à la création ; les variables `localhost:<port>` suivent ; l'URL est renvoyée |
 | Essai d'exécution | aucun |
 
 Changer de branche active puis relancer `origami up` déplace les ports canoniques vers la nouvelle branche.

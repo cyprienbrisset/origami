@@ -109,7 +109,7 @@ L'image est tirée par le moteur au premier démarrage. Changer d'image change l
 - Un port seul (`"3000"` ou `3000`) est publié, comme dans Compose, sur un port libre de l'hôte.
 - Une adresse d'écoute précise (`127.0.0.1:…`, `[::1]:…`, validée) garde le port dans la VM : il n'est pas relayé sur le Mac. `0.0.0.0`, `::` et leurs variantes valent « toutes les interfaces ». Un même port du conteneur publié sur deux adresses différentes est refusé.
 - Seule la **branche active** publie ses ports canoniques sur le Mac. Les autres branches en marche tournent sans publier de port, pour éviter les collisions.
-- Dans un [bac à sable](/ai/sandboxes), chaque port déclaré est publié sur un port libre choisi par le moteur, et l'URL est renvoyée.
+- Dans un [bac à sable](/ai/sandboxes), chaque port déclaré est publié sur un port libre du Mac, les variables qui désignent `localhost:<port>` suivent, et l'URL est renvoyée.
 
 Le relais vers le Mac est décrit dans [Ports et réseau](/engine/networking).
 

@@ -19,7 +19,7 @@ Origami donne à un agent IA ou à un script de test un environnement complet, i
 | Propriété | Comment |
 |---|---|
 | Isolation | Réseau propre et volumes neufs : aucune donnée de la branche de l'utilisateur n'est lue ni modifiée |
-| Pas de collision de ports | Chaque port déclaré est publié sur un port libre choisi par le moteur, et l'URL est renvoyée |
+| Pas de collision de ports | Chaque port déclaré est publié sur un port libre du Mac, les variables `localhost:<port>` sont réécrites en conséquence, et l'URL est renvoyée |
 | Parallélisme | Autant de bacs à sable que nécessaire, chacun avec son identifiant |
 | Fidélité | Même configuration que la référence demandée, secrets compris (lus dans le trousseau) |
 | Nettoyage complet | `down` supprime conteneurs, réseau et volumes ; `down --all` supprime tout |

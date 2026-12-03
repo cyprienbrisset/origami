@@ -370,7 +370,7 @@ Ici `urls` est un **tableau** d'adresses joignables depuis le Mac.
 
 ### logs {#logs}
 
-Dernières lignes du journal d'un conteneur, expurgées des valeurs secrètes connues.
+Dernières lignes du journal d'un conteneur, expurgées des valeurs secrètes connues. Pour un conteneur d'un bac à sable isolé (`devSecrets: true`), ce sont les secrets générés pour lui, sans lecture du trousseau ; pour tout autre conteneur, les secrets du trousseau de chaque projet.
 
 | Argument | Type | Obligatoire | Défaut | Rôle |
 |---|---|---|---|---|

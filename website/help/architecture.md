@@ -134,7 +134,7 @@ Les configurations ne contiennent que des noms (`secret:db-password`). `PressPla
 
 `Trial` démarre une configuration sous une étiquette de projet unique, ce qui isole complètement réseau, volumes et noms. Aucun port n'y est publié. L'essai réussit quand tous les services sont en marche et en bonne santé pendant 10 s, puis tout est supprimé. Il refuse les montages du Mac et les secrets absents de la branche cible, et expurge les valeurs secrètes du détail qu'il conserve.
 
-`Sandboxes` reprend le même mécanisme, mais garde l'environnement en marche avec une politique de ports `ephemeral` : chaque port déclaré est publié sur un port libre choisi par Docker, et `SandboxInfo` renvoie les URL. Les étiquettes `dev.origami.sandbox`, `.project` et `.ref` permettent de les lister et de les supprimer.
+`Sandboxes` reprend le même mécanisme, mais garde l'environnement en marche sur des ports libres : `Sandboxes.relocate` choisit d'avance un port libre du Mac pour chaque port d'hôte déclaré, et réécrit les variables qui désignent `localhost:<port>` ou `127.0.0.1:<port>` d'un port publié de la configuration (URL publique de Keycloak, adresse du front autorisée en redirection, CORS). `SandboxInfo` renvoie les URL. Les étiquettes `dev.origami.sandbox`, `.project` et `.ref` permettent de les lister et de les supprimer.
 
 ## Moteur et VM
 
