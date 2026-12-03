@@ -103,7 +103,7 @@ public struct FlapLedger: Codable, Sendable, Hashable {
     }
 
     public static var path: String {
-        FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".origami/run/branches.json").path
+        EngineLocator.root.appendingPathComponent("run/branches.json").path
     }
 
     /// Dernier relevé s'il est récent (le moteur peut s'être arrêté sans nettoyer).

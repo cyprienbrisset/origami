@@ -65,8 +65,16 @@ if ! mountpoint -q /var/lib/origami; then
     fi
     mount -o noatime /dev/vda /var/lib/origami || log "montage du disque impossible"
 fi
-mkdir -p /var/lib/origami/docker /var/lib/docker
-mount --bind /var/lib/origami/docker /var/lib/docker
+# Sans disque, Docker écrirait en mémoire : images et conteneurs sembleraient perdus, puis le seraient
+# vraiment à l'arrêt. dockerd.sh refuse de démarrer tant que ce marqueur existe.
+mkdir -p /run/origami
+if mountpoint -q /var/lib/origami; then
+    mkdir -p /var/lib/origami/docker /var/lib/docker
+    mount --bind /var/lib/origami/docker /var/lib/docker
+else
+    log "ÉCHEC : disque de données non monté, Docker ne démarre pas (voir la console de la VM)"
+    echo "disque de données" > /run/origami/disk-failed
+fi
 # Restes de l'ancien système invité (image et cache de paquets construits au premier démarrage).
 rm -rf /var/lib/origami/rootfs-*.sqfs /var/lib/origami/rootfs-*.tmp /var/lib/origami/apk-cache
 
@@ -87,8 +95,13 @@ if [ -b /dev/vdb ]; then
         mkfs.btrfs -q -L origami-volumes /dev/vdb || log "formatage btrfs impossible"
     fi
     if blkid /dev/vdb 2>/dev/null | grep -q 'TYPE="btrfs"'; then
-        mount -t btrfs -o noatime /dev/vdb /var/lib/origami/volumes || log "montage du disque des volumes impossible"
-        chmod 700 /var/lib/origami/volumes
+        if mount -t btrfs -o noatime /dev/vdb /var/lib/origami/volumes; then
+            chmod 700 /var/lib/origami/volumes
+        else
+            # Les volumes seraient recréés vides sur le disque principal : on n'y touche pas.
+            log "ÉCHEC : disque des volumes non monté, Docker ne démarre pas (voir la console de la VM)"
+            echo "disque des volumes" > /run/origami/disk-failed
+        fi
     else
         log "disque des volumes ignoré : il n'est pas en btrfs"
     fi

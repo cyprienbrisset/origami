@@ -200,8 +200,10 @@ Sorties : `~/.origami/guest/vmlinuz` (≈ 12 Mo), `~/.origami/guest/rootfs.img` 
 
 | Service | Rôle |
 |---|---|
-| `boot.sh` | réseau (DHCP), disque de données ext4 (formaté au premier démarrage), disque des volumes btrfs (`/dev/vdb`, formaté s'il est vierge, monté sur `/var/lib/origami/volumes`), partage virtiofs du dossier personnel, KSM |
-| `dockerd.sh` | Docker, avec `origami-runc` comme runtime par défaut en mémoire dense |
+| `origami-init` | premier processus : surcouche en mémoire sur la racine squashfs, vérification (`e2fsck -p`) et montage du disque de données |
+| `boot.sh` | réseau (DHCP), disque de données ext4 (formaté au premier démarrage ; s'il ne se monte pas, ni lui ni le disque des volumes ne sont remplacés par la mémoire : `/run/origami/disk-failed` empêche Docker de démarrer), disque des volumes btrfs (`/dev/vdb`, formaté s'il est vierge, monté sur `/var/lib/origami/volumes`), partage virtiofs du dossier personnel, KSM |
+| `dockerd.sh` | Docker, avec `origami-runc` comme runtime par défaut en mémoire dense, `--shutdown-timeout=10` |
+| `shutdown.sh` | arrêt : SIGTERM à dockerd, attente jusqu'à 20 s, démontage des disques (l'hôte accorde 30 s) |
 | `relay.sh` | API Docker exposée sur vsock 2375 |
 | `forward.sh` | relais des ports publiés sur vsock 2378 |
 | `control.sh` | vsock 2377 : une connexion demande l'arrêt propre |
@@ -215,7 +217,9 @@ Sorties : `~/.origami/guest/vmlinuz` (≈ 12 Mo), `~/.origami/guest/rootfs.img` 
 
 - `SocketRelay` publie `~/.origami/run/docker.sock` (droits 600). Chaque client reçoit sa propre connexion vsock vers le port 2375.
 - `PortForwarder` surveille les ports publiés par les conteneurs et ouvre, pour chacun, une écoute sur `127.0.0.1` **et** `::1`, jamais sur le réseau local. Chaque connexion traverse vsock (port 2378, en-tête `<port>\n`) vers `127.0.0.1:<port>` dans la VM, ce qui évite toute permission « réseau local » de macOS. Un port déjà occupé sur le Mac n'est pas relayé, et c'est signalé.
-- L'arrêt (Ctrl-C, SIGTERM, ou depuis l'app) passe par vsock 2377 : les conteneurs s'arrêtent proprement et le disque est démonté.
+- L'arrêt (Ctrl-C, SIGTERM, SIGHUP, ou depuis l'app) passe par vsock 2377 : les conteneurs s'arrêtent proprement et le disque est démonté.
+- Un verrou exclusif (`flock` sur `run/engine.lock`) interdit un second moteur sur le même dossier : deux VM sur les mêmes disques les corrompraient.
+- L'horloge de l'invité est réglée sur celle du Mac au démarrage puis toutes les 30 s (`clock set`), ce qui rattrape la veille. Les fichiers d'état (`memory.json`, `branches.json`) suivent `ORIGAMI_ENGINE_ROOT`.
 
 ### Pliage profond (mémoire et CPU des branches)
 
@@ -260,6 +264,7 @@ Agent Go (`Guest/guestd/`), sur vsock 2380, relayé sur `~/.origami/run/guestd.s
 | `ksm stat` | `{run, pagesShared, pagesSharing, pagesUnshared, pagesVolatile, pagesScanned, fullScans, pagesToScan, sleepMillisecs, generalProfit}` |
 | `traffic flows` | connexions TCP de la VM (`conntrack -L`, comptage des octets activé par `boot.sh`) : `[{src, dst, sport, dport, bytes, state}]`, 2 000 au plus ; l'app (`TrafficWatch`, `TrafficMeter`) en tire le débit de chaque liaison entre services |
 | `zram stat` | `{enabled, disksize, algorithm, origDataSize, comprDataSize, memUsedTotal}` |
+| `clock set <ns>` | règle l'horloge de l'invité sur l'heure du Mac (nanosecondes depuis 1970) au-delà de 0,5 s d'écart → `{offsetMs, adjusted}` ; le moteur l'appelle au démarrage puis toutes les 30 s (veille) |
 | `subvolume create <nom>` | `btrfs subvolume create` → `{name, path}` |
 | `subvolume snapshot <source> <dest> [readonly]` | `btrfs subvolume snapshot [-r]` ; la destination ne doit pas exister → `{name, path, readonly}` |
 | `subvolume delete <nom>` | `btrfs subvolume delete` → `{name}` |

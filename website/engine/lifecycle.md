@@ -28,13 +28,16 @@ Le moteur démarre la VM, relaie l'API Docker et les ports, puis attend un signa
 
 Au démarrage, le moteur :
 
-1. installe ou met à jour le système invité embarqué dans l'app (`~/.origami/guest`), puis lit (ou crée) `~/.origami/engine.json` et le valide ;
-2. prépare les disques creux (données et volumes) et le journal de console ;
-3. démarre la VM et attend qu'elle tourne ;
-4. publie `~/.origami/run/docker.sock` et écrit son PID dans `~/.origami/run/engine.pid` ;
-5. lance le relais des ports et le relevé mémoire.
+1. prend un verrou exclusif sur son dossier (`~/.origami/run/engine.lock`) : un second moteur sur les mêmes disques les corromprait, il s'arrête donc aussitôt (`Un moteur Origami tourne déjà sur ~/.origami (PID …)`) ;
+2. installe ou met à jour le système invité embarqué dans l'app (`~/.origami/guest`), puis lit (ou crée) `~/.origami/engine.json` et le valide ;
+3. prépare les disques creux (données et volumes) et le journal de console ;
+4. démarre la VM et attend qu'elle tourne ;
+5. publie `~/.origami/run/docker.sock` et écrit son PID dans `~/.origami/run/engine.pid` ;
+6. lance le relais des ports, le relevé mémoire et la mise à l'heure de la VM.
 
-Le socket existe dès l'étape 4, mais Docker peut mettre un peu plus de temps à répondre : ≈ 2 s après le lancement du moteur sur un Mac Intel, premier démarrage compris (le système invité est complet, rien n'est installé dans la VM).
+La VM n'a pas de NTP et son horloge s'arrête pendant la veille du Mac : le moteur la règle sur celle du Mac au démarrage puis toutes les 30 s, dès que l'écart dépasse une demi-seconde (`horloge de la VM réglée sur celle du Mac (écart … ms)`). Après une nuit de veille, les certificats TLS, les jetons JWT et les signatures AWS restent valides.
+
+Le socket existe dès l'étape 5, mais Docker peut mettre un peu plus de temps à répondre : ≈ 2 s après le lancement du moteur sur un Mac Intel, premier démarrage compris (le système invité est complet, rien n'est installé dans la VM).
 
 ```bash
 until docker info >/dev/null 2>&1; do sleep 1; done; echo "moteur prêt"
@@ -46,12 +49,13 @@ until docker info >/dev/null 2>&1; do sleep 1; done; echo "moteur prêt"
 |---|---|
 | Terminal où tourne `origami-engine run` | Ctrl-C |
 | Autre terminal | `kill $(cat ~/.origami/run/engine.pid)` (SIGTERM) |
+| Fermeture du terminal | SIGHUP : même arrêt propre |
 | App | « Arrêter le moteur », dans le menu de l'état du moteur en haut de la barre latérale |
 
 Le moteur ferme alors les ports relayés, retire le relevé mémoire et le socket, puis ouvre une connexion sur le port vsock de contrôle (2377). L'invité lance son arrêt :
 
 1. `dockerd` reçoit SIGTERM et arrête les conteneurs (jusqu'à 10 s) ;
-2. les écritures sont synchronisées, `/var/lib/docker` et le disque de données sont démontés ;
+2. le script d'arrêt l'attend jusqu'à 20 s, synchronise les écritures, puis démonte `/var/lib/docker`, le disque des volumes et le disque de données ;
 3. la VM s'éteint.
 
 Si la VM ne s'est pas arrêtée au bout de 30 s, le moteur force l'arrêt.
@@ -101,6 +105,8 @@ origami[boot]: [0.68 s] réseau prêt
 origami[boot]: [0.69 s] prêt
 origami[dockerd]: [0.69 s] démarrage de Docker
 ```
+
+Avant de monter le disque de données, l'init le vérifie (`e2fsck -p`) : après un arrêt brutal, le journal est rejoué et ce qui est sûr est réparé (`disque de données réparé`). Un disque que `e2fsck` ne sait pas réparer seul, ou qui ne se monte pas (de même pour le disque des volumes), n'est jamais remplacé par la mémoire : Docker ne démarre pas, et la console l'indique (`ÉCHEC : disque de données non monté, Docker ne démarre pas`). Les images et les volumes restent intacts sur le disque, à réparer avant de relancer le moteur.
 
 Au premier démarrage, l'init ne trouve pas de disque de données formaté : `boot.sh` le formate (`premier démarrage : formatage du disque`), puis le disque des volumes (`premier démarrage : formatage du disque des volumes en btrfs`). Chaque ligne porte le temps écoulé depuis le démarrage du noyau.
 

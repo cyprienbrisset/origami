@@ -27,7 +27,7 @@ public struct WorkshopMemory: Codable, Hashable, Sendable {
     public var mergedBytes: Int64 { ksmSharing * pageSize }
 
     public static var path: String {
-        FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".origami/run/memory.json").path
+        EngineLocator.root.appendingPathComponent("run/memory.json").path
     }
 
     /// Dernier relevé, s'il est récent (le moteur peut s'être arrêté sans nettoyer).

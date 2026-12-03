@@ -23,6 +23,26 @@ enum Paths {
     /// Agent invité (origami-guestd), relayé comme l'API Docker : droits 600, utilisateur seul.
     static let guestSocket = root.appendingPathComponent("run/guestd.sock").path
     static let pid = root.appendingPathComponent("run/engine.pid").path
+    static let lock = root.appendingPathComponent("run/engine.lock").path
+}
+
+struct EngineLockError: Error, CustomStringConvertible {
+    let message: String
+    var description: String { message }
+}
+
+/// Un seul moteur par dossier : deux VM sur les mêmes disques les corrompraient. Le verrou est
+/// tenu tant que le processus vit (le noyau le relâche même après un plantage).
+func lockEngineRoot() throws -> Int32 {
+    try FileManager.default.createDirectory(atPath: (Paths.lock as NSString).deletingLastPathComponent, withIntermediateDirectories: true)
+    let fd = open(Paths.lock, O_RDWR | O_CREAT | O_CLOEXEC, 0o600)
+    guard fd >= 0 else { throw EngineLockError(message: "Verrou du moteur illisible : \(Paths.lock) (\(String(cString: strerror(errno))))") }
+    guard flock(fd, LOCK_EX | LOCK_NB) == 0 else {
+        close(fd)
+        let pid = (try? String(contentsOfFile: Paths.pid, encoding: .utf8))?.trimmingCharacters(in: .whitespacesAndNewlines)
+        throw EngineLockError(message: "Un moteur Origami tourne déjà sur \(Paths.root.path)\(pid.map { " (PID \($0))" } ?? "") : arrêtez-le d'abord.")
+    }
+    return fd
 }
 
 /// Charge la configuration, ou crée la configuration par défaut au premier lancement.
@@ -45,6 +65,8 @@ struct Run: AsyncParsableCommand {
     var console = false
 
     func run() async throws {
+        let lock = try lockEngineRoot()
+        defer { close(lock) }
         // Système invité embarqué dans l'app : installé ou mis à jour avant de lire la configuration.
         if let bundled = GuestInstaller.bundledGuest(executable: URL(fileURLWithPath: CommandLine.arguments[0])) {
             let target = Paths.root.appendingPathComponent("guest")
@@ -146,6 +168,18 @@ struct Run: AsyncParsableCommand {
             }
         }
 
+        // Horloge de l'invité : réglée sur celle du Mac au démarrage puis toutes les 30 s, ce qui
+        // rattrape une veille (la VM n'a pas de NTP et son horloge s'arrête avec le Mac).
+        let clock = Task {
+            let desk = SocketWorkshopDesk(socketPath: Paths.guestSocket, timeout: 10)
+            while !Task.isCancelled {
+                if let offset = try? await desk.syncClock(), abs(offset) > 500 {
+                    FileHandle.standardError.write(Data("horloge de la VM réglée sur celle du Mac (écart \(offset) ms)\n".utf8))
+                }
+                try? await Task.sleep(for: .seconds(30))
+            }
+        }
+
         // Compteurs mémoire de la VM → ~/.origami/run/memory.json (affichés par l'app et la CLI).
         let memory = Task {
             while !Task.isCancelled {
@@ -169,7 +203,8 @@ struct Run: AsyncParsableCommand {
 
         // Arrêt propre sur Ctrl-C ou SIGTERM.
         let stopped = AsyncStream<Void> { continuation in
-            for signalNumber in [SIGINT, SIGTERM] {
+            // SIGHUP : terminal fermé ; on arrête la VM proprement plutôt que d'être tué.
+            for signalNumber in [SIGINT, SIGTERM, SIGHUP] {
                 signal(signalNumber, SIG_IGN)
                 let source = DispatchSource.makeSignalSource(signal: signalNumber, queue: .main)
                 source.setEventHandler { continuation.yield() }
@@ -184,6 +219,7 @@ struct Run: AsyncParsableCommand {
 
         print("\nArrêt de l'atelier…")
         ports.cancel()
+        clock.cancel()
         memory.cancel()
         deepFold.cancel()
         unlink(WorkshopMemory.path)
