@@ -650,6 +650,25 @@ struct Assembly {
                 }
                 blanks.append(target)
             }
+            // Bases attendues par les applications (`…/credits` dans leurs exemples) : un service créé par
+            // Origami pour une seule base la crée sous ce nom ; sinon, celles qui manquent sont signalées.
+            if let variable = kit.databaseVariable {
+                let wanted = Set(blanks.flatMap { blank in
+                    blank.links.filter { $0.value == kit }.keys.compactMap { blank.linkExamples[$0].flatMap(Kit.databaseName) }
+                })
+                if target.inferred, wanted.count == 1, let name = wanted.first {
+                    target.env[variable] = name
+                    if let position = blanks.firstIndex(where: { $0.scope == target.scope && $0.name == target.name }) {
+                        blanks[position].env[variable] = name
+                    }
+                }
+                let created = target.env[variable] ?? kit.credential(.database, env: target.env)
+                let missing = wanted.subtracting([created]).sorted()
+                if !missing.isEmpty {
+                    report.warnings.append("\(finalName(target)) : bases attendues par les applications en plus de \(created) : "
+                        + missing.joined(separator: ", ") + " (créées par leurs migrations, ou à créer)")
+                }
+            }
             let host = finalName(target)
             // Mot de passe d'un Redis ou d'un Valkey : sa commande (`--requirepass`), sinon son
             // healthcheck (`valkey-cli -a …`) quand il est dans un fichier de configuration monté.
@@ -665,7 +684,9 @@ struct Assembly {
                 var filled: [String: String] = [:]
                 for (key, linked) in blanks[index].links where linked == kit {
                     // Un mot de passe lu en clair (healthcheck) n'est jamais copié : référence de secret.
-                    let url = kit.url(host: host, env: target.env, command: command)
+                    // Base et paramètres de l'exemple de l'application gardés (chacune sa base).
+                    let url = Kit.keepingDatabase(kit.url(host: host, env: target.env, command: command),
+                                                  from: kit == .redis ? nil : blanks[index].linkExamples[key])
                     filled[key] = kit != .redis || url.contains("secret:") ? url
                         : ledger.scrub(url, variable: key, owner: finalName(blanks[index]), usage: "\(finalName(blanks[index])).env.\(key)")
                 }

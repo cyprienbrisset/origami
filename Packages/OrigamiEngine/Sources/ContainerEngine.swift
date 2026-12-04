@@ -393,7 +393,10 @@ public struct DockerEngine: ContainerEngine {
             query += "&labels=\(Self.escape(String(decoding: try CanonicalJSON.encode(request.labels), as: UTF8.self)))"
         }
         if let target = request.target { query += "&target=\(Self.escape(target))" }
-        let response = try await transport.send(EngineRequest("POST", "/build?\(query)", upload: archive, contentType: "application/x-tar"))
+        var buildRequest = EngineRequest("POST", "/build?\(query)", upload: archive, contentType: "application/x-tar")
+        // Une étape peut rester longtemps sans rien écrire (pnpm install, compilation) : une heure par lecture.
+        buildRequest.readTimeout = 3600
+        let response = try await transport.send(buildRequest)
         let lines = Self.buildLog(response.body)
         guard (200..<300).contains(response.status) else {
             let message = (try? JSONDecoder().decode(MessageDTO.self, from: response.body))?.message ?? lines.error ?? "échec"

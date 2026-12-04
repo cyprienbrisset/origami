@@ -53,6 +53,9 @@ struct Blank {
     var dependsOn: [String] = []
     /// Variables à relier à un service standard (`DATABASE_URL` → postgres), remplies à l'assemblage.
     var links: [String: Kit] = [:]
+    /// Valeur d'exemple de chaque variable reliée (`DATABASE_URL=…/credits?schema=public`) : seule sa base et
+    /// ses paramètres sont repris dans l'adresse du service (voir `Kit.keepingDatabase`), jamais écrite telle quelle.
+    var linkExamples: [String: String] = [:]
     /// Variables d'hôte (`DB_HOST`) à relier au nom d'un service standard.
     var hostLinks: [String: Kit] = [:]
     /// Variables voisines d'une variable d'hôte, remplies avec les identifiants du service standard.

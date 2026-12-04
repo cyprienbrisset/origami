@@ -29,6 +29,8 @@ struct GraphView: View {
     @State private var panelDragStart: Double?
     /// Appels en direct entre services (connexions réelles relevées dans la VM).
     @State private var traffic = TrafficWatch()
+    /// Appels en direct (relevé toutes les 2 s, animation) : coûteux sur un grand projet, désactivable.
+    @AppStorage(TrafficWatch.enabledKey) private var liveTraffic = true
 
     /// Marge autour de la grille du noyau.
     static let inset = CGPoint(x: 40, y: 56)
@@ -61,7 +63,17 @@ struct GraphView: View {
                 HStack(spacing: 0) {
                     canvas(map, pattern: pattern, sheet: sheet, current: current, board: board, layout: layout,
                            shape: shape, chosen: arranged.1, free: free)
-                        .task(id: "\(sheet.id)-\(head.id)") { await traffic.run(desk: desk, sheet: sheet, pattern: pattern) }
+                        .task(id: "\(sheet.id)-\(head.id)-\(liveTraffic)") { await traffic.run(desk: desk, sheet: sheet, pattern: pattern) }
+                        .overlay(alignment: .bottomLeading) {
+                            Button { liveTraffic.toggle() } label: {
+                                Label(liveTraffic ? "Appels en direct" : "Appels en direct coupés",
+                                      systemImage: liveTraffic ? "dot.radiowaves.left.and.right" : "pause.circle")
+                                    .font(Kami.font(11))
+                            }
+                            .buttonStyle(PaperButtonStyle())
+                            .help("Relever et animer les appels entre services (toutes les 2 s). À couper si l'app ralentit sur un grand projet.")
+                            .padding(10)
+                        }
                     if proxy.size.width >= 700, let node = map.nodes.first(where: { $0.id == current }),
                        node.kind == .service || node.kind == .datastore {
                         panelHandle(maximum: proxy.size.width - 320)
@@ -224,10 +236,10 @@ struct GraphView: View {
                 .frame(width: size.width, height: size.height)
                 // Appels en direct : points qui circulent de l'appelant vers l'appelé, plus nombreux quand
                 // le débit monte ; un appel réel absent de la configuration est tracé en pointillés.
-                let live = traffic.filter { $0.value.bytesPerSecond > 0 || $0.value.opened > 0 }
+                let live = liveTraffic ? traffic.filter { $0.value.bytesPerSecond > 0 || $0.value.opened > 0 } : [:]
                 if !live.isEmpty {
                     // « Réduire les animations » : les points restent immobiles (le pointillé des appels non déclarés reste).
-                    TimelineView(.animation(minimumInterval: 1.0 / 30, paused: reduceMotion)) { timeline in
+                    TimelineView(.animation(minimumInterval: 1.0 / 15, paused: reduceMotion)) { timeline in
                         Canvas { context, _ in
                             let time = timeline.date.timeIntervalSinceReferenceDate
                             for (link, activity) in live {

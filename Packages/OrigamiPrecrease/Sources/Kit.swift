@@ -158,7 +158,7 @@ enum Kit: String, CaseIterable, Comparable, Codable, Sendable {
         case "POSTGRES", "POSTGRESQL", "PG", "PGSQL": return .postgres
         case "MYSQL", "MARIADB": return .mysql
         case "MONGO", "MONGODB": return .mongo
-        case "REDIS": return .redis
+        case "REDIS", "VALKEY", "KEYDB", "DRAGONFLY": return .redis
         case "RABBITMQ", "RABBIT", "AMQP": return .rabbitmq
         case "KAFKA": return .kafka
         case "ELASTICSEARCH", "ELASTIC", "ES": return .elasticsearch
@@ -265,6 +265,40 @@ enum Kit: String, CaseIterable, Comparable, Codable, Sendable {
             return "\(host):\(port)"
         case .elasticsearch, .opensearch, .minio:
             return "http://\(host):\(port)"
+        }
+    }
+
+    /// Adresse `url` avec la base et les paramètres de l'adresse d'exemple de l'application
+    /// (`postgres://…@localhost:5432/credits?schema=public` → `…@postgres:5432/credits?schema=public`) :
+    /// chaque application garde sa base, au lieu de celle que crée le conteneur. Sans base dans
+    /// l'exemple, `url` telle quelle.
+    static func keepingDatabase(_ url: String, from example: String?) -> String {
+        guard let example, let pattern = try? NSRegularExpression(pattern: #"^[a-zA-Z][a-zA-Z0-9+.-]*://[^/?#]+(/[^?#]+)?(\?[^#]*)?$"#),
+              let match = pattern.firstMatch(in: example, range: NSRange(example.startIndex..., in: example)) else { return url }
+        func part(_ index: Int) -> String? {
+            Range(match.range(at: index), in: example).map { String(example[$0]) }
+        }
+        let path = part(1), query = part(2)
+        guard path != nil || query != nil else { return url }
+        let base = url.split(separator: "?", maxSplits: 1).first.map(String.init) ?? url
+        let host = base.range(of: #"^[a-zA-Z][a-zA-Z0-9+.-]*://[^/?#]+"#, options: .regularExpression).map { String(base[$0]) } ?? base
+        let ownPath = String(base.dropFirst(host.count))
+        return host + (path ?? ownPath) + (query ?? "")
+    }
+
+    /// Nom de base d'une adresse d'exemple (`…:5432/credits?schema=public` → `credits`).
+    static func databaseName(in example: String) -> String? {
+        guard let range = example.range(of: #"^[a-zA-Z][a-zA-Z0-9+.-]*://[^/?#]+/([^/?#]+)"#, options: .regularExpression) else { return nil }
+        let name = example[range].split(separator: "/").last.map(String.init)
+        return name?.isEmpty == false ? name : nil
+    }
+
+    /// Variable d'environnement du service qui fixe la base créée au premier démarrage.
+    var databaseVariable: String? {
+        switch self {
+        case .postgres: "POSTGRES_DB"
+        case .mysql: "MYSQL_DATABASE"
+        default: nil
         }
     }
 

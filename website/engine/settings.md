@@ -12,7 +12,7 @@ La VM du moteur se règle dans un seul fichier JSON, `~/.origami/engine.json`. I
 
 | Onglet | Réglages |
 |---|---|
-| **Général** | apparence (encre de nuit sombre par défaut, papier clair, ou comme le système), notifications |
+| **Général** | apparence (encre de nuit sombre par défaut, papier clair, ou comme le système), appels en direct dans le schéma (à couper si l'app ralentit sur un grand projet), notifications |
 | **Machine** | processeurs, mémoire de la VM, swap compressé (zram), cache de fichiers, taille des disques (images et volumes btrfs, qui ne peuvent que grandir), écritures disque, mémoire dense |
 | **Pliage profond** | délai avant d'endormir une branche inactive (ou jamais), délai avant de mettre l'atelier entier en sommeil, ballon mémoire et sa réserve, mémoire juste suffisante, fusion guidée KSM, priorité CPU des branches de fond |
 | **Dossiers partagés** | dossiers du Mac visibles dans la VM (ajout, retrait, lecture seule) : un service qui monte un fichier hors de ces dossiers est refusé au démarrage |

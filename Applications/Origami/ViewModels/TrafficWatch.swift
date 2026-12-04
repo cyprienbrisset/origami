@@ -9,6 +9,9 @@ import OrigamiPress
 @MainActor
 @Observable
 final class TrafficWatch {
+    /// Préférence (Réglages › Général, bouton du schéma) : sans elle, rien n'est relevé ni animé.
+    static let enabledKey = "liveTraffic"
+
     /// Activité de chaque liaison (appelant → appelé), en identifiants de nœuds du schéma.
     private(set) var activity: [TrafficMeter.Link: TrafficMeter.Activity] = [:]
     @ObservationIgnored private var meter = TrafficMeter()
@@ -17,6 +20,7 @@ final class TrafficWatch {
     func run(desk: EngineDesk, sheet: Sheet, pattern: CreasePattern) async {
         meter = TrafficMeter()
         activity = [:]
+        guard UserDefaults.standard.object(forKey: Self.enabledKey) as? Bool ?? true else { return }
         var addresses: [String: String] = [:]
         var mapped = Date.distantPast
         var mappedContainers: Set<String> = []

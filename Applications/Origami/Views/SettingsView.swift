@@ -42,6 +42,7 @@ struct SettingsView: View {
     @State private var saved = EngineSettings.load()
     @State private var message: (text: String, isError: Bool)?
     @AppStorage(Notifier.enabledKey) private var notifications = true
+    @AppStorage(TrafficWatch.enabledKey) private var liveTraffic = true
     @AppStorage(Appearance.key) private var appearance: Appearance = .dark
 
     private var running: Bool {
@@ -110,6 +111,8 @@ struct SettingsView: View {
             .pickerStyle(.radioGroup)
             .labelsHidden()
         }
+        Check("Appels en direct dans le schéma", isOn: $liveTraffic,
+              help: "Relever toutes les 2 s les connexions entre services et les animer dans le schéma. Sur un grand projet, le couper allège nettement l'app.")
         Check("Notifications", isOn: $notifications,
               help: "Un service qui se met à échouer (redémarre en boucle, sort en erreur, devient malade) ou une branche endormie par le moteur : une notification macOS.")
     }

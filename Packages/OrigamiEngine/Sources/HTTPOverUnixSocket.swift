@@ -13,6 +13,9 @@ public struct EngineRequest: Sendable, Equatable {
     public var maxResponseBytes: Int?
     /// Échéance de la lecture de la réponse (nil : délai du transport par lecture seulement).
     public var deadline: Date?
+    /// Délai d'attente de chaque lecture, à la place de celui du transport (nil : celui du transport).
+    /// Une construction peut rester des minutes sans rien écrire (installation silencieuse).
+    public var readTimeout: TimeInterval?
 
     public init(_ method: String = "GET", _ path: String, body: Data? = nil, upload: URL? = nil, contentType: String? = nil) {
         self.method = method
@@ -78,6 +81,7 @@ public struct UnixSocketTransport: EngineTransport {
         defer { close(fd) }
 
         // Avec une échéance, aucune lecture ne bloque au-delà.
+        let timeout = request.readTimeout ?? timeout
         let perRead = request.deadline.map { max(1, min(timeout, $0.timeIntervalSinceNow)) } ?? timeout
         var tv = timeval(tv_sec: Int(perRead), tv_usec: 0)
         setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, socklen_t(MemoryLayout<timeval>.size))

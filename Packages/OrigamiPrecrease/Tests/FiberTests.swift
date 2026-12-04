@@ -231,6 +231,8 @@ func snapshot(_ root: String) -> [String: Date] {
     #expect(result.spec("api")["ports"] == .array(["8000:8000/tcp"]))
     #expect(result.env("api")["REDIS_URL"] == "redis://redis:6379")
     #expect(result.stack("api")?.evidence.contains("app/main.py : application FastAPI") == true)
+    // La base de l'exemple de l'application est gardée, pas celle du conteneur.
+    #expect(result.env("api")["DATABASE_URL"]?.hasSuffix("@postgres:5432/api") == true)
 }
 
 @Test func djangoReadsItsDatabaseEngineAndDbHostVariables() throws {
@@ -504,4 +506,15 @@ func snapshot(_ root: String) -> [String: Date] {
     ])
     let plain = try #require(try Precreaser.analyze([scripted.stock("web")]).inline("web"))
     #expect(plain.contains("COPY . .\nRUN npm ci\n") && !plain.contains(".origami/pulp"))
+}
+
+
+@Test func applicationsKeepTheirOwnDatabaseAndParameters() {
+    #expect(Kit.keepingDatabase("postgres://admin:secret:pw@postgres:5432/config",
+                                from: "postgresql://admin:x@localhost:5432/credits?schema=public")
+        == "postgres://admin:secret:pw@postgres:5432/credits?schema=public")
+    #expect(Kit.keepingDatabase("postgres://admin@postgres:5432/config", from: "postgresql://admin@localhost:5432")
+        == "postgres://admin@postgres:5432/config")
+    #expect(Kit.keepingDatabase("postgres://admin@postgres:5432/config", from: nil) == "postgres://admin@postgres:5432/config")
+    #expect(Kit.wantedHost(key: "VALKEY_HOST", values: Dotenv(entries: [])) == .redis)
 }

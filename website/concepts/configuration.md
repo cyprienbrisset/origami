@@ -204,6 +204,8 @@ Durées en `ms`, `s`, `m`, `h` (combinables : `1m30s`). Un service en mauvaise s
 
 Pendant la période de démarrage, Origami fait tester la santé **chaque seconde** (`StartInterval` de Docker), puis revient à `interval`. Docker, lui, attend un intervalle complet avant le premier test : une base prête en 3 s avec `interval: 10s` n'est déclarée saine qu'à 10 s, et les services qui en dépendent (`depends_on: condition: service_healthy`) attendent d'autant. Sans `startPeriod`, la période de démarrage dure `interval × retries` (5 min au plus), le temps qu'il faudrait de toute façon pour déclarer le service malade.
 
+
+`startInterval` règle la cadence des tests pendant la période de démarrage. Sans lui, Origami teste chaque seconde pour déclarer un service sain au plus tôt. Un point de santé protégé par un limiteur de débit répondrait alors `429` : déclarez une cadence plus lente (`"startInterval": "10s"`).
 ### `resources` {#resources}
 
 ```json

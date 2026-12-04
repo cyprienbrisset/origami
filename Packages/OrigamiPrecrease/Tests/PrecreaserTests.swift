@@ -564,7 +564,9 @@ func monorepo() throws -> Fixture {
     #expect(result.spec("api")["ports"] == .array(["4000:4000/tcp", "9229:9229/tcp"]))
     #expect(result.spec("worker")["ports"] == .array(["7000:7000/tcp"]))
     #expect(result.spec("api")["build"] == .object(["source": .object(["repo": "platform"]), "context": "apps/api", "dockerfile": "Dockerfile"]))
-    #expect(result.env("api")["DATABASE_URL"] == "postgres://postgres:secret:postgres-password@postgres:5432/app")
+    // La base de l'exemple de l'application, créée sous ce nom par le Postgres qu'Origami ajoute.
+    #expect(result.env("api")["DATABASE_URL"] == "postgres://postgres:secret:postgres-password@postgres:5432/mydb")
+    #expect(result.env("postgres")["POSTGRES_DB"] == "mydb")
     #expect(result.env("api")["REDIS_URL"] == "redis://redis:6379")
     #expect(result.env("api")["STRIPE_KEY"] == "secret:stripe-key")
     #expect(result.env("worker")["REDIS_URL"] == "redis://redis:6379")
@@ -645,7 +647,9 @@ func monorepo() throws -> Fixture {
     ])
     let result = try Precreaser.analyze([worker.stock("worker"), back.stock("back")])
     #expect(result.sketch.facets.filter { $0.kind == .container }.map(\.name) == ["pg", "worker"])
-    #expect(result.env("worker")["DATABASE_URL"] == "postgres://app:secret:pg-password@pg:5432/main")
+    // Sa propre base, que le Postgres du projet ne crée pas : signalée.
+    #expect(result.env("worker")["DATABASE_URL"] == "postgres://app:secret:pg-password@pg:5432/db")
+    #expect(result.report.warnings.contains { $0.hasPrefix("pg : bases attendues par les applications en plus de main : db") })
     #expect(result.facet(.container, "worker")?.dependsOn == ["container/pg"])
 }
 

@@ -45,6 +45,7 @@ enum ExampleEnvironment {
                 if role == .password { ledger.witness(variable: key, value: value) }
             } else if let kit = Kit.wanted(key: key, value: value, preferred: preferred) {
                 blank.links[key] = kit
+                blank.linkExamples[key] = value
             } else if Watermark.isSecret(key, value: value) {
                 blank.env[key] = "secret:\(ledger.register(variable: key, value: value, owner: blank.name, usage: usage))"
             } else {
@@ -73,6 +74,7 @@ enum ExampleEnvironment {
             // du projet, comme pour un dépôt sans Compose ; une autre adresse locale n'est pas reprise.
             if let kit = Kit.wanted(key: key, value: value, preferred: []) {
                 blank.links[key] = kit
+                blank.linkExamples[key] = value
                 added.append(key)
                 continue
             }

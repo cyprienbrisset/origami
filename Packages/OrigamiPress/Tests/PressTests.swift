@@ -876,3 +876,10 @@ final class FakeDesk: WorkshopDesk, @unchecked Sendable {
     #expect(Press.deferred(containers, idle: ["db", "admin"]) == ["origami-shop-main-admin"])
     #expect(Press.deferred(containers, idle: []).isEmpty)
 }
+
+@Test func aDeclaredStartIntervalIsKept() {
+    let second = 1e9
+    let declared = PressPlan.eagerStart(["Interval": .number(30 * second), "StartInterval": .number(15 * second)])
+    #expect(declared["StartInterval"] == .number(15 * second))
+    #expect(PressPlan.eagerStart(["Interval": .number(30 * second)])["StartInterval"] == .number(second))
+}

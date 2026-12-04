@@ -233,7 +233,7 @@ public struct PressPlan: Sendable {
             }
             if let check = spec["healthcheck"]?.objectValue, let test = check["test"]?.arrayValue {
                 var healthcheck: [String: JSONValue] = ["Test": .array(test)]
-                for (key, name) in [("interval", "Interval"), ("timeout", "Timeout"), ("startPeriod", "StartPeriod")] {
+                for (key, name) in [("interval", "Interval"), ("timeout", "Timeout"), ("startPeriod", "StartPeriod"), ("startInterval", "StartInterval")] {
                     if let text = check[key]?.stringValue, let nanoseconds = SpecDuration.nanoseconds(text) {
                         healthcheck[name] = .number(Double(nanoseconds))
                     }
@@ -374,7 +374,9 @@ public struct PressPlan: Sendable {
         var healthcheck = healthcheck
         let second = 1e9
         let interval = healthcheck["Interval"]?.numberValue ?? 30 * second
-        guard interval > second else { return healthcheck }
+        // Cadence de démarrage déclarée par le service (`startInterval`) : respectée, par exemple pour un
+        // point de santé protégé par un limiteur de débit (429 à une requête par seconde).
+        guard interval > second, healthcheck["StartInterval"] == nil else { return healthcheck }
         if healthcheck["StartPeriod"]?.numberValue ?? 0 <= 0 {
             let retries = healthcheck["Retries"]?.numberValue ?? 3
             healthcheck["StartPeriod"] = .number(min(interval * max(retries, 1), 300 * second))
