@@ -368,12 +368,19 @@ public struct DockerEngine: ContainerEngine {
                 try await pull(image)
             }
         }
-        if buildKit, let scope = request.cacheScope, let original,
-           let enriched = SharedCaches.enrich(original, scope: scope, tools: request.codeless ? .init()
-                : .scan(context.root, unit: request.tag.split(separator: ":").first.map(String.init) ?? request.tag)) {
-            let path = context.inlinePath
-                ?? (request.dockerfile.hasPrefix("./") ? String(request.dockerfile.dropFirst(2)) : request.dockerfile)
-            replacing[path] = Data(enriched.utf8)
+        if buildKit, let original {
+            // Frontend officiel retiré (il exigerait une session), puis caches partagés ajoutés.
+            let stripped = SharedCaches.withoutOfficialSyntax(original)
+            let base = stripped ?? original
+            let enriched = request.cacheScope.flatMap { scope in
+                SharedCaches.enrich(base, scope: scope, tools: request.codeless ? .init()
+                    : .scan(context.root, unit: request.tag.split(separator: ":").first.map(String.init) ?? request.tag))
+            }
+            if let text = enriched ?? stripped {
+                let path = context.inlinePath
+                    ?? (request.dockerfile.hasPrefix("./") ? String(request.dockerfile.dropFirst(2)) : request.dockerfile)
+                replacing[path] = Data(text.utf8)
+            }
         }
         let archive = try context.archive(replacing: replacing)
         defer { try? FileManager.default.removeItem(at: archive) }
@@ -394,6 +401,11 @@ public struct DockerEngine: ContainerEngine {
         }
         // Une erreur de construction arrive dans le flux, avec un statut 200.
         if let error = lines.error { throw EngineError.api(500, "construction de \(request.tag) : \(error)") }
+        // Réponse sans erreur lisible mais sans image (flux coupé, erreur perdue) : le dire, avec la fin du journal.
+        guard (try? await inspect(image: request.tag)) != nil else {
+            let tail = lines.log.suffix(5).joined(separator: " | ")
+            throw EngineError.api(500, "construction de \(request.tag) terminée sans image" + (tail.isEmpty ? "" : " : \(tail)"))
+        }
         return lines.log
     }
 

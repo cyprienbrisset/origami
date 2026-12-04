@@ -64,3 +64,12 @@ import Testing
     // Sans outil reconnu, une construction reste telle quelle.
     #expect(SharedCaches.enrich("FROM node\nRUN npm run build\n", scope: "shop") == nil)
 }
+
+@Test func theOfficialSyntaxDirectiveIsLeftToTheBuiltInFrontend() {
+    #expect(SharedCaches.withoutOfficialSyntax("# syntax=docker/dockerfile:1.7\nFROM node:22\n") == "FROM node:22\n")
+    #expect(SharedCaches.withoutOfficialSyntax("# escape=`\n# syntax = docker.io/docker/dockerfile:1\nFROM alpine") == "# escape=`\nFROM alpine")
+    // Frontend tiers, directive après une instruction, ou pas de directive : rien à retirer.
+    #expect(SharedCaches.withoutOfficialSyntax("# syntax=example.com/custom:1\nFROM alpine") == nil)
+    #expect(SharedCaches.withoutOfficialSyntax("FROM alpine\n# syntax=docker/dockerfile:1.7") == nil)
+    #expect(SharedCaches.withoutOfficialSyntax("FROM alpine") == nil)
+}

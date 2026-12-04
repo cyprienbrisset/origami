@@ -135,6 +135,8 @@ private final class UploadRecorder: EngineTransport, @unchecked Sendable {
     var uploadedEntries: [String] = []
 
     func send(_ request: EngineRequest) async throws -> EngineResponse {
+        // Vérification de l'image construite : elle existe.
+        if request.method == "GET" { return EngineResponse(status: 200, body: Data(#"{"Id":"sha256:abc"}"#.utf8)) }
         self.request = request
         if let upload = request.upload { uploadedEntries = try listing(upload) }
         return EngineResponse(status: 200, body: Data(body.utf8))

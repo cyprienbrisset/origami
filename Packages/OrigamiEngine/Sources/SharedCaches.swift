@@ -66,6 +66,27 @@ public enum SharedCaches {
     /// Commande de construction d'une application (`next build`, `npm run build`, `turbo run build`…).
     nonisolated(unsafe) static let buildPattern = try! Regex(#"(^|[\s;&|(/])((next|nest|turbo|nx|tsc|vite)\s+(run\s+)?build|(npm|pnpm|yarn|bun)\s+(run\s+)?build)\b"#)
 
+    /// Dockerfile sans sa directive `# syntax=` quand elle désigne le frontend officiel
+    /// (`docker/dockerfile:1.x`) ; nil sinon. BuildKit devrait télécharger cette image de frontend, ce
+    /// qu'il ne sait pas faire sans session (« no active sessions ») ; le frontend intégré au moteur
+    /// couvre ces versions (montages de cache, heredocs…).
+    public static func withoutOfficialSyntax(_ dockerfile: String) -> String? {
+        var lines = dockerfile.components(separatedBy: "\n")
+        // La directive ne vaut qu'en tête, avant toute instruction ou ligne vide.
+        for (index, line) in lines.enumerated() {
+            let trimmed = line.trimmingCharacters(in: .whitespaces)
+            guard trimmed.hasPrefix("#") else { return nil }
+            let directive = trimmed.dropFirst().trimmingCharacters(in: .whitespaces).lowercased()
+            guard directive.hasPrefix("syntax"), let equal = directive.firstIndex(of: "=") else { continue }
+            let image = directive[directive.index(after: equal)...].trimmingCharacters(in: .whitespaces)
+            let official = ["docker/dockerfile:1", "docker.io/docker/dockerfile:1"].contains { image.hasPrefix($0) }
+            guard official else { return nil }
+            lines.remove(at: index)
+            return lines.joined(separator: "\n")
+        }
+        return nil
+    }
+
     /// Images de base d'un Dockerfile (`FROM image [AS nom]`), sans les étapes internes, `scratch`
     /// ni les références qui dépendent d'un argument (`FROM node:${VERSION}`).
     public static func baseImages(_ dockerfile: String) -> [String] {
