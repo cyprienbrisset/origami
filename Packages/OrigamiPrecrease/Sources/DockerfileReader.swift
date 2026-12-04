@@ -75,6 +75,21 @@ struct DockerfileReader {
         return Array(NSOrderedSet(array: ports)) as? [String] ?? ports
     }
 
+    /// Chemins copiés depuis le contexte (`COPY`/`ADD`, hors `--from` et adresses), sans `./` ni joker.
+    static func copiedSources(_ text: String) -> [String] {
+        instructions(text).flatMap { keyword, arguments -> [String] in
+            guard keyword == "COPY" || keyword == "ADD", !arguments.contains("--from") else { return [] }
+            let words = ShellWords.split(arguments).filter { !$0.hasPrefix("--") }
+            return words.dropLast().compactMap { word in
+                var path = word
+                while path.hasPrefix("./") { path.removeFirst(2) }
+                while path.hasSuffix("/") { path.removeLast() }
+                guard !path.isEmpty, path != ".", !path.contains("*"), !path.contains("://"), !path.contains("$") else { return nil }
+                return path
+            }
+        }
+    }
+
     /// Le Dockerfile copie-t-il tout le code avant d'installer les dépendances Node ? Chaque branche
     /// réinstalle alors toutes ses dépendances, et deux branches ne partagent aucune de ces couches.
     static func installsAfterFullCopy(_ text: String) -> Bool {
@@ -116,6 +131,14 @@ struct DockerfileReader {
         let base = name ?? (folder == "." ? stock.name : (folder as NSString).lastPathComponent)
         var blank = Blank(name: base, repository: stock.name, source: file, scope: "\(stock.name):\(file)", folder: folder)
         blank.build = Blank.Build(context: folder, dockerfile: (file as NSString).lastPathComponent)
+        // Un Dockerfile rangé dans un sous-dossier (`.storybook/Dockerfile`) qui copie des fichiers de la
+        // racine du dépôt se construit depuis la racine, comme le fait son `docker build -f`.
+        if folder != ".", Self.copiedSources(String(decoding: data, as: UTF8.self)).contains(where: { source in
+            !stock.exists(folder.joined(source)) && stock.exists(source)
+        }) {
+            blank.build = Blank.Build(context: ".", dockerfile: file)
+            report.inferred.append("\(stock.name)/\(file) : construit depuis la racine du dépôt (il y copie des fichiers)")
+        }
         blank.fiber = fiber
         blank.rewritesLocalhost = true
 

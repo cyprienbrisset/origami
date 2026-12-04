@@ -407,7 +407,8 @@ public struct DockerEngine: ContainerEngine {
         // Réponse sans erreur lisible mais sans image (flux coupé, erreur perdue) : le dire, avec la fin du journal.
         guard (try? await inspect(image: request.tag)) != nil else {
             let tail = lines.log.suffix(5).joined(separator: " | ")
-            throw EngineError.api(500, "construction de \(request.tag) terminée sans image" + (tail.isEmpty ? "" : " : \(tail)"))
+            throw EngineError.api(500, "construction de \(request.tag) terminée sans image"
+                + (tail.isEmpty ? " (erreur de BuildKit : docker buildx history ls, puis docker buildx history inspect <id>)" : " : \(tail)"))
         }
         return lines.log
     }

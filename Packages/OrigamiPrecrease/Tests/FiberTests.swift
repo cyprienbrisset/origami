@@ -518,3 +518,16 @@ func snapshot(_ root: String) -> [String: Date] {
     #expect(Kit.keepingDatabase("postgres://admin@postgres:5432/config", from: nil) == "postgres://admin@postgres:5432/config")
     #expect(Kit.wantedHost(key: "VALKEY_HOST", values: Dotenv(entries: [])) == .redis)
 }
+
+@Test func aDockerfileInASubfolderThatCopiesRootFilesBuildsFromTheRoot() throws {
+    let fixture = try Fixture([
+        ".storybook/Dockerfile": "FROM node:22\nWORKDIR /app\nCOPY package.json pnpm-lock.yaml ./\nCOPY vendor/ ./vendor/\nRUN pnpm install\n",
+        "vendor/lib/package.json": "{}",
+        "package.json": "{}",
+        "pnpm-lock.yaml": "",
+    ])
+    let result = try Precreaser.analyze([fixture.stock("ui")])
+    let build = try #require(result.sketch.facets.first { $0.kind == .container }?.spec?.objectValue?["build"]?.objectValue)
+    #expect(build["context"] == .string(".") && build["dockerfile"] == .string(".storybook/Dockerfile"))
+    #expect(DockerfileReader.copiedSources("COPY --from=build /app/out ./\nCOPY ./vendor/ ./v/\nADD https://x/y z\nCOPY *.json ./") == ["vendor"])
+}
