@@ -35,7 +35,9 @@ rm -rf "$STAGE" "$RESULT" && mkdir -p "$STAGE/bin" "$RESULT" && chmod 777 "$RESU
 set -- -v origami-guest-build:/build -v "$PWD/Guest/system:/external:ro" -v "$RESULT:/out"
 if [ -n "${ORIGAMI_GUEST_CACHE:-}" ]; then
     mkdir -p "$ORIGAMI_GUEST_CACHE/dl" "$ORIGAMI_GUEST_CACHE/ccache"
-    chmod 777 "$ORIGAMI_GUEST_CACHE/dl" "$ORIGAMI_GUEST_CACHE/ccache"
+    # Toute l'arborescence : un cache restauré par la CI appartient à l'utilisateur de l'hôte, et le
+    # conteneur (uid 1000) doit écrire dans ses sous-dossiers (sinon ccache échoue, et avec lui le compilateur).
+    chmod -R a+rwX "$ORIGAMI_GUEST_CACHE/dl" "$ORIGAMI_GUEST_CACHE/ccache"
     set -- "$@" -v "$ORIGAMI_GUEST_CACHE/dl:/build/dl" -v "$ORIGAMI_GUEST_CACHE/ccache:/build/ccache"
 fi
 docker build -q -t origami/guest-builder Guest/system/builder >/dev/null
