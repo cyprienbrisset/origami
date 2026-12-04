@@ -20,7 +20,8 @@ extension ReamDesk {
     /// Clone les dépôts cités par la configuration mais pas encore liés au projet. Leur adresse suit
     /// celle des dépôts déjà liés (même hébergeur, même organisation : `…/org/ws-api.git` →
     /// `…/org/<nom>.git`) ; le clone est rangé à côté d'eux, sans hook, puis lié au projet.
-    static func cloneMissing(_ names: [String], desk: ReamDesk, origamist: Origamist, sheet: Sheet) throws -> ReamDesk {
+    /// `persist` : lier les dépôts clonés au projet (un humain) ; pour un agent, le clone ne sert qu'au bac à sable.
+    static func cloneMissing(_ names: [String], desk: ReamDesk, origamist: Origamist, sheet: Sheet, persist: Bool = true) throws -> ReamDesk {
         var reams = desk.reams
         for name in names {
             guard Naming.isValidResourceName(name) else { throw OrigamiError.invalidName("dépôt « \(name) »") }
@@ -44,7 +45,7 @@ extension ReamDesk {
             }
             reams.append(Ream(sheetID: sheet.id, name: name, path: destination, remote: url))
         }
-        try origamist.setReams(reams, for: sheet)
+        if persist { try origamist.setReams(reams, for: sheet) }
         return ReamDesk(reams: reams, cache: desk.cache, fetchMissing: desk.fetchMissing)
     }
 

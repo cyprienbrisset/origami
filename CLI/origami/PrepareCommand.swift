@@ -29,14 +29,15 @@ struct PrepareCommand: AsyncParsableCommand {
             return
         }
         let room = try Pressroom(workspace)
-        var wanted = branches
-        if reviews { wanted += Self.reviewBranches(room, quiet: quiet) }
-        if wanted.isEmpty, !reviews { wanted = [try room.origamist.activeFlap(of: room.sheet).name] }
+        var wanted = branches.map { ($0, false) }
+        // Branches d'autres personnes, pas encore relues : jamais construites avec vos secrets.
+        if reviews { wanted += Self.reviewBranches(room, quiet: quiet).map { ($0, true) } }
+        if wanted.isEmpty, !reviews { wanted = [(try room.origamist.activeFlap(of: room.sheet).name, false)] }
         var seen = Set<String>()
-        for branch in wanted where seen.insert(branch).inserted {
-            if !quiet { print(Style.bold(Style.cleanLine(branch))) }
+        for (branch, untrusted) in wanted where seen.insert(branch).inserted {
+            if !quiet { print(Style.bold(Style.cleanLine(branch)) + (untrusted ? Style.dim("  (à relire : sans secrets)") : "")) }
             do {
-                try await BuildCommand.build(room, [branch], quiet: quiet)
+                try await BuildCommand.build(room, [branch], quiet: quiet, untrusted: untrusted)
             } catch {
                 // Une branche dont les secrets manquent n'empêche pas de préparer les autres.
                 FileHandle.standardError.write(Data("origami prepare \(branch) : \(Style.cleanLine(error.localizedDescription))\n".utf8))

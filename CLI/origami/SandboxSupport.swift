@@ -72,7 +72,9 @@ enum SandboxSupport {
             // Dépôt d'un service pas encore cloné (service ajouté, nouveau dépôt) : cloné à côté des autres.
             let missing = Set(pattern.facets.compactMap { ((try? BuildRecipe(spec: $0.spec)) ?? nil)?.repository })
                 .filter { name in !desk.reams.contains { $0.name == name } }
-            if !missing.isEmpty { desk = try ReamDesk.cloneMissing(missing.sorted(), desk: desk, origamist: origamist, sheet: sheet) }
+            if !missing.isEmpty {
+                desk = try ReamDesk.cloneMissing(missing.sorted(), desk: desk, origamist: origamist, sheet: sheet, persist: !request.agent)
+            }
             var overrides: [String: SourceOverride] = [:]
             for (service, value) in request.services.sorted(by: { $0.key < $1.key }) {
                 guard let facet = pattern.facets.first(where: { $0.kind == .container && $0.name == service }),

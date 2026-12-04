@@ -41,13 +41,13 @@ struct Pressroom {
         return Dictionary(uniqueKeysWithValues: all.filter { ids.contains($0.id) }.map { ($0.id, $0.name) })
     }
 
-    func plan(for running: Set<UUID>, pinned: [UUID: Set<UUID>] = [:]) throws -> PressPlan {
+    func plan(for running: Set<UUID>, pinned: [UUID: Set<UUID>] = [:], secrets override: SecretStore? = nil) throws -> PressPlan {
         let flaps = try names(running)
         var patterns: [UUID: CreasePattern] = [:]
         for (id, name) in flaps { patterns[id] = try origamist.pattern(at: name, in: sheet) }
         let active = try origamist.activeFlap(of: sheet).id
         return try PressPlan.make(project: sheet.name, sheetID: sheet.id, flaps: flaps, active: active, patterns: patterns,
-                                  secrets: secrets, sources: sources, pinned: pinned,
+                                  secrets: override ?? secrets, sources: sources, pinned: pinned,
                                   sharedFolders: EngineLocator.sharedFolders())
     }
 
@@ -139,18 +139,25 @@ struct BuildCommand: AsyncParsableCommand {
 
     /// Construit les images des branches ; renvoie le nombre d'échecs. `quiet` : rien n'est affiché.
     @discardableResult
-    static func build(_ room: Pressroom, _ wanted: [String], quiet: Bool = false) async throws -> Int {
+    /// `untrusted` : branche que vous n'avez pas écrite (demande de relecture) : aucun secret du trousseau
+    /// n'est lu, et une image qui demande un secret à la construction n'est pas construite.
+    static func build(_ room: Pressroom, _ wanted: [String], quiet: Bool = false, untrusted: Bool = false) async throws -> Int {
         func print(_ text: String) { if !quiet { Swift.print(text) } }
-        let plan = try room.plan(for: room.ids(wanted))
-        guard !plan.builds.isEmpty else {
+        let plan = try room.plan(for: room.ids(wanted), secrets: untrusted ? BlankSecretStore() : nil)
+        // Sans secrets : une image dont un argument de construction porte un secret n'est pas construite
+        // (elle le serait avec une valeur vide, sous l'empreinte de la vraie).
+        let skipped = untrusted ? plan.builds.filter { !$0.secretValues.isEmpty } : []
+        if !skipped.isEmpty { print(Style.dim("  sans secrets : \(skipped.map(\.facetName).joined(separator: ", ")) non construite(s)")) }
+        let builds = plan.builds.filter { !skipped.contains($0) }
+        guard !builds.isEmpty else {
             print("Aucune image à construire : ces branches n'utilisent que des images publiées.")
             return 0
         }
         let engine = DockerEngine(socketPath: EngineLocator.socketPath)
-        print("Construction de \(plan.builds.count) image(s), \(Vat.shared.limit) à la fois…")
+        print("Construction de \(builds.count) image(s), \(Vat.shared.limit) à la fois…")
         let start = Date()
         let results = await withTaskGroup(of: (PressPlan.Build, Result<Bool, Error>, TimeInterval).self) { group in
-            for build in plan.builds {
+            for build in builds {
                 group.addTask {
                     let began = Date()
                     var labels = PressPlan.labels(sheet: plan.sheetID)
@@ -385,5 +392,15 @@ struct SecretCommand: ParsableCommand {
             try KeychainSecretStore().store(value, project: PressPlan.dns(sheet.name), name: name)
             print("Secret « \(name) » enregistré dans le Keychain.")
         }
+    }
+}
+
+/// Coffre qui ne connaît aucune valeur : chaque secret vaut une marque sans valeur, reconnaissable dans
+/// `Build.secretValues`. Pour préparer une branche non relue sans jamais lire le trousseau
+/// (voir `PrepareCommand --reviews`).
+struct BlankSecretStore: SecretStore {
+    func value(project: String, name: String) throws -> String? { "origami-non-lu" }
+    func store(_ value: String, project: String, name: String) throws {
+        throw OrigamiError.storage("aucun secret n'est enregistré ici")
     }
 }

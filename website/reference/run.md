@@ -62,7 +62,7 @@ USAGE: origami prepare [--portfolio <portfolio>] [--project <project>] [<branche
 | Argument ou option | Rôle |
 |---|---|
 | `<branches>` | Branches à préparer (par défaut : la branche active) |
-| `--reviews` | Ajoute les branches des pull requests GitHub où votre relecture est demandée, dans les dépôts du projet hébergés sur GitHub (CLI `gh` connectée) ; une branche encore inconnue d'Origami est importée de son `origami.json` |
+| `--reviews` | Ajoute les branches des pull requests GitHub où votre relecture est demandée, dans les dépôts du projet hébergés sur GitHub (CLI `gh` connectée) ; une branche encore inconnue d'Origami est importée de son `origami.json`. Ces branches, que vous n'avez pas encore relues, sont construites **sans aucun secret** : le trousseau n'est pas lu, et une image dont un argument de construction demande un secret n'est pas construite |
 | `--quiet` | N'afficher que les erreurs |
 
 ```bash

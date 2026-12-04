@@ -504,7 +504,7 @@ Un agent ne modifie pas la configuration d'une branche réelle quand elle touche
 - Format : nom → spec, comme dans `show_config` (`image` ou `build`, `env`, `ports`, `mounts`, `healthcheck`, `dependsOn`…).
 - Les références `secret:` sont toutes générées (ou prises dans `secretValues`) : le trousseau n'est jamais lu.
 - Aucun dossier du Mac, sauf ceux que la configuration donne déjà, à l'identique, au service remplacé.
-- Le dépôt d'un `build.source.repo` qu'Origami ne connaît pas encore est cloné à côté des autres dépôts du projet, à l'adresse déduite de la leur (même hébergeur, même organisation), puis lié au projet.
+- Le dépôt d'un `build.source.repo` qu'Origami ne connaît pas encore est cloné à côté des autres dépôts du projet, à l'adresse déduite de la leur (même hébergeur, même organisation), sans hook ni sous-module. Il ne sert qu'au bac à sable : seul un humain le lie au projet (`origami import`).
 
 `secretValues` donne la valeur de certains secrets pour ce bac à sable, au lieu d'une valeur générée : quand la pile attend une valeur précise, écrite en clair dans un fichier du dépôt (`requirepass admin` d'un `valkey.conf`). La configuration peut aussi déclarer cette valeur une fois pour toutes (`devValue`, voir [Format de configuration](/concepts/configuration#valeur-de-developpement-d-un-secret)).
 
