@@ -101,6 +101,7 @@ Virtualization.framework ne rend jamais au Mac une page de la VM que l'invité a
 |---|---|
 | Racine en image squashfs | les binaires ne sont lus que s'ils servent, au lieu d'être copiés en mémoire à chaque démarrage : 1 256 → 775 Mio |
 | Plafond du cache de fichiers (`pageCacheMiB`, 512 Mio par défaut) | au-delà, `origami-guestd` demande au noyau de libérer le cache en trop (`memory.reclaim`, `swappiness=0` : jamais la mémoire des processus) ; les pages libérées servent aux allocations suivantes, sans toucher de nouvelle mémoire |
+| Taille des volumes mesurée seulement à l'affichage | Docker mesure un volume fichier par fichier (`/system/df`) : avec une centaine de volumes pleins de `node_modules`, chaque `origami up` remplissait 1,1 Gio de cache de métadonnées dans la VM. `origami up` liste désormais les volumes sans leur taille, et l'app ne la demande que dans la vue Volumes, au plus une fois par minute : empreinte d'une branche démarrée 5 978 → 3 044 Mio sur le même moteur |
 
 Sans plafond, Linux garde en cache tout fichier lu ou écrit (images, bases de données) tant qu'il reste de la mémoire, et l'empreinte de la VM finit à sa taille configurée. macOS garde déjà les disques de la VM dans son propre cache : une page libérée dans l'invité se relit vite, sans accès au SSD. Un plafond plus haut accélère un peu les bases qui relisent beaucoup leurs fichiers, au prix de plus de mémoire prise au Mac.
 

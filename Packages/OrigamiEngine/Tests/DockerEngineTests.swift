@@ -62,9 +62,11 @@ private func engine(_ transport: FakeTransport) -> DockerEngine {
     transport.respond("GET", "/volumes", json: """
     {"Volumes":[{"Name":"pgdata","Driver":"local","Mountpoint":"/var/lib/docker/volumes/pgdata/_data","CreatedAt":"2026-11-30T10:00:00Z","Labels":{"com.docker.compose.project":"web"}}]}
     """)
-    transport.respond("GET", "/system/df", json: #"{"Volumes":[{"Name":"pgdata","UsageData":{"Size":52428800,"RefCount":1}}]}"#)
+    transport.respond("GET", "/system/df?type=volume", json: #"{"Volumes":[{"Name":"pgdata","UsageData":{"Size":52428800,"RefCount":1}}]}"#)
 
-    let volumes = try await engine(transport).volumes()
+    // La liste ordinaire ne demande jamais les tailles : Docker parcourrait chaque fichier de chaque volume.
+    #expect(try await engine(transport).volumes().first?.size == nil)
+    let volumes = try await engine(transport).volumesWithSizes()
     #expect(volumes.first?.size == 52_428_800)
     #expect(volumes.first?.usedBy == 1)
     #expect(volumes.first?.composeProject == "web")

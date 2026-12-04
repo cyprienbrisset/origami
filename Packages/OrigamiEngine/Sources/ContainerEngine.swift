@@ -31,7 +31,11 @@ public protocol ContainerEngine: Sendable {
     func removeImage(_ id: String) async throws
     func pull(_ reference: String) async throws
 
+    /// Volumes, sans leur taille : rapide, quel que soit leur contenu.
     func volumes() async throws -> [Volume]
+    /// Volumes avec leur taille et leur nombre d'utilisateurs. Docker parcourt alors chaque fichier de
+    /// chaque volume : à réserver à l'affichage, jamais à une opération courante (voir l'implémentation).
+    func volumesWithSizes() async throws -> [Volume]
     func removeVolume(_ name: String) async throws
 
     func networks() async throws -> [Network]
@@ -75,6 +79,8 @@ public struct ExecOutcome: Sendable, Equatable {
 }
 
 extension ContainerEngine {
+    public func volumesWithSizes() async throws -> [Volume] { try await volumes() }
+
     public func pause(container id: String) async throws {
         throw EngineError.api(501, "ce moteur ne sait pas geler un conteneur")
     }
@@ -228,8 +234,15 @@ public struct DockerEngine: ContainerEngine {
     // MARK: Volumes et réseaux
 
     public func volumes() async throws -> [Volume] {
+        try await get(VolumeListDTO.self, "/volumes").Volumes?.map(\.model).sorted { $0.name < $1.name } ?? []
+    }
+
+    /// `/system/df` mesure chaque volume fichier par fichier : des volumes pleins de `node_modules`
+    /// remplissent le cache de métadonnées de la VM (plus d'1 Gio), mémoire que Virtualization.framework
+    /// ne rend jamais au Mac. Appelé à chaque `up`, cela coûtait 2 Gio d'empreinte et une minute.
+    public func volumesWithSizes() async throws -> [Volume] {
         let list = try await get(VolumeListDTO.self, "/volumes").Volumes ?? []
-        let usage = (try? await get(DiskUsageDTO.self, "/system/df"))?.Volumes ?? []
+        let usage = (try? await get(DiskUsageDTO.self, "/system/df?type=volume"))?.Volumes ?? []
         let byName = Dictionary(usage.map { ($0.Name, $0.UsageData) }, uniquingKeysWith: { first, _ in first })
         return list.map { dto in
             var volume = dto.model
@@ -340,7 +353,8 @@ public struct DockerEngine: ContainerEngine {
     // MARK: Construction
 
     public func build(_ request: BuildRequest) async throws -> [String] {
-        let context = try BuildContext(directory: request.context, dockerfile: request.dockerfile, inline: request.dockerfileInline)
+        let context = try BuildContext(directory: request.context, dockerfile: request.dockerfile, inline: request.dockerfileInline,
+                                       extras: request.extras, codeless: request.codeless)
         // BuildKit quand le moteur le propose (Docker ≥ 23) : étapes indépendantes en parallèle,
         // étapes identiques de constructions simultanées calculées une fois, caches partagés.
         let buildKit = await builderVersion() == "2"
@@ -355,7 +369,8 @@ public struct DockerEngine: ContainerEngine {
             }
         }
         if buildKit, let scope = request.cacheScope, let original,
-           let enriched = SharedCaches.enrich(original, scope: scope) {
+           let enriched = SharedCaches.enrich(original, scope: scope, tools: request.codeless ? .init()
+                : .scan(context.root, unit: request.tag.split(separator: ":").first.map(String.init) ?? request.tag)) {
             let path = context.inlinePath
                 ?? (request.dockerfile.hasPrefix("./") ? String(request.dockerfile.dropFirst(2)) : request.dockerfile)
             replacing[path] = Data(enriched.utf8)

@@ -159,10 +159,28 @@ final class EngineDesk {
         update(\.images, value)
     }
 
-    func refreshVolumes() async {
-        guard let engine, let value = try? await engine.volumes() else { return }
-        update(\.volumes, value)
+    /// Volumes avec leur taille (mesurée fichier par fichier par Docker) : seulement pour la vue
+    /// Volumes, et au plus une fois par minute ; ailleurs, la liste sans taille suffit.
+    func refreshVolumes(sizes: Bool = false) async {
+        guard let engine else { return }
+        let measure = sizes && volumeSizesMeasured.map { Date().timeIntervalSince($0) > 60 } ?? sizes
+        guard let value = try? await (measure ? engine.volumesWithSizes() : engine.volumes()) else { return }
+        if measure {
+            volumeSizesMeasured = Date()
+            update(\.volumes, value)
+        } else {
+            // Liste à jour, tailles déjà connues gardées.
+            let known = Dictionary(volumes.map { ($0.name, $0) }, uniquingKeysWith: { first, _ in first })
+            update(\.volumes, value.map { volume in
+                var volume = volume
+                volume.size = known[volume.name]?.size
+                volume.usedBy = known[volume.name]?.usedBy
+                return volume
+            })
+        }
     }
+
+    @ObservationIgnored private var volumeSizesMeasured: Date?
 
     func refreshNetworks() async {
         guard let engine, let value = try? await engine.networks() else { return }

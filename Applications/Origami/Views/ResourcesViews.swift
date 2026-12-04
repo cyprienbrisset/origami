@@ -91,7 +91,7 @@ struct VolumesView: View {
             }
             .padding(22)
         }
-        .task { await desk.refreshVolumes() }
+        .task { await desk.refreshVolumes(sizes: true) }
     }
 }
 
