@@ -11,6 +11,9 @@ public protocol Portfolio: AnyObject {
     func updateSheet(_ sheet: Sheet) throws
     func sheet(named name: String) throws -> Sheet?
     func sheets() throws -> [Sheet]
+    /// Supprime un projet et tout ce qui lui appartient (branches, commits, tags, demandes, dépôts
+    /// liés, empreintes) ; le journal d'audit est gardé.
+    func deleteSheet(id: UUID) throws
 
     func insertFlap(_ flap: Flap) throws
     func updateFlap(_ flap: Flap) throws
@@ -113,6 +116,21 @@ public final class InMemoryPortfolio: Portfolio {
     public func updateSheet(_ sheet: Sheet) throws { state.sheets[sheet.id] = sheet }
     public func sheet(named name: String) throws -> Sheet? { state.sheets.values.first { $0.name == name } }
     public func sheets() throws -> [Sheet] { state.sheets.values.sorted { $0.name < $1.name } }
+    public func deleteSheet(id: UUID) throws {
+        state.sheets[id] = nil
+        state.flaps = state.flaps.filter { $0.value.sheetID != id }
+        state.creases = state.creases.filter { $0.value.sheetID != id }
+        state.tags = state.tags.filter { $0.value.sheetID != id }
+        let requests = Set(state.requests.values.filter { $0.sheetID == id }.map(\.id))
+        state.requests = state.requests.filter { !requests.contains($0.key) }
+        state.notes.removeAll { requests.contains($0.requestID) }
+        state.reviews.removeAll { requests.contains($0.requestID) }
+        state.inspections.removeAll { requests.contains($0.requestID) }
+        state.gitLinks[id] = nil
+        state.reams[id] = nil
+        state.layouts[id] = nil
+        state.imprints = state.imprints.filter { $0.value.sheetID != id }
+    }
 
     public func insertFlap(_ flap: Flap) throws { state.flaps[flap.id] = flap }
     public func updateFlap(_ flap: Flap) throws { state.flaps[flap.id] = flap }

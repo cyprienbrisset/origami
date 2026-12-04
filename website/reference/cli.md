@@ -17,7 +17,7 @@ USAGE: origami <subcommand>
 
 | Groupe | Commandes | Page |
 |---|---|---|
-| Projets et branches | `project create`, `project list`, `branch [list]`, `branch create`, `branch rename`, `branch delete`, `branch protect`, `checkout` | [project, branch, checkout](/reference/project) |
+| Projets et branches | `project create`, `project list`, `project delete`, `branch [list]`, `branch create`, `branch rename`, `branch delete`, `branch protect`, `checkout` | [project, branch, checkout](/reference/project) |
 | Versions | `commit`, `status`, `show`, `log`, `diff` | [commit, status, show, log, diff](/reference/versions) |
 | Historique | `merge`, `revert`, `restore`, `tag`, `audit`, `snapshot`, `prune` | [merge, revert, restore, tag, audit, snapshot, prune](/reference/history) |
 | Exécution | `up`, `down`, `plies`, `cost`, `sleep`, `wake`, `secret set` | [up, down, plies, cost, sleep, wake, secret](/reference/run) |

@@ -213,7 +213,11 @@ public struct Press: Sendable {
                     if let note = await waitUntilHealthy(dependency) { notes.append(note) }
                 }
                 // Cache de bytecode du projet (Node, JVM) : ajouté à la création, hors empreinte du plan.
-                let body = plan.project.isEmpty || !sizing ? container.body
+                // Jamais dans un bac à sable ni un essai de fusion : du code non relu y écrirait le cache
+                // que relisent les branches réelles du projet, qui ont les vrais secrets.
+                let labels = container.body.objectValue?["Labels"]?.objectValue ?? [:]
+                let sandboxed = labels[Sandboxes.label] != nil || labels[PlyInstance.trialLabel] != nil
+                let body = plan.project.isEmpty || !sizing || sandboxed ? container.body
                     : await Sizing.shared.prepare(container.body, project: plan.project, engine: engine)
                 let id = try await engine.createContainer(name: container.name, body: body)
                 for network in container.extraNetworks {

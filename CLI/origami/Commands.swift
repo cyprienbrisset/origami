@@ -14,7 +14,7 @@ struct ProjectCommand: ParsableCommand {
     static let configuration = CommandConfiguration(
         commandName: "project",
         abstract: "Gérer les projets.",
-        subcommands: [Create.self, List.self, Export.self, Import.self, Fork.self]
+        subcommands: [Create.self, List.self, Export.self, Import.self, Fork.self, ProjectDeleteCommand.self]
     )
 
     struct Create: ParsableCommand {

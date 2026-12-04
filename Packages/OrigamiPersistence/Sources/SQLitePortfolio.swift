@@ -170,6 +170,11 @@ public final class SQLitePortfolio: Portfolio {
         )
     }
 
+    /// Les tables qui dépendent d'un projet suivent par `ON DELETE CASCADE`.
+    public func deleteSheet(id: UUID) throws {
+        try db.run("DELETE FROM sheets WHERE id = ?", [.text(id.uuidString)])
+    }
+
     public func deleteFlap(id: UUID) throws {
         try db.run("DELETE FROM flaps WHERE id = ?", [.text(id.uuidString)])
     }

@@ -583,7 +583,10 @@ final class MCPServer {
 
         case "sandbox_update":
             let sandboxes = Sandboxes(engine: try engine(), desk: SocketWorkshopDesk.standard())
-            let located = try await SandboxSupport.locate(origamist, sandboxes, try arguments.string("id"))
+            let id = try arguments.string("id")
+            // Seulement le bac à sable de cet agent, et seulement s'il est isolé.
+            _ = try Sandboxes.admitAgent(try await sandboxes.info(id), id: id, actor: origamist.actor, needsIsolation: true)
+            let located = try await SandboxSupport.locate(origamist, sandboxes, id)
             guard let state = sandboxes.vault.state(located.info.id) else {
                 throw ToolError("Bac à sable créé avant les mises à jour : sandbox_destroy puis sandbox_create.")
             }
@@ -606,7 +609,10 @@ final class MCPServer {
 
         case "sandbox_restart":
             let sandboxes = Sandboxes(engine: try engine(), desk: SocketWorkshopDesk.standard())
-            try await sandboxes.restart(try arguments.string("id"), service: try arguments.string("service"))
+            let id = try arguments.string("id")
+            _ = try Sandboxes.admitAgent(try await sandboxes.info(id), id: id, actor: origamist.actor, needsIsolation: true)
+            let located = try await SandboxSupport.locate(origamist, sandboxes, id)
+            try await sandboxes.restart(located.info.id, service: try arguments.string("service"))
             return .object(["ok": .bool(true)])
 
         case "sandbox_list":

@@ -177,3 +177,15 @@ struct SandboxSupportTests {
     #expect(ReamDesk.remote(named: "ws-serv-credits", like: "git@github.com:wakasign/ws-serv-audit.git") == "git@github.com:wakasign/ws-serv-credits.git")
     #expect(ReamDesk.remote(named: "api", like: "https://gitlab.example.com/team/sub/web") == "https://gitlab.example.com/team/sub/api")
 }
+
+@Test func deletingAProjectLeavesTheOthersIntact() throws {
+    let origamist = Origamist(portfolio: try SQLitePortfolio(path: ":memory:"), actor: "tests")
+    let shop = try origamist.createSheet(named: "shop", kind: .full)
+    let blog = try origamist.createSheet(named: "blog", kind: .full)
+    try origamist.createFlap(named: "feature", in: shop, from: "main")
+    try origamist.deleteSheet(named: "shop")
+    #expect(try origamist.portfolio.sheets().map(\.name) == ["blog"])
+    #expect(try origamist.portfolio.flaps(sheetID: shop.id).isEmpty)
+    #expect(try origamist.portfolio.flaps(sheetID: blog.id).map(\.name) == ["main"])
+    #expect(throws: OrigamiError.self) { try origamist.deleteSheet(named: "shop") }
+}

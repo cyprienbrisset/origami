@@ -169,6 +169,15 @@ public final class Origamist {
     }
 
     /// Supprime un rabat. Les plis restent tant qu'ils sont atteignables depuis un autre rabat ou un tag.
+    /// Supprime un projet du catalogue (voir `Portfolio.deleteSheet`), avec une trace dans l'audit.
+    public func deleteSheet(named name: String) throws {
+        try portfolio.withTransaction {
+            guard let sheet = try portfolio.sheet(named: name) else { throw OrigamiError.notFound("projet \(name)") }
+            try portfolio.deleteSheet(id: sheet.id)
+            try audit("project.delete", sheet: nil, ["project": name])
+        }
+    }
+
     public func deleteFlap(_ name: String, in sheet: Sheet, confirmed: Bool = false) throws {
         try portfolio.withTransaction {
             let sheet = try self.sheet(named: sheet.name)
@@ -411,7 +420,7 @@ public final class Origamist {
     }
 
     /// Actions sur un bac à sable inscrites à l'audit (`sandbox.<action>`).
-    public static let sandboxActions: Set<String> = ["create", "destroy", "exec", "http"]
+    public static let sandboxActions: Set<String> = ["create", "update", "destroy", "exec", "http"]
 
     /// Inscrit à l'audit une action sur un bac à sable, signée par l'acteur (`agent:<nom>` via MCP).
     /// `details` ne porte que des noms (service, commande, méthode, chemin, statut), jamais de valeur secrète.

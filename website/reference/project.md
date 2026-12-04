@@ -41,6 +41,16 @@ USAGE: origami project list [--portfolio <portfolio>] [--project <project>]
 shop  full
 ```
 
+## origami project delete
+
+Supprime un projet : son historique (branches, commits, tags, demandes), ses dépôts liés, et dans le moteur les conteneurs, réseaux et volumes de ses branches et de ses bacs à sable. **Les données de ses volumes sont supprimées.** Les secrets du trousseau sont gardés : un projet recréé sous le même nom les retrouve. Le journal d'audit garde la trace de la suppression (`project.delete`). Les dossiers clonés sur le Mac ne sont pas touchés.
+
+```text
+USAGE: origami project delete [--portfolio <portfolio>] [--project <project>] <name> [--yes]
+```
+
+Sans `--yes`, le nom du projet est demandé. Non exposée aux agents IA (MCP).
+
 ## origami branch list
 
 Liste les branches du projet. C'est la sous-commande par défaut : `origami branch` suffit.
