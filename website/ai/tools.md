@@ -1,11 +1,11 @@
 ---
-description: Référence des 36 outils du serveur MCP d'Origami, avec leurs arguments, leurs résultats et des exemples d'appels.
+description: Référence des 38 outils du serveur MCP d'Origami, avec leurs arguments, leurs résultats et des exemples d'appels.
 outline: [2, 3]
 ---
 
 # Outils MCP
 
-Le serveur `origami mcp` expose 36 outils. Chacun s'appelle par `tools/call` et renvoie un texte JSON dans `content[0].text`. Cette page donne, pour chaque outil, ses arguments, la forme de son résultat et un exemple.
+Le serveur `origami mcp` expose 38 outils. Chacun s'appelle par `tools/call` et renvoie un texte JSON dans `content[0].text`. Cette page donne, pour chaque outil, ses arguments, la forme de son résultat et un exemple.
 
 ```json
 {"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"<outil>","arguments":{ … }}}
@@ -34,8 +34,10 @@ Dans les exemples ci-dessous, seul le contenu de `arguments` et le texte du rés
 | [`branch_sleep`](#branch-sleep) | `project`, `branches` | `{branches, frozen}` | oui |
 | [`branch_wake`](#branch-wake) | `project`, `branches?` | `{branches, thawed}` | oui |
 | [`branch_cost`](#branch-cost) | `project` | `{sampledAt, branches, ksm, zram, balloon, lastWakeMilliseconds}` | non (`null` sans relevé récent) |
-| [`sandbox_create`](#sandbox-create) | `project`, `ref?`, `services?`, `only?`, `devSecrets?`, `secretsFrom?` | `{id, project, ref, services, secrets?}` ; échec : `{ok: false, error}` | oui |
+| [`sandbox_create`](#sandbox-create) | `project`, `ref?`, `services?`, `only?`, `devSecrets?`, `secretsFrom?`, `extraServices?`, `secretValues?` | `{id, project, ref, services, secrets?}` ; échec : `{ok: false, error}` | oui |
 | [`sandbox_check`](#sandbox-check) | mêmes arguments que `sandbox_create` | `{ok, services, secrets, builds, problems, notes}` | non (état des images inconnu sans moteur) |
+| [`sandbox_update`](#sandbox-update) | `id`, `extraServices?`, `services?`, `secretValues?` | même objet que `sandbox_create` | oui |
+| [`sandbox_restart`](#sandbox-restart) | `id`, `service` | `{ok}` | oui |
 | [`sandbox_list`](#sandbox-list) | — | liste de bacs à sable | oui |
 | [`sandbox_exec`](#sandbox-exec) | `id`, `service`, `command`, `timeout?` | `{exitCode, stdout, stderr, truncated}` | oui |
 | [`sandbox_http`](#sandbox-http) | `id`, `service`, `method`, `path`, `headers?`, `body?`, `internal?`, `secretHeader?`, `user?`, `port?` | `{status, headers, body, truncated, url, added}` | oui |
@@ -495,6 +497,24 @@ En cas d'échec, l'erreur (`isError: true`) est un JSON structuré, avec les com
 | `startFailed`, `timeout` | service sorti en erreur (journal expurgé dans `details`), ou démarrage trop long | `sandbox_check`, `only` |
 | `engine` | moteur arrêté | lancer l'app |
 
+#### Services propres au bac à sable : `extraServices`
+
+Un agent ne modifie pas la configuration d'une branche réelle quand elle touche à des secrets (voir [Garde-fous](/ai/guardrails)). Pour valider un service qui n'existe pas encore, ou changer la configuration d'un service, `extraServices` ajoute ou remplace des services **pour ce bac à sable seulement**. Rien n'est commité.
+
+- Format : nom → spec, comme dans `show_config` (`image` ou `build`, `env`, `ports`, `mounts`, `healthcheck`, `dependsOn`…).
+- Les références `secret:` sont toutes générées (ou prises dans `secretValues`) : le trousseau n'est jamais lu.
+- Aucun dossier du Mac, sauf ceux que la configuration donne déjà, à l'identique, au service remplacé.
+- Le dépôt d'un `build.source.repo` qu'Origami ne connaît pas encore est cloné à côté des autres dépôts du projet, à l'adresse déduite de la leur (même hébergeur, même organisation), puis lié au projet.
+
+`secretValues` donne la valeur de certains secrets pour ce bac à sable, au lieu d'une valeur générée : quand la pile attend une valeur précise, écrite en clair dans un fichier du dépôt (`requirepass admin` d'un `valkey.conf`). La configuration peut aussi déclarer cette valeur une fois pour toutes (`devValue`, voir [Format de configuration](/concepts/configuration#valeur-de-developpement-d-un-secret)).
+
+```json
+{"project":"wakastart","ref":"wakabase-187","secretValues":{"kc-db-password":"admin"},
+ "extraServices":{"ws-serv-credits":{"build":{"source":{"repo":"ws-serv-credits"}},
+   "env":{"INTERNAL_API_SECRET":"secret:internal-api-secret","DATABASE_URL":"postgres://admin:secret:kc-db-password@postgres:5432/credits"},
+   "dependsOn":["postgres"]}}}
+```
+
 ### sandbox_check {#sandbox-check}
 
 Mêmes arguments que `sandbox_create`. Liste tout ce qui bloquerait sa création, **sans rien construire ni démarrer** : secrets absents ou refusés, références introuvables, dossiers invalides, services inconnus, images à construire.
@@ -577,6 +597,33 @@ Appel HTTP vers un service d'un bac à sable isolé créé par le même agent (m
 ```
 
 Statut, en-têtes et corps (64 000 caractères au plus) sont expurgés des valeurs secrètes. Inscrit à l'audit (`sandbox.http` : service, méthode, chemin, statut).
+
+### sandbox_update {#sandbox-update}
+
+Change un bac à sable en marche sans le recréer. Seuls les services changés sont reconstruits et recréés ; les volumes (données), les ports du Mac (les URL déjà données restent valables) et les secrets déjà générés (les bases gardent leurs mots de passe) restent.
+
+| Argument | Type | Obligatoire | Rôle |
+|---|---|---|---|
+| `id` | chaîne | oui | Identifiant renvoyé par `sandbox_create` |
+| `extraServices` | objet | non | Services ajoutés ou remplacés, cumulés avec ceux déjà donnés (voir `sandbox_create`) |
+| `services` | objet | non | Autre source pour des services construits (worktree ou branche locale) |
+| `secretValues` | objet | non | Valeurs de secrets pour ce bac à sable (voir `sandbox_create`) |
+
+```json
+{"id":"F32C9C9B-…","extraServices":{"ws-front-wakastart":{"build":{"source":{"repo":"ws-front-wakastart"}},
+ "env":{"S3_ALLOW_HTTP":"true","S3_PROXY_ALLOWED_HOSTS":"localhost:9000"},"ports":["3000:3000/tcp"]}}}
+```
+
+Un bac à sable créé avant cette version ne se met pas à jour : le recréer.
+
+### sandbox_restart {#sandbox-restart}
+
+Redémarre un service d'un bac à sable (fichier monté changé, état à rejouer).
+
+| Argument | Type | Obligatoire | Rôle |
+|---|---|---|---|
+| `id` | chaîne | oui | Identifiant du bac à sable |
+| `service` | chaîne | oui | Service |
 
 ### sandbox_destroy {#sandbox-destroy}
 

@@ -288,6 +288,17 @@ Le type `secretReference` documente un secret dans la configuration, sans jamais
 
 Ce qui fait réellement entrer un secret dans un conteneur, c'est la syntaxe `secret:<nom>` dans `env` ou `command`. Voir [Secrets](/concepts/secrets).
 
+### Valeur de développement d'un secret
+
+Certaines piles écrivent la valeur locale d'un secret en clair dans un fichier du dépôt (`requirepass admin` dans un `valkey.conf`), et des services l'utilisent directement. Dans un bac à sable, où les secrets sont générés, ils ne s'accordent plus (`WRONGPASS`). `spec.devValue` déclare cette valeur publique : les bacs à sable la prennent au lieu d'en générer une. Les branches réelles gardent celle du trousseau.
+
+```json
+{ "kind": "secretReference", "name": "kc-db-password",
+  "spec": { "ref": "keychain://origami/wakastart/kc-db-password", "devValue": "admin" } }
+```
+
+À réserver à une valeur déjà publique (écrite dans le dépôt) : la configuration est versionnée et lisible par tous.
+
 ## Validation
 
 Chaque commit est validé avant d'être enregistré. Les erreurs commencent par `Manifest invalide :` :

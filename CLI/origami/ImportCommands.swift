@@ -16,6 +16,44 @@ extension ReamDesk {
         let cache = ProcessInfo.processInfo.environment["ORIGAMI_SOURCE_CACHE"] ?? ReamDesk.defaultCache
         return ReamDesk(reams: try origamist.reams(of: sheet), cache: cache, fetchMissing: fetchMissing)
     }
+
+    /// Clone les dépôts cités par la configuration mais pas encore liés au projet. Leur adresse suit
+    /// celle des dépôts déjà liés (même hébergeur, même organisation : `…/org/ws-api.git` →
+    /// `…/org/<nom>.git`) ; le clone est rangé à côté d'eux, sans hook, puis lié au projet.
+    static func cloneMissing(_ names: [String], desk: ReamDesk, origamist: Origamist, sheet: Sheet) throws -> ReamDesk {
+        var reams = desk.reams
+        for name in names {
+            guard Naming.isValidResourceName(name) else { throw OrigamiError.invalidName("dépôt « \(name) »") }
+            guard let model = reams.first(where: { $0.remote.flatMap { remote(named: name, like: $0) } != nil }),
+                  let url = model.remote.flatMap({ remote(named: name, like: $0) }) else {
+                throw OrigamiError.notFound("dépôt « \(name) » : aucun dépôt lié dont déduire son adresse (origami import <dossier> --project \(sheet.name))")
+            }
+            let parent = (model.path as NSString).deletingLastPathComponent
+            let destination = (parent as NSString).appendingPathComponent(name)
+            if !FileManager.default.fileExists(atPath: destination) {
+                let git = Process()
+                git.executableURL = URL(fileURLWithPath: "/usr/bin/env")
+                git.arguments = ["git", "-c", "core.hooksPath=/dev/null", "clone", "--quiet", "--no-recurse-submodules", url, destination]
+                git.currentDirectoryURL = URL(fileURLWithPath: parent)
+                git.standardInput = FileHandle.nullDevice
+                try git.run()
+                git.waitUntilExit()
+                guard git.terminationStatus == 0 else {
+                    throw OrigamiError.notFound("dépôt « \(name) » : git clone \(Ream.redactedRemote(url)) a échoué (code \(git.terminationStatus))")
+                }
+            }
+            reams.append(Ream(sheetID: sheet.id, name: name, path: destination, remote: url))
+        }
+        try origamist.setReams(reams, for: sheet)
+        return ReamDesk(reams: reams, cache: desk.cache, fetchMissing: desk.fetchMissing)
+    }
+
+    /// Adresse du dépôt `name` chez le même hébergeur et la même organisation que `remote`.
+    static func remote(named name: String, like remote: String) -> String? {
+        guard let slash = remote.lastIndex(of: "/") ?? remote.lastIndex(of: ":") else { return nil }
+        let suffix = remote.hasSuffix(".git") ? ".git" : ""
+        return String(remote[...slash]) + name + suffix
+    }
 }
 
 // MARK: - Rapport

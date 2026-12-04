@@ -3,6 +3,7 @@ import OrigamiBranching
 import OrigamiCore
 import OrigamiDomain
 import OrigamiEngine
+import OrigamiGit
 import OrigamiPersistence
 import OrigamiPress
 import Testing
@@ -126,7 +127,9 @@ struct SandboxSupportTests {
         let (origamist, _) = try catalog()
         let server = MCPServer(origamist: origamist)
         let tools = Dictionary(uniqueKeysWithValues: MCPServer.tools.map { ($0.name, $0) })
-        #expect(Set(tools["sandbox_create"]?.properties.keys.map { $0 } ?? []) == ["project", "ref", "services", "only", "devSecrets", "secretsFrom"])
+        #expect(Set(tools["sandbox_create"]?.properties.keys.map { $0 } ?? []) == ["project", "ref", "services", "only", "devSecrets", "secretsFrom", "extraServices", "secretValues"])
+        #expect(tools["sandbox_update"]?.required == ["id"])
+        #expect(tools["sandbox_restart"]?.required == ["id", "service"])
         #expect(Set(tools["sandbox_check"]?.properties.keys.map { $0 } ?? []) == Set(tools["sandbox_create"]?.properties.keys.map { $0 } ?? []))
         #expect(tools["sandbox_exec"]?.required == ["id", "service", "command"])
         #expect(tools["sandbox_http"]?.required == ["id", "service", "method", "path"])
@@ -140,4 +143,37 @@ struct SandboxSupportTests {
         #expect(error?["ok"] == .bool(false))
         #expect(error?["error"]?.objectValue?["kind"] == .string("invalidService"))
     }
+}
+
+@Test func extraServicesAddOrReplaceServicesForTheSandboxOnly() throws {
+    let base = try Sketch(facets: [
+        FacetSketch(kind: .container, name: "db", spec: .object(["image": .string("postgres:16")])),
+        FacetSketch(kind: .container, name: "cache", spec: .object(["image": .string("valkey"),
+                                                                   "mounts": .object(["/etc/valkey/valkey.conf": .object(["bind": .string("/Users/moi/conf")])])])),
+    ]).crease(kind: .full, previous: nil)
+    let added = try SandboxSupport.withExtraServices(base, [
+        "credits": .object(["image": .string("credits:dev"), "env": .object(["SECRET": .string("secret:internal-api-secret")]),
+                            "dependsOn": .array([.string("db")])]),
+        // Remplacé en gardant le dossier que la configuration lui donnait déjà.
+        "cache": .object(["image": .string("valkey:8"),
+                          "mounts": .object(["/etc/valkey/valkey.conf": .object(["bind": .string("/Users/moi/conf")])])]),
+    ], kind: .full)
+    let credits = try #require(added.facets.first { $0.name == "credits" })
+    #expect(credits.dependencies == [try #require(added.facets.first { $0.name == "db" }).id])
+    #expect(added.facets.first { $0.name == "cache" }?.spec.objectValue?["image"] == .string("valkey:8"))
+    // La configuration de départ n'est pas touchée.
+    #expect(base.facets.count == 2)
+
+    // Un service ajouté ne monte aucun dossier du Mac ; un service remplacé n'en ajoute pas.
+    for extra: [String: JSONValue] in [
+        ["spy": .object(["image": .string("alpine"), "mounts": .object(["/m": .string("bind:/Users/moi")])])],
+        ["cache": .object(["image": .string("valkey"), "mounts": .object(["/home": .object(["bind": .string("/Users/moi")])])])],
+    ] {
+        #expect(throws: SandboxProblem.self) { try SandboxSupport.withExtraServices(base, extra, kind: .full) }
+    }
+}
+
+@Test func missingRepositoriesFollowTheAddressOfTheLinkedOnes() {
+    #expect(ReamDesk.remote(named: "ws-serv-credits", like: "git@github.com:wakasign/ws-serv-audit.git") == "git@github.com:wakasign/ws-serv-credits.git")
+    #expect(ReamDesk.remote(named: "api", like: "https://gitlab.example.com/team/sub/web") == "https://gitlab.example.com/team/sub/api")
 }

@@ -97,7 +97,7 @@ Le serveur reprend la version de protocole demandée par le client (`2025-06-18`
 
 ### Liste des outils
 
-`tools/list` renvoie les 36 outils avec leur schéma d'entrée :
+`tools/list` renvoie les 38 outils avec leur schéma d'entrée :
 
 ```json
 {"jsonrpc":"2.0","id":2,"method":"tools/list"}

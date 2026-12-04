@@ -151,6 +151,8 @@ final class MCPServer {
         "only": strings("Seulement ces services, leurs dependsOn et les bases ou l'infrastructure qu'ils utilisent ; pas les autres services applicatifs qu'ils citent"),
         "devSecrets": .object(["type": "boolean", "description": "Toujours vrai pour un agent : tous les secrets sont générés et le trousseau n'est jamais lu (bac à sable isolé)"]),
         "secretsFrom": string("Refusé pour un agent : un humain peut lancer origami sandbox up … --secrets-from <.env>"),
+        "secretValues": .object(["type": "object", "description": "Valeur de certains secrets pour ce bac à sable seulement (nom → valeur), au lieu d'une valeur générée : quand la pile attend une valeur précise (mot de passe écrit en clair dans un fichier du dépôt, ex. {\"kc-db-password\": \"admin\"}). Le trousseau n'est jamais lu."]),
+        "extraServices": .object(["type": "object", "description": "Services ajoutés ou remplacés pour ce bac à sable seulement, rien n'est commité : nom → spec au format de show_config (image ou build, env, ports, mounts, healthcheck, dependsOn…). Les références secret: sont générées ; aucun dossier du Mac, sauf ceux que la configuration donne déjà au service remplacé. Le dépôt d'un build.source.repo inconnu est cloné à côté des autres. Ex. {\"ws-serv-credits\": {\"build\": {\"source\": {\"repo\": \"ws-serv-credits\"}}, \"env\": {\"API_SECRET\": \"secret:internal-api-secret\"}, \"dependsOn\": [\"postgres\"]}}"]),
     ]
     static let auditLimit = 200
 
@@ -208,6 +210,13 @@ final class MCPServer {
              properties: ["project": project], required: ["project"]),
         Tool(name: "sandbox_create", description: "Tests e2e : démarrer une copie isolée d'une référence (volumes neufs, ports libres). Renvoie l'id et les URL des services. En cas d'échec, une erreur structurée {ok: false, error: {kind, message, details, fix}} (kind : missingSecrets, accessDenied, refNotFound, invalidFolder, invalidService, buildFailed, startFailed, timeout…). Les valeurs secrètes ne sont jamais renvoyées.",
              properties: sandboxShape, required: ["project"]),
+        Tool(name: "sandbox_update",
+             description: "Changer un bac à sable en marche, sans le recréer : services ajoutés ou remplacés (extraServices, cumulés avec ceux déjà donnés), autres sources (services). Seuls les services changés sont reconstruits et recréés ; volumes, ports du Mac et secrets générés restent. Renvoie le même objet que sandbox_create.",
+             properties: ["id": string("Identifiant du bac à sable"), "extraServices": sandboxShape["extraServices"]!, "services": sandboxShape["services"]!,
+                          "secretValues": sandboxShape["secretValues"]!],
+             required: ["id"]),
+        Tool(name: "sandbox_restart", description: "Redémarrer un service d'un bac à sable.",
+             properties: ["id": string("Identifiant du bac à sable"), "service": string("Service")], required: ["id", "service"]),
         Tool(name: "sandbox_check", description: "Lister tout ce qui bloquerait sandbox_create avec les mêmes paramètres (secrets absents ou refusés, références introuvables, dossiers invalides, images à construire), sans rien construire ni démarrer. Renvoie {ok, services, secrets (nom → keychain|imported|generated|missing|denied), builds, problems, notes}.",
              properties: sandboxShape, required: ["project"]),
         Tool(name: "sandbox_exec", description: "Exécuter une commande dans un service d'un bac à sable isolé créé par cet agent (devSecrets: true ; jamais ailleurs), sans shell : [\"sh\", \"-c\", \"…\"] pour en utiliser un. L'environnement du conteneur porte déjà ses secrets (migrations, seed, curl avec $INTERNAL_API_SECRET). Sortie bornée et expurgée des valeurs secrètes (•••). Renvoie {exitCode, stdout, stderr, truncated}.",
@@ -269,6 +278,7 @@ final class MCPServer {
             return Int(value)
         }
         func strings(_ key: String) -> [String] { (values[key]?.arrayValue ?? []).compactMap(\.stringValue) }
+        func object(_ key: String) -> [String: JSONValue] { values[key]?.objectValue ?? [:] }
         func bool(_ key: String) -> Bool { values[key] == .bool(true) }
         /// Objet {clé: texte} ; une liste devient une valeur séparée par des virgules (`roles`).
         func texts(_ key: String) -> [String: String] {
@@ -544,7 +554,8 @@ final class MCPServer {
             let sheet = try sheet(arguments)
             let ref = try arguments.optionalString("ref") ?? origamist.activeFlap(of: sheet).name
             let request = SandboxSupport.Request(services: arguments.texts("services"), only: arguments.strings("only"),
-                                                 devSecrets: arguments.bool("devSecrets"), secretsFrom: arguments.optionalString("secretsFrom"), agent: true)
+                                                 devSecrets: arguments.bool("devSecrets"), secretsFrom: arguments.optionalString("secretsFrom"), agent: true,
+                                                 extraServices: arguments.object("extraServices"), secretValues: arguments.texts("secretValues"))
             do {
                 let prepared = try SandboxSupport.prepare(origamist, sheet, ref: ref, request)
                 if name == "sandbox_check" {
@@ -557,6 +568,7 @@ final class MCPServer {
                             sources: prepared.sources, agent: origamist.actor, options: prepared.options)
                 var details = ["id": info.id, "ref": ref]
                 if !request.services.isEmpty { details["services"] = request.services.keys.sorted().joined(separator: ",") }
+                if !request.extraServices.isEmpty { details["extraServices"] = request.extraServices.keys.sorted().joined(separator: ",") }
                 if !request.only.isEmpty { details["only"] = request.only.joined(separator: ",") }
                 if request.devSecrets { details["devSecrets"] = "oui" }
                 if request.secretsFrom != nil { details["secretsFrom"] = "oui" }
@@ -568,6 +580,34 @@ final class MCPServer {
                 // Erreur structurée, lisible par l'agent : catégorie, message et commandes à proposer.
                 throw ToolError(SandboxSupport.failure(SandboxProblem.classify(error, project: sheet.name, ref: ref)).description)
             }
+
+        case "sandbox_update":
+            let sandboxes = Sandboxes(engine: try engine(), desk: SocketWorkshopDesk.standard())
+            let located = try await SandboxSupport.locate(origamist, sandboxes, try arguments.string("id"))
+            guard let state = sandboxes.vault.state(located.info.id) else {
+                throw ToolError("Bac à sable créé avant les mises à jour : sandbox_destroy puis sandbox_create.")
+            }
+            let request = SandboxSupport.Request(services: arguments.texts("services"), agent: true, extraServices: arguments.object("extraServices"),
+                                                 secretValues: arguments.texts("secretValues"))
+            do {
+                let prepared = try SandboxSupport.prepare(origamist, located.sheet, ref: located.info.ref, base: state.pattern, request)
+                let info = try await sandboxes.update(located.info.id, pattern: prepared.pattern, also: Array(request.extraServices.keys),
+                                                      secrets: KeychainSecretStore(), values: request.secretValues, sources: prepared.sources)
+                var details = ["id": info.id]
+                if !request.extraServices.isEmpty { details["extraServices"] = request.extraServices.keys.sorted().joined(separator: ",") }
+                if !request.services.isEmpty { details["services"] = request.services.keys.sorted().joined(separator: ",") }
+                try? origamist.recordSandbox("update", in: located.sheet, details)
+                return try json(info)
+            } catch let error as ToolError {
+                throw error
+            } catch {
+                throw ToolError(SandboxSupport.failure(SandboxProblem.classify(error, project: located.sheet.name, ref: located.info.ref)).description)
+            }
+
+        case "sandbox_restart":
+            let sandboxes = Sandboxes(engine: try engine(), desk: SocketWorkshopDesk.standard())
+            try await sandboxes.restart(try arguments.string("id"), service: try arguments.string("service"))
+            return .object(["ok": .bool(true)])
 
         case "sandbox_list":
             return try json(try await Sandboxes(engine: try engine(), desk: SocketWorkshopDesk.standard()).list())

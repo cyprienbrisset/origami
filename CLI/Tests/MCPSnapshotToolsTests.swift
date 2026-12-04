@@ -57,7 +57,7 @@ struct MCPSnapshotToolsTests {
         // La suppression d'un instantané reste réservée à un humain.
         #expect(byName["snapshot_delete"] == nil)
         #expect(MCPServer.withheld.contains("snapshot_delete"))
-        #expect(MCPServer.tools.count == 36)
+        #expect(MCPServer.tools.count == 38)
     }
 
     @Test func restoreIsAlwaysRefusedOnAProtectedBranch() async throws {

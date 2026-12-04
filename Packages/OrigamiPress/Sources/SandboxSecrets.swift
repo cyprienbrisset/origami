@@ -1,5 +1,6 @@
 import CryptoKit
 import Foundation
+import OrigamiDomain
 import OrigamiCore
 import Security
 
@@ -286,6 +287,21 @@ public struct SandboxVault: Sendable {
         try handle.write(contentsOf: data)
     }
 
+    /// État d'un bac à sable, pour le mettre à jour sans le recréer (voir `Sandboxes.update`).
+    public func writeState(_ state: SandboxState, for id: String) throws {
+        guard UUID(uuidString: id) != nil else { return }
+        try FileManager.default.createDirectory(atPath: directory(id), withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        let path = (directory(id) as NSString).appendingPathComponent("state.json")
+        try JSONEncoder().encode(state).write(to: URL(fileURLWithPath: path), options: .atomic)
+        chmod(path, 0o600)
+    }
+
+    public func state(_ id: String) -> SandboxState? {
+        guard UUID(uuidString: id) != nil,
+              let data = FileManager.default.contents(atPath: (directory(id) as NSString).appendingPathComponent("state.json")) else { return nil }
+        return try? JSONDecoder().decode(SandboxState.self, from: data)
+    }
+
     public func read(_ id: String) -> [String: String] {
         guard UUID(uuidString: id) != nil, let data = FileManager.default.contents(atPath: file(id)) else { return [:] }
         return (try? JSONDecoder().decode([String: String].self, from: data)) ?? [:]
@@ -294,5 +310,27 @@ public struct SandboxVault: Sendable {
     public func remove(_ id: String) {
         guard UUID(uuidString: id) != nil else { return }
         try? FileManager.default.removeItem(atPath: directory(id))
+    }
+}
+
+/// Ce qu'il faut pour mettre à jour un bac à sable en marche : sa configuration complète (référence,
+/// services ajoutés), ses options, sa branche interne et les ports du Mac déjà attribués (les URL
+/// données à l'agent restent valables).
+public struct SandboxState: Codable, Sendable, Equatable {
+    public var pattern: CreasePattern
+    public var only: [String]
+    public var isolated: Bool
+    public var devSecrets: Bool
+    public var flap: UUID
+    /// Port d'origine → port du Mac attribué au bac à sable.
+    public var ports: [Int: Int]
+
+    public init(pattern: CreasePattern, only: [String], isolated: Bool, devSecrets: Bool, flap: UUID, ports: [Int: Int]) {
+        self.pattern = pattern
+        self.only = only
+        self.isolated = isolated
+        self.devSecrets = devSecrets
+        self.flap = flap
+        self.ports = ports
     }
 }

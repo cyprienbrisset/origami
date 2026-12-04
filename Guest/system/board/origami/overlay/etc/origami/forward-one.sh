@@ -9,6 +9,11 @@ esac
 # sur l'adresse du nœud, que 127.0.0.1 ne traverse pas.
 if [ -f /run/origami/kube-ports ] && grep -qx "$port" /run/origami/kube-ports; then
     node=$(ip -4 -o addr show eth0 | awk '{ sub(/\/.*/, "", $4); print $4; exit }')
-    [ -n "$node" ] && exec socat -t 86400 - TCP:"$node":"$port"
+    [ -n "$node" ] && exec socat -t 1 - TCP:"$node":"$port"
 fi
-exec socat -t 86400 - TCP:127.0.0.1:"$port"
+# -t 1 : quand le service ferme sa connexion (un serveur Node le fait après 5 s d'inactivité), tout
+# est fermé une seconde plus tard. La liaison vsock ne transmet pas une fermeture d'un seul sens : avec
+# une longue attente, le client du Mac croyait la connexion vivante, et sa requête suivante, envoyée
+# dedans, restait sans réponse. Un client qui ferme son seul sens d'envoi n'est pas concerné : la
+# liaison ne le transmet pas non plus, socat ne le voit donc jamais.
+exec socat -t 1 - TCP:127.0.0.1:"$port"

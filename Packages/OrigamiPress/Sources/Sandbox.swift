@@ -219,7 +219,8 @@ public struct Sandboxes: Sendable {
         let flap = UUID()
         // Ports libres choisis d'avance, et adresses `localhost:<port>` des variables réécrites en conséquence :
         // l'URL publique de Keycloak, l'adresse du front autorisée en redirection suivent le bac à sable.
-        let relocated = Self.relocate(pattern, port: Self.portPicker())
+        var moves: [Int: Int] = [:]
+        let relocated = Self.relocate(pattern, port: Self.portPicker(), moves: &moves)
         let plan: PressPlan
         do {
             plan = try PressPlan.make(
@@ -236,6 +237,8 @@ public struct Sandboxes: Sendable {
         do {
             // Valeurs propres au bac à sable (jamais celles du trousseau), pour exec et http.
             if let own, !own.own.isEmpty { try vault.write(own.own, for: id.uuidString) }
+            try vault.writeState(SandboxState(pattern: full, only: options.only, isolated: options.isolated,
+                                              devSecrets: options.devSecrets, flap: flap, ports: moves), for: id.uuidString)
             // Avec `seeds` : volumes instantanés depuis une branche en marche (copie à l'écriture).
             try await Press(engine: engine, desk: desk).apply(plan, seeds: seeds)
             let clock = ContinuousClock()
@@ -281,9 +284,21 @@ public struct Sandboxes: Sendable {
     /// Coffre du bac à sable (`--dev-secrets`, `--secrets-from`), ou nil : le trousseau seul.
     static func secretStore(_ base: SecretStore, _ options: SandboxOptions) -> SandboxSecretStore? {
         // Isolé : un coffre vide à la place du trousseau, tout est généré.
-        if options.isolated { return SandboxSecretStore(base: MemorySecretStore(), generate: true) }
+        // Isolé : un coffre vide à la place du trousseau ; seules les valeurs données pour ce bac à sable
+        // (valeurs de développement de la configuration, secretValues) sont reprises, le reste est généré.
+        if options.isolated { return SandboxSecretStore(base: MemorySecretStore(), imported: options.importedSecrets, generate: true) }
         guard options.devSecrets || !options.importedSecrets.isEmpty else { return nil }
         return SandboxSecretStore(base: base, imported: options.importedSecrets, generate: options.devSecrets)
+    }
+
+    /// Valeurs de développement publiques déclarées par la configuration (`secretReference` avec
+    /// `spec.devValue`) : la valeur locale d'un secret qu'un fichier du dépôt écrit déjà en clair
+    /// (`requirepass admin`), reprise par les bacs à sable au lieu d'une valeur générée.
+    public static func devValues(_ pattern: CreasePattern) -> [String: String] {
+        Dictionary(pattern.facets.compactMap { facet -> (String, String)? in
+            guard facet.kind == .secretReference, let value = facet.spec.objectValue?["devValue"]?.stringValue else { return nil }
+            return (facet.name, value)
+        }, uniquingKeysWith: { first, _ in first })
     }
 
     // MARK: Bac à sable partiel
@@ -378,6 +393,12 @@ public struct Sandboxes: Sendable {
     /// Un port sans port d'hôte reste au choix du moteur ; si aucun port libre n'est trouvé, idem.
     static func relocate(_ pattern: CreasePattern, port: () -> Int?) -> CreasePattern {
         var moves: [Int: Int] = [:]
+        return relocate(pattern, port: port, moves: &moves)
+    }
+
+    /// Même chose en partant de ports déjà attribués (`moves` : port d'origine → port du Mac),
+    /// complétés au passage.
+    static func relocate(_ pattern: CreasePattern, port: () -> Int?, moves: inout [Int: Int]) -> CreasePattern {
         var facets = pattern.facets
         for index in facets.indices where facets[index].kind == .container {
             guard var spec = facets[index].spec.objectValue, let ports = spec["ports"]?.arrayValue else { continue }
@@ -561,6 +582,77 @@ public struct Sandboxes: Sendable {
         guard let uuid = UUID(uuidString: id) else { return }
         await Trial(engine: engine, desk: desk).cleanUp(uuid)
         vault.remove(uuid.uuidString)
+    }
+
+    // MARK: Mise à jour
+
+    /// Applique une nouvelle configuration à un bac à sable en marche : seuls les services changés sont
+    /// reconstruits et recréés, les volumes (données) restent, les ports du Mac et les secrets déjà
+    /// générés aussi (les bases gardent leurs mots de passe). `pattern` : configuration complète, avant
+    /// réduction à `only` ; `also` : services à garder en plus de `only` (ceux qu'on vient d'ajouter).
+    public func update(_ id: String, pattern full: CreasePattern, also: [String] = [], secrets: SecretStore,
+                       values: [String: String] = [:], sources: (any SourceDesk)? = nil,
+                       timeout: Duration = .seconds(240)) async throws -> SandboxInfo {
+        guard let uuid = UUID(uuidString: id), let info = try await info(uuid.uuidString), var state = vault.state(uuid.uuidString) else {
+            throw SandboxProblem(.sandboxNotFound, "Bac à sable introuvable, ou créé avant les mises à jour : \(id).",
+                                 fix: ["sandbox_destroy puis sandbox_create avec la configuration voulue"])
+        }
+        let only = state.only.isEmpty ? [] : Array(Set(state.only + also)).sorted()
+        let pattern: CreasePattern
+        do {
+            pattern = try Self.narrow(full, to: only)
+        } catch {
+            throw SandboxProblem.classify(error, project: info.project, ref: info.ref, pattern: full)
+        }
+        // Secrets déjà générés gardés ; seuls les nouveaux sont générés.
+        let base: SecretStore = state.isolated ? MemorySecretStore() : secrets
+        let given = Self.devValues(full).merging(vault.read(uuid.uuidString)) { _, kept in kept }.merging(values) { _, new in new }
+        let own = SandboxSecretStore(base: base, imported: given, generate: state.devSecrets || state.isolated)
+        let recorder = RecordingSecretStore(own)
+        var moves = state.ports
+        let relocated = Self.relocate(pattern, port: Self.portPicker(), moves: &moves)
+        let labels = [Self.label: "1", Self.projectLabel: info.project, Self.refLabel: info.ref]
+            .merging(info.agent.map { [Self.agentLabel: String($0.prefix(128))] } ?? [:]) { $1 }
+            .merging(state.isolated ? [Self.isolatedLabel: "1"] : [:]) { $1 }
+        do {
+            let plan = try PressPlan.make(project: info.project, sheetID: uuid, flaps: [state.flap: "sandbox-\(uuid.uuidString.prefix(6).lowercased())"],
+                                          active: state.flap, patterns: [state.flap: relocated], secrets: recorder, ports: .canonical,
+                                          labels: labels, sources: sources)
+            try vault.write(own.own, for: uuid.uuidString)
+            try await Press(engine: engine, desk: desk).apply(plan)
+            state.pattern = full
+            state.only = only
+            state.ports = moves
+            try vault.writeState(state, for: uuid.uuidString)
+            let clock = ContinuousClock()
+            let deadline = clock.now.advanced(by: timeout)
+            while clock.now < deadline {
+                let containers = try await engine.containers().filter { $0.labels["dev.origami.sheet"] == uuid.uuidString }
+                if let failed = containers.first(where: Self.hasFailed) {
+                    let lines = (try? await engine.logs(container: failed.id, tail: 20))?.map(\.text).filter { !$0.isEmpty } ?? []
+                    throw SandboxProblem(.startFailed, "le service \(failed.name) s'est arrêté au démarrage (\(failed.status))",
+                                         details: lines.suffix(10).map { Trial.scrub($0, values: recorder.values) })
+                }
+                if containers.count == plan.containers.count, containers.allSatisfy({ $0.isRunning || Self.hasCompleted($0) }) {
+                    var updated = try await self.info(uuid.uuidString) ?? info
+                    updated.secrets = own.origins.mapValues(\.rawValue)
+                    return updated
+                }
+                try await Task.sleep(for: .seconds(1))
+            }
+            throw SandboxProblem(.timeout, "la mise à jour n'a pas démarré à temps (\(timeout.components.seconds) s)")
+        } catch {
+            // Le bac à sable reste en place, dans l'état atteint : l'agent corrige et recommence.
+            let known = recorder.values.union(own.own.values.map { $0 })
+            throw SandboxProblem.classify(error, project: info.project, ref: info.ref, pattern: pattern).scrubbed(Self.redactionForms(known))
+        }
+    }
+
+    /// Redémarre un service d'un bac à sable (après un changement de fichier monté, un état à rejouer).
+    public func restart(_ id: String, service: String) async throws {
+        let container = try await container(id, service: service)
+        try await engine.stop(container: container.id)
+        try await engine.start(container: container.id)
     }
 
     // MARK: Commandes et appels dans un bac à sable

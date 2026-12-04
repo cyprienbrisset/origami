@@ -20,6 +20,12 @@ enum SandboxSupport {
         var secretsFrom: String?
         /// Demande d'un agent (MCP) : règles plus strictes sur les dossiers et les fichiers.
         var agent = false
+        /// Services ajoutés ou remplacés pour ce bac à sable seulement (nom → spec, au format de
+        /// show_config, `dependsOn` compris). Rien n'est commité ; les secrets sont tous générés.
+        var extraServices: [String: JSONValue] = [:]
+        /// Valeurs de secrets pour ce bac à sable seulement (nom → valeur) : la configuration de la
+        /// pile attend parfois une valeur précise (mot de passe écrit dans un fichier du dépôt).
+        var secretValues: [String: String] = [:]
     }
 
     struct Prepared {
@@ -52,15 +58,29 @@ enum SandboxSupport {
             throw SandboxProblem(.refNotFound, "Référence « \(ref) » introuvable dans le projet \(sheet.name) (branche, tag ou commit).",
                                  fix: ["origami branch list -p \(sheet.name)"])
         }
+        return try prepare(origamist, sheet, ref: ref, base: pattern, request)
+    }
+
+    /// Même chose à partir d'une configuration donnée : celle d'un bac à sable en marche (mise à jour).
+    static func prepare(_ origamist: Origamist, _ sheet: Sheet, ref: String, base: CreasePattern, _ request: Request) throws -> Prepared {
+        var pattern = base
+        if !request.extraServices.isEmpty {
+            pattern = try withExtraServices(pattern, request.extraServices, kind: sheet.kind)
+        }
         do {
-            let desk = try ReamDesk.forProject(origamist, sheet)
+            var desk = try ReamDesk.forProject(origamist, sheet)
+            // Dépôt d'un service pas encore cloné (service ajouté, nouveau dépôt) : cloné à côté des autres.
+            let missing = Set(pattern.facets.compactMap { ((try? BuildRecipe(spec: $0.spec)) ?? nil)?.repository })
+                .filter { name in !desk.reams.contains { $0.name == name } }
+            if !missing.isEmpty { desk = try ReamDesk.cloneMissing(missing.sorted(), desk: desk, origamist: origamist, sheet: sheet) }
             var overrides: [String: SourceOverride] = [:]
             for (service, value) in request.services.sorted(by: { $0.key < $1.key }) {
                 guard let facet = pattern.facets.first(where: { $0.kind == .container && $0.name == service }),
                       let recipe = try BuildRecipe(spec: facet.spec) else {
                     let built = pattern.facets.filter { $0.kind == .container && ((try? BuildRecipe(spec: $0.spec)) ?? nil) != nil }.map(\.name)
                     throw SandboxProblem(.invalidService, "« \(service) » n'est pas un service construit depuis un dépôt.",
-                                         details: built.sorted(), fix: ["--service parmi : \(built.sorted().joined(separator: ", "))"])
+                                         details: built.sorted(), fix: ["--service parmi : \(built.sorted().joined(separator: ", "))",
+                                                                        "service absent de la configuration : extraServices (bac à sable seulement, secrets générés)"])
                 }
                 let override = try desk.sourceOverride(service: service, recipe: recipe, value: value, home: home,
                                                        directory: request.agent ? nil : FileManager.default.currentDirectoryPath)
@@ -80,19 +100,52 @@ enum SandboxSupport {
                 }
                 overrides[service] = override
             }
-            var imported: [String: String] = [:]
+            // Valeurs de développement de la configuration, puis celles données pour ce bac à sable.
+            var imported = Sandboxes.devValues(pattern).merging(request.secretValues) { _, given in given }
             if let file = request.secretsFrom {
                 let narrowed = try Sandboxes.narrow(pattern, to: request.only)
-                imported = SandboxOptions.imported(from: try dotenv(file, agent: request.agent), for: narrowed)
+                imported.merge(SandboxOptions.imported(from: try dotenv(file, agent: request.agent), for: narrowed)) { _, file in file }
             }
             return Prepared(pattern: pattern,
                             sources: overrides.isEmpty ? desk : OverlaySourceDesk(base: desk, overrides: overrides),
                             // Un agent : toujours isolé, tout est généré et le trousseau n'est jamais lu,
                             // même s'il construit son propre code (`services`) sans demander devSecrets.
-                            options: SandboxOptions(only: request.only, devSecrets: request.devSecrets || request.agent,
-                                                   importedSecrets: imported, isolated: request.agent))
+                            // Services ajoutés : leurs secrets ne viennent jamais du trousseau.
+                            options: SandboxOptions(only: request.only,
+                                                   devSecrets: request.devSecrets || request.agent || !request.extraServices.isEmpty,
+                                                   importedSecrets: imported, isolated: request.agent || !request.extraServices.isEmpty))
         } catch {
             throw SandboxProblem.classify(error, project: sheet.name, ref: ref, pattern: pattern)
+        }
+    }
+
+    /// Configuration du bac à sable : la référence, plus les services ajoutés ou remplacés. Un service
+    /// ajouté ne monte aucun dossier du Mac ; un service remplacé garde au plus les dossiers que la
+    /// configuration lui donnait déjà (un agent ne peut rien y lire de plus).
+    static func withExtraServices(_ pattern: CreasePattern, _ extra: [String: JSONValue], kind: EnvironmentKind) throws -> CreasePattern {
+        var sketch = pattern.sketch()
+        for (name, value) in extra.sorted(by: { $0.key < $1.key }) {
+            guard Naming.isValidResourceName(name), var spec = value.objectValue else {
+                throw SandboxProblem(.invalidService, "extraServices.\(name) : nom de service et objet spec attendus (format de show_config).")
+            }
+            let dependsOn = spec.removeValue(forKey: "dependsOn")?.arrayValue?.compactMap(\.stringValue)
+            let existing = sketch.facets.firstIndex { $0.kind == .container && $0.name == name }
+            let allowed = Set(existing.flatMap { sketch.facets[$0].spec?.objectValue?["mounts"]?.objectValue }?
+                .compactMap { destination, mount in Mount(mount).map { "\(destination)\u{0}\($0)" } } ?? [])
+            for (destination, mount) in spec["mounts"]?.objectValue ?? [:] {
+                if case .bind? = Mount(mount), !allowed.contains("\(destination)\u{0}\(Mount(mount)!)") {
+                    throw SandboxProblem(.invalidFolder, "extraServices.\(name) : un service ajouté ne monte pas de dossier du Mac (\(destination)).",
+                                         fix: ["retirer ce montage, ou garder exactement celui que la configuration donne déjà à \(name)"])
+                }
+            }
+            let facet = FacetSketch(id: existing.flatMap { sketch.facets[$0].id }, kind: .container, name: name, spec: .object(spec),
+                                    dependsOn: dependsOn ?? existing.flatMap { sketch.facets[$0].dependsOn })
+            if let existing { sketch.facets[existing] = facet } else { sketch.facets.append(facet) }
+        }
+        do {
+            return try sketch.crease(kind: kind, previous: pattern)
+        } catch {
+            throw SandboxProblem(.invalidService, "extraServices : configuration refusée (\(error.localizedDescription)).")
         }
     }
 
