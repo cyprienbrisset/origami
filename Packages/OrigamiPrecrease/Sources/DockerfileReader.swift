@@ -75,8 +75,43 @@ struct DockerfileReader {
         return Array(NSOrderedSet(array: ports)) as? [String] ?? ports
     }
 
+    /// Le Dockerfile copie-t-il tout le code avant d'installer les dépendances Node ? Chaque branche
+    /// réinstalle alors toutes ses dépendances, et deux branches ne partagent aucune de ces couches.
+    static func installsAfterFullCopy(_ text: String) -> Bool {
+        let manifests = ["package.json", "package-lock.json", "npm-shrinkwrap.json", "pnpm-lock.yaml", "yarn.lock", "bun.lock", "bun.lockb"]
+        let install = #"(^|[\s;&|(])(npm\s+(ci|install|i)\b|pnpm\s+(install|i)\b|yarn(\s+install\b|\s*($|&|;))|bun\s+install\b)"#
+        var copiedAll = false
+        var copiedManifests = false
+        for (keyword, arguments) in instructions(text) {
+            switch keyword {
+            case "FROM":
+                copiedAll = false
+                copiedManifests = false
+            case "COPY", "ADD":
+                let sources = ShellWords.split(arguments).filter { !$0.hasPrefix("--") }.dropLast()
+                if sources.contains(where: { $0 == "." || $0 == "./" }) {
+                    copiedAll = true
+                } else if sources.contains(where: { source in
+                    source.contains(".origami/pulp") || manifests.contains { source.hasSuffix($0) } || source.hasPrefix("package")
+                }) {
+                    copiedManifests = true
+                }
+            case "RUN":
+                if copiedAll, !copiedManifests, arguments.range(of: install, options: .regularExpression) != nil { return true }
+            default:
+                continue
+            }
+        }
+        return false
+    }
+
     func read(into report: inout PrecreaseReport) throws -> Blank? {
         guard let data = try stock.read(file) else { return nil }
+        if Self.installsAfterFullCopy(String(decoding: data, as: UTF8.self)) {
+            report.warnings.append("\(stock.name)/\(file) : tout le code est copié avant l'installation des dépendances, "
+                + "chaque branche les réinstalle en entier et n'en partage rien. Copiez d'abord package.json et le verrou, "
+                + "installez, puis copiez le code (ou utilisez la couche commune d'Origami : COPY .origami/pulp/base/).")
+        }
         let folder = file.folder
         let base = name ?? (folder == "." ? stock.name : (folder as NSString).lastPathComponent)
         var blank = Blank(name: base, repository: stock.name, source: file, scope: "\(stock.name):\(file)", folder: folder)

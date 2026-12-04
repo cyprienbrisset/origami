@@ -1055,6 +1055,11 @@ private struct ServicePanel: View {
                                 .help("Enregistre une version de « \(flap.name) » où ce seul service est construit depuis cette référence")
                         }
                         Text("Vide : le dossier de travail du dépôt.").font(.system(size: 11)).foregroundStyle(Kami.inkFaint)
+                        Toggle(isOn: Binding(get: { build.live == true }, set: { setLive($0) })) {
+                            Text("Mode direct : code monté, rechargé à chaud").font(.system(size: 12))
+                        }
+                        .toggleStyle(.switch).controlSize(.mini)
+                        .help("L'image ne contient que les dépendances, partagée par les branches au même verrou ; le dossier du code est monté au lancement (Docker seulement)")
                     }
                     // La liste des références passe au-dessus des sections suivantes.
                     .zIndex(showReferences ? 1 : 0)
@@ -1155,6 +1160,15 @@ private struct ServicePanel: View {
         error = table.updateService(node.name, on: flap, message: message) { spec in
             guard var recipe = try BuildRecipe(spec: .object(spec)) else { return }
             recipe.ref = value.isEmpty ? nil : value
+            spec["build"] = recipe.jsonValue
+        }
+    }
+
+    private func setLive(_ live: Bool) {
+        let message = live ? "\(node.name) : mode direct (code monté)" : "\(node.name) : image complète"
+        error = table.updateService(node.name, on: flap, message: message) { spec in
+            guard var recipe = try BuildRecipe(spec: .object(spec)) else { return }
+            recipe.live = live
             spec["build"] = recipe.jsonValue
         }
     }

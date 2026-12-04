@@ -67,7 +67,33 @@ public struct PressPlan: Sendable {
         public var dockerfileInline: String? = nil
         /// Valeurs résolues des arguments qui référencent un secret : à retirer des messages d'échec.
         public var secretValues: Set<String> = []
+        /// Manifestes de dépendances ajoutés à l'archive (voir `Pulp`).
+        public var extras: [String: Data] = [:]
+        /// Mode direct : image des seules dépendances, code monté au lancement.
+        public var wet: WetFold? = nil
     }
+
+    /// Pliage mouillé : le papier humide reste malléable. En mode direct (`spec.build.live`), l'image ne
+    /// contient que les dépendances (partagée par les branches au même verrou) et le dossier du code de
+    /// la branche est monté dessus : une modification est rechargée à chaud, sans reconstruire.
+    public struct WetFold: Sendable, Hashable {
+        /// Dossier du code sur le Mac (contexte de construction), monté sur `/app`.
+        public let source: String
+        /// Dossiers des `node_modules` (relatifs au contexte), pris dans l'image.
+        public let packageFolders: [String]
+        /// Sorties écrites par les serveurs de développement (`.next`, `dist`), propres au conteneur.
+        public let outputs: [String]
+        /// Commandes qui suivaient la copie du code (`prisma generate`) : lancées au démarrage.
+        public let setup: [String]
+        /// Commande de l'image (`CMD`), reprise quand `setup` impose un point d'entrée.
+        public let command: [String]?
+    }
+
+    /// Variables qui font surveiller les fichiers par scrutation : les modifications faites sur le Mac
+    /// n'arrivent pas dans la VM comme des événements inotify.
+    static let pollingEnvironment = ["CHOKIDAR_USEPOLLING": "true", "WATCHPACK_POLLING": "true", "TSC_WATCHFILE": "DynamicPriorityPolling"]
+    /// Étiquette des volumes du mode direct.
+    public static let wetLabel = "dev.origami.wet"
 
     public let sheetID: UUID
     public let networks: [Network]
@@ -138,7 +164,8 @@ public struct PressPlan: Sendable {
         labels extraLabels: [String: String] = [:],
         sources: (any SourceDesk)? = nil,
         pinned: [UUID: Set<UUID>] = [:],
-        sharedFolders: [String]? = nil
+        sharedFolders: [String]? = nil,
+        liveBuilds: Bool = true
     ) throws -> PressPlan {
         let running = patterns.filter { flaps[$0.key] != nil }
         let plan = PlyPlanner.plan(running, pinned: pinned)
@@ -189,7 +216,8 @@ public struct PressPlan: Sendable {
             }
             if let recipe {
                 // Image construite : étiquette déterministe tirée du commit et de l'empreinte du contexte.
-                let build = try Self.build(recipe, project: project, facet: facet.name, sources: sources, scope: secrets.imageScope) {
+                let build = try Self.build(recipe, project: project, facet: facet.name, sources: sources, scope: secrets.imageScope,
+                                           live: recipe.live && liveBuilds) {
                     resolve($0, project: project, secrets: secrets, missing: &missing)
                 }
                 builds[build.tag] = build
@@ -270,6 +298,25 @@ public struct PressPlan: Sendable {
                 }
             }
             if !binds.isEmpty { hostConfig["Binds"] = .array(binds) }
+            if let wet = recipe.flatMap({ _ in builds[body["Image"]?.stringValue ?? ""]?.wet }) {
+                if let sharedFolders, !Self.isShared(wet.source, in: sharedFolders) {
+                    throw OrigamiError.invalidManifest(
+                        "\(facet.name) (mode direct) monte \(wet.source), hors des dossiers du Mac partagés avec la VM "
+                            + "(\(sharedFolders.joined(separator: ", "))).")
+                }
+                let fingerprint = builds[body["Image"]?.stringValue ?? ""]?.fingerprint ?? ""
+                hostConfig["Mounts"] = .array(Self.wetMounts(wet, container: name, project: project, fingerprint: fingerprint, sheet: sheetID))
+                var env = body["Env"]?.arrayValue ?? []
+                let declared = Set(env.compactMap { $0.stringValue?.split(separator: "=").first.map(String.init) })
+                for (key, value) in Self.pollingEnvironment.sorted(by: { $0.key < $1.key }) where !declared.contains(key) {
+                    env.append(.string("\(key)=\(value)"))
+                }
+                body["Env"] = .array(env)
+                if !wet.setup.isEmpty, spec["entrypoint"] == nil {
+                    body["Entrypoint"] = .array(["sh", "-c", wet.setup.joined(separator: " && ") + " && exec \"$@\"", "origami"].map(JSONValue.string))
+                    if body["Cmd"] == nil, let command = wet.command { body["Cmd"] = .array(command.map(JSONValue.string)) }
+                }
+            }
             if let restart = spec["restart"]?.stringValue { hostConfig["RestartPolicy"] = .object(["Name": .string(restart)]) }
             if let memory = limits?.memoryBytes {
                 hostConfig["Memory"] = .number(Double(memory))
@@ -337,7 +384,7 @@ public struct PressPlan: Sendable {
     /// Prépare la construction d'une image : contenu du dépôt (dossier de travail ou commit),
     /// contexte confiné au dépôt, étiquette déterministe.
     static func build(_ recipe: BuildRecipe, project: String, facet: String, sources: (any SourceDesk)?,
-                      scope: String = "", resolve: (String) -> String) throws -> Build {
+                      scope: String = "", live: Bool = false, resolve: (String) -> String) throws -> Build {
         guard let sources else {
             throw OrigamiError.notFound("dépôt de code de \(facet) (projet sans dépôt lié : origami import)")
         }
@@ -345,7 +392,39 @@ public struct PressPlan: Sendable {
         let root = URL(fileURLWithPath: checkout.path).resolvingSymlinksInPath().standardizedFileURL.path
         let context = URL(fileURLWithPath: root + "/" + recipe.context).resolvingSymlinksInPath().standardizedFileURL.path
         guard context == root || context.hasPrefix(root + "/") else { throw BuildContextError.outside(recipe.context) }
-        let fingerprint = try BuildContext(directory: context, dockerfile: recipe.dockerfile, inline: recipe.dockerfileInline)
+        // Dépendances en deux couches (voir `Pulp`) : manifestes de la référence et de la branche.
+        var inline = recipe.dockerfileInline
+        var extras: [String: Data] = [:]
+        var wet: WetFold?
+        var text = recipe.dockerfileInline ?? (try? String(contentsOfFile: context + "/" + recipe.dockerfile, encoding: .utf8))
+        // Recette générée avant les couches communes : mise en deux couches à la construction.
+        var branchManifests: [String: Data]?
+        if let generated = recipe.dockerfileInline, !Pulp.isLayered(generated) {
+            let manifests = Pulp.manifests(in: context)
+            branchManifests = manifests
+            if let upgraded = Pulp.layered(generated, manifests: manifests) {
+                text = upgraded
+                inline = upgraded
+            }
+        }
+        if let text, Pulp.isLayered(text) {
+            let branch = branchManifests ?? Pulp.manifests(in: context)
+            let reference = sources.baseline(repository: recipe.repository).map { Pulp.manifests(in: $0.path + "/" + recipe.context) }
+            extras = Pulp.extras(base: reference?.isEmpty == false ? reference : nil, branch: branch)
+            if live, let parts = Pulp.dependencyRecipe(text) {
+                inline = parts.dockerfile
+                let frameworks = Pulp.frameworks(in: context)
+                let outputs = frameworks.next.map { $0 == "." ? ".next" : $0 + "/.next" } + frameworks.nest.map { $0 == "." ? "dist" : $0 + "/dist" }
+                wet = WetFold(source: context, packageFolders: Pulp.packageFolders(branch), outputs: outputs,
+                              setup: parts.setup, command: parts.command)
+            }
+        }
+        if live, wet == nil {
+            throw OrigamiError.invalidManifest(
+                "\(facet) : spec.build.live demande une recette qui installe les dépendances avant de copier le code "
+                    + "(recette générée par Origami pour une application Node, ou un Dockerfile qui copie \(Pulp.baseFolder)/ puis \(Pulp.branchFolder)/ avant « COPY . . »)")
+        }
+        let fingerprint = try BuildContext(directory: context, dockerfile: recipe.dockerfile, inline: inline, extras: extras, codeless: wet != nil)
             .fingerprint(dockerfile: recipe.dockerfile, args: scoped(recipe.args, scope), target: recipe.target)
         let version = (checkout.sha.map { String($0.prefix(12)) } ?? "wd") + "-" + fingerprint.prefix(12)
         // Une image ne sort pas de son projet : ses arguments `secret:` y sont résolus, et ses caches de
@@ -356,9 +435,36 @@ public struct PressPlan: Sendable {
             fingerprint: String(shared.prefix(32)), project: project,
             facetName: facet, repository: checkout.repository, ref: recipe.ref, sha: checkout.sha,
             context: context, dockerfile: recipe.dockerfile,
-            args: recipe.args.mapValues(resolve), target: recipe.target, dockerfileInline: recipe.dockerfileInline,
-            secretValues: Set(recipe.args.values.filter { $0.contains("secret:") }.map(resolve).filter { !$0.isEmpty })
+            args: recipe.args.mapValues(resolve), target: recipe.target, dockerfileInline: inline,
+            secretValues: Set(recipe.args.values.filter { $0.contains("secret:") }.map(resolve).filter { !$0.isEmpty }),
+            extras: extras, wet: wet
         )
+    }
+
+    /// Montages du mode direct : le code sur `/app` ; chaque `node_modules` dans un volume rempli depuis
+    /// l'image à sa création, commun aux branches dont l'image de dépendances est la même (même empreinte),
+    /// sauf si des commandes de démarrage y écrivent (`prisma generate` : propre au conteneur) ; les
+    /// sorties des serveurs de développement dans un volume propre au conteneur, gardé d'un lancement à l'autre.
+    static func wetMounts(_ wet: WetFold, container: String, project: String, fingerprint: String, sheet: UUID) -> [JSONValue] {
+        func target(_ relative: String) -> String { relative == "." ? "/app" : "/app/" + relative }
+        func volume(_ name: String, at path: String, labels: [String: String]) -> JSONValue {
+            .object(["Type": .string("volume"), "Source": .string(name), "Target": .string(path),
+                     "VolumeOptions": .object(["Labels": .object(labels.mapValues(JSONValue.string))])])
+        }
+        var mounts: [JSONValue] = [.object(["Type": .string("bind"), "Source": .string(wet.source), "Target": .string("/app")])]
+        let shared = wet.setup.isEmpty
+        for folder in wet.packageFolders {
+            let suffix = folder == "." ? "root" : dns(folder)
+            let name = shared ? "origami-\(dns(project))-pulp-\(fingerprint.prefix(12))-\(suffix)" : "\(container)-pulp-\(suffix)"
+            var labels = [wetLabel: "node_modules"]
+            if !shared { labels["dev.origami.sheet"] = sheet.uuidString }
+            mounts.append(volume(name, at: target(folder) + "/node_modules", labels: labels))
+        }
+        for output in wet.outputs {
+            mounts.append(volume("\(container)-out-\(dns(output))", at: target(output),
+                                 labels: [wetLabel: "output", "dev.origami.sheet": sheet.uuidString]))
+        }
+        return mounts
     }
 
     /// Arguments de build pour l'empreinte : ceux qui portent un secret prennent la portée du coffre.

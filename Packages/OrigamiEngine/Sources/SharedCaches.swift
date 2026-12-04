@@ -33,6 +33,39 @@ public enum SharedCaches {
         Manager(id: "cargo", pattern: try! Regex(#"(^|[\s;&|(])cargo\s+(build|fetch|install)\b"#), target: "/usr/local/cargo/registry"),
     ]
 
+    /// Outils de construction du contexte dont le cache sert d'une branche à l'autre : `next build` ne
+    /// recompile que les modules changés (`.next/cache`), Turborepo et Nx restaurent les paquets d'un
+    /// monorepo dont les sources n'ont pas changé. Ces caches sont propres à un service (`unit`) : deux
+    /// applications différentes s'invalideraient l'une l'autre.
+    public struct BuildTools: Sendable, Hashable {
+        /// Dossiers des applications Next.js, relatifs au contexte.
+        public var next: [String] = []
+        public var turbo = false
+        public var nx = false
+        /// Service (dépôt de l'étiquette d'image : `origami/<projet>-<service>`).
+        public var unit = ""
+
+        public init(next: [String] = [], turbo: Bool = false, nx: Bool = false, unit: String = "") {
+            self.next = next
+            self.turbo = turbo
+            self.nx = nx
+            self.unit = unit
+        }
+
+        /// Outils présents dans un dossier de contexte.
+        public static func scan(_ directory: String, unit: String) -> BuildTools {
+            let manager = FileManager.default
+            return BuildTools(next: Pulp.frameworks(in: directory).next,
+                              turbo: manager.fileExists(atPath: directory + "/turbo.json"),
+                              nx: manager.fileExists(atPath: directory + "/nx.json"), unit: unit)
+        }
+
+        var isEmpty: Bool { next.isEmpty && !turbo && !nx }
+    }
+
+    /// Commande de construction d'une application (`next build`, `npm run build`, `turbo run build`…).
+    nonisolated(unsafe) static let buildPattern = try! Regex(#"(^|[\s;&|(/])((next|nest|turbo|nx|tsc|vite)\s+(run\s+)?build|(npm|pnpm|yarn|bun)\s+(run\s+)?build)\b"#)
+
     /// Images de base d'un Dockerfile (`FROM image [AS nom]`), sans les étapes internes, `scratch`
     /// ni les références qui dépendent d'un argument (`FROM node:${VERSION}`).
     public static func baseImages(_ dockerfile: String) -> [String] {
@@ -53,10 +86,33 @@ public enum SharedCaches {
 
     /// Dockerfile enrichi, ou nil s'il n'y a rien à ajouter.
     /// - Parameter scope: identifiant non devinable du domaine de confiance (le projet), voir `Vat`.
-    public static func enrich(_ dockerfile: String, scope: String) -> String? {
-        let scope = String(scope.lowercased().map { $0.isLetter || $0.isNumber ? $0 : "-" }.prefix(48))
+    public static func enrich(_ dockerfile: String, scope: String, tools: BuildTools = BuildTools()) -> String? {
+        func clean(_ text: String, _ length: Int) -> String { String(text.lowercased().map { $0.isLetter || $0.isNumber ? $0 : "-" }.prefix(length)) }
+        let scope = clean(scope, 48)
+        let unit = clean(tools.unit.split(separator: "/").last.map(String.init) ?? "", 48)
         var changed = false
         var user = "root"
+        // Dossier courant (`WORKDIR`) et dossier où le contexte a été copié (`COPY . <dossier>`).
+        var workdir = "/"
+        var root: String?
+        func resolve(_ path: String) -> String {
+            let joined = path.hasPrefix("/") ? path : (workdir.hasSuffix("/") ? workdir : workdir + "/") + path
+            var parts: [Substring] = []
+            for part in joined.split(separator: "/") where part != "." {
+                if part == ".." { _ = parts.popLast() } else { parts.append(part) }
+            }
+            return "/" + parts.joined(separator: "/")
+        }
+        func buildMounts(_ body: Substring) -> [String] {
+            guard !tools.isEmpty, body.contains(buildPattern) else { return [] }
+            let base = root ?? workdir
+            func at(_ relative: String) -> String { relative == "." ? base : (base.hasSuffix("/") ? base : base + "/") + relative }
+            var mounts: [(id: String, target: String)] = tools.next.map { ("next-" + clean($0 == "." ? "root" : $0, 32), at($0) + "/.next/cache") }
+            if tools.turbo { mounts.append(("turbo", at(".turbo/cache"))) }
+            if tools.nx { mounts.append(("nx", at(".nx/cache"))) }
+            // Verrouillé : deux branches qui construisent la même application ne l'écrivent pas en même temps.
+            return mounts.map { "--mount=type=cache,id=origami-\(scope)-\(unit)-\($0.id),target=\($0.target),sharing=locked" }
+        }
         var lines: [String] = []
         // Instructions sur plusieurs lignes (« \ » en fin de ligne) : traitées d'un bloc.
         var pending: [String] = []
@@ -69,6 +125,14 @@ public enum SharedCaches {
             switch keyword {
             case "FROM":
                 user = "root"
+                workdir = "/"
+                root = nil
+            case "WORKDIR":
+                workdir = resolve(String(trimmed.dropFirst(7).trimmingCharacters(in: .whitespaces)))
+            case "COPY", "ADD":
+                // `COPY . .`, `COPY . /app` : le contexte entier, hors options (`--chown`, `--link`).
+                let words = trimmed.split(whereSeparator: \.isWhitespace).dropFirst().filter { !$0.hasPrefix("--") }
+                if words.count == 2, words.first == "." || words.first == "./" { root = resolve(String(words.last!)) }
             case "USER":
                 user = trimmed.dropFirst(4).trimmingCharacters(in: .whitespaces)
             case "RUN" where user == "root" || user == "0" || user.hasPrefix("root:") || user.hasPrefix("0:"):
@@ -76,6 +140,7 @@ public enum SharedCaches {
                 if !body.contains("--mount=type=cache") {
                     let mounts = managers.filter { body.contains($0.pattern) }
                         .map { "--mount=type=cache,id=origami-\(scope)-\($0.id),target=\($0.target),sharing=shared" }
+                        + buildMounts(body)
                     if !mounts.isEmpty {
                         let indent = instruction.prefix { $0 == " " || $0 == "\t" }
                         lines.append(indent + "RUN " + mounts.joined(separator: " ") + body)

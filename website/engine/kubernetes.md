@@ -109,7 +109,7 @@ Comme un [bac à sable](/ai/sandboxes) Docker : tous les secrets sont générés
 
 ## Ce qui reste propre à Docker
 
-Les fonctions suivantes ne s'appliquent pas encore aux branches déployées sur Kubernetes : volumes copie-à-l'écriture et instantanés de données (`origami snapshot`), pliage profond (branches endormies), coût par branche, schéma animé par le trafic, et les outils MCP des bacs à sable (`sandbox_exec`, `sandbox_http`). Le versionnement (commits, diff, fusion, demandes) est le même : il porte sur la configuration, pas sur le moteur qui l'exécute.
+Les fonctions suivantes ne s'appliquent pas encore aux branches déployées sur Kubernetes : volumes copie-à-l'écriture et instantanés de données (`origami snapshot`), pliage profond (branches endormies), coût par branche, schéma animé par le trafic, mode direct (`spec.build.live` : l'image complète est construite), et les outils MCP des bacs à sable (`sandbox_exec`, `sandbox_http`). Le versionnement (commits, diff, fusion, demandes) est le même : il porte sur la configuration, pas sur le moteur qui l'exécute.
 
 ## Désactiver ou réinitialiser
 

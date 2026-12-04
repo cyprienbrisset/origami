@@ -128,6 +128,23 @@ origami service ref api feature/auth -m "API en feature/auth, le reste sur main"
 origami up
 ```
 
+## origami service live
+
+Passe un service en **mode direct** : son image ne contient plus que les dépendances, partagée par les branches au même verrou, et le dossier du code de la branche est monté au lancement, rechargé à chaud (`next dev`, `nest start --watch`). C'est un commit de configuration (`spec.build.live`). Voir [Constructions › Mode direct](/concepts/builds#mode-direct-le-code-monte-sans-image-par-branche).
+
+```text
+USAGE: origami service live [--portfolio <portfolio>] [--project <project>] <service> [--off] [-b <branch>] [-m <message>]
+```
+
+| Argument ou option | Rôle | Défaut |
+|---|---|---|
+| `<service>` | Service construit, avec une recette qui installe ses dépendances à part (recette générée pour une application Node) | — |
+| `--off` | Revenir à l'image complète | — |
+| `-b, --branch` | Branche Origami à modifier | branche active |
+| `-m, --message` | Message du commit | `<service> : mode direct (code monté)` |
+
+Docker seulement : `origami kube up` construit toujours l'image complète.
+
 ## origami service fetch
 
 Récupère (`git fetch`) la référence des services construits et affiche le SHA résolu. La presse récupère d'elle-même une référence absente, mais ne met jamais à jour une branche déjà présente sans cette commande.

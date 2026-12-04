@@ -36,7 +36,24 @@ public struct ReamDesk: SourceDesk {
     public func checkout(repository: String?, ref: String?) throws -> SourceCheckout {
         let ream = try ream(repository)
         guard let ref else { return SourceCheckout(repository: ream.name, path: ream.path, sha: nil) }
-        let sha = try resolve(ref, in: ream)
+        return try frozen(try resolve(ref, in: ream), of: ream)
+    }
+
+    public func baseline(repository: String?) -> SourceCheckout? {
+        guard let ream = try? ream(repository) else { return nil }
+        let head = (try? GitRepository.git(["symbolic-ref", "--quiet", "refs/remotes/origin/HEAD"], in: ream.path))?
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let candidates = [head].compactMap { $0 } + ["refs/remotes/origin/main", "refs/remotes/origin/master", "refs/heads/main", "refs/heads/master"]
+        for candidate in candidates {
+            guard let sha = (try? GitRepository.git(["rev-parse", "--verify", "--quiet", "\(candidate)^{commit}"], in: ream.path))?
+                .trimmingCharacters(in: .whitespacesAndNewlines), Ream.isSHA(sha) else { continue }
+            return try? frozen(sha, of: ream)
+        }
+        return nil
+    }
+
+    /// Copie figée d'un commit, au sous-dossier du dépôt lié.
+    func frozen(_ sha: String, of ream: Ream) throws -> SourceCheckout {
         // Un dépôt lié peut être un sous-dossier d'un dépôt Git (projet d'un monorepo) : la copie
         // figée couvre tout le dépôt, on y retrouve le même sous-dossier.
         // `realpath` des deux côtés : Foundation retire `/private` de `/private/var`, Git non.

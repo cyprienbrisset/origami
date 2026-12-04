@@ -68,12 +68,18 @@ public protocol SourceDesk: Sendable {
     /// Même chose pour la construction d'un service précis : un bac à sable peut construire un
     /// service depuis un autre dossier ou un autre commit (voir `OverlaySourceDesk`).
     func checkout(repository: String?, ref: String?, service: String) throws -> SourceCheckout
+    /// Copie de la branche de référence du dépôt (`origin/HEAD`, sinon `main` ou `master`), sans
+    /// téléchargement : base commune des dépendances de toutes les branches (voir `Pulp`). Nil si
+    /// le dépôt n'en a pas.
+    func baseline(repository: String?) -> SourceCheckout?
 }
 
 extension SourceDesk {
     public func checkout(repository: String?, ref: String?, service: String) throws -> SourceCheckout {
         try checkout(repository: repository, ref: ref)
     }
+
+    public func baseline(repository: String?) -> SourceCheckout? { nil }
 }
 
 /// Contenu d'un dépôt prêt pour une construction.
@@ -115,9 +121,13 @@ public struct BuildRecipe: Hashable, Sendable {
     /// son texte rejoint le contexte au moment de construire, sous le nom `dockerfile`, sans jamais
     /// être écrit dans le dépôt (l'équivalent de `dockerfile_inline` dans Compose).
     public var dockerfileInline: String?
+    /// Mode direct (`spec.build.live`) : l'image ne contient que les dépendances, partagée par toutes les
+    /// branches au même verrou ; le code de la branche est monté au lancement et rechargé à chaud.
+    public var live: Bool
 
     public init(repository: String? = nil, ref: String? = nil, context: String = ".", dockerfile: String = "Dockerfile",
-                args: [String: String] = [:], target: String? = nil, dockerfileInline: String? = nil) {
+                args: [String: String] = [:], target: String? = nil, dockerfileInline: String? = nil, live: Bool = false) {
+        self.live = live
         self.repository = repository
         self.ref = ref
         self.context = context
@@ -137,6 +147,11 @@ public struct BuildRecipe: Hashable, Sendable {
         context = object["context"]?.stringValue ?? "."
         dockerfile = object["dockerfile"]?.stringValue ?? "Dockerfile"
         target = object["target"]?.stringValue
+        switch object["live"] {
+        case nil: live = false
+        case .bool(let value)?: live = value
+        default: throw BuildRecipeError("spec.build.live doit valoir true ou false")
+        }
         if let inline = object["dockerfileInline"] {
             guard let text = inline.stringValue, !text.isEmpty else { throw BuildRecipeError("spec.build.dockerfileInline doit être un texte non vide") }
             dockerfileInline = text
@@ -169,6 +184,7 @@ public struct BuildRecipe: Hashable, Sendable {
         if !args.isEmpty { object["args"] = .object(args.mapValues(JSONValue.string)) }
         if let target { object["target"] = .string(target) }
         if let dockerfileInline { object["dockerfileInline"] = .string(dockerfileInline) }
+        if live { object["live"] = .bool(true) }
         return .object(object)
     }
 }

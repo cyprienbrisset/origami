@@ -313,8 +313,8 @@ struct GraphCommand: AsyncParsableCommand {
 struct ServiceCommand: ParsableCommand {
     static let configuration = CommandConfiguration(
         commandName: "service",
-        abstract: "Référence Git des services construits depuis un dépôt.",
-        subcommands: [Ref.self, Fetch.self]
+        abstract: "Référence Git et mode direct des services construits depuis un dépôt.",
+        subcommands: [Ref.self, Fetch.self, Live.self]
     )
 
     struct Ref: ParsableCommand {
@@ -349,6 +349,47 @@ struct ServiceCommand: ParsableCommand {
             let crease = try origamist.crease(sketch, on: flapName, in: sheet, message: text)
             print("[\(flapName) \(Style.yellow(crease.shortID))] \(Style.cleanLine(text))")
             Output.print(Diagrammer.diagram(from: before, to: try origamist.pattern(at: crease.shortID, in: sheet)))
+        }
+    }
+
+    struct Live: ParsableCommand {
+        static let configuration = CommandConfiguration(
+            abstract: "Mode direct : monter le code de la branche sur une image de dépendances partagée (commit de configuration).",
+            discussion: """
+            L'image ne contient plus que les dépendances, commune aux branches au même verrou ; le dossier du code \
+            est monté au lancement et le serveur de développement (next dev, nest start --watch) recharge à chaud. \
+            Pour une recette générée par Origami (application Node) ou un Dockerfile qui copie .origami/pulp/base/. \
+            Docker seulement : sur Kubernetes, l'image reste complète. --off revient à l'image complète.
+            """
+        )
+        @OptionGroup var workspace: Workspace
+        @Argument(help: "Service.") var service: String
+        @Flag(name: .long, help: "Revenir à l'image complète.") var off = false
+        @Option(name: .shortAndLong, help: "Branche Origami (par défaut : la branche active).") var branch: String?
+        @Option(name: .shortAndLong, help: "Message du commit.") var message: String?
+
+        func run() throws {
+            let (origamist, sheet) = try workspace.open()
+            let flapName = try targetFlap(branch, origamist, sheet)
+            let before = try origamist.pattern(at: flapName, in: sheet)
+            var sketch = before.sketch()
+            guard let index = sketch.facets.firstIndex(where: { $0.kind == .container && $0.name == service }) else {
+                throw ValidationError("Service inconnu : \(service)")
+            }
+            let spec = sketch.facets[index].spec ?? .object([:])
+            guard var recipe = try BuildRecipe(spec: spec) else { throw ValidationError("\(service) n'est pas construit depuis un dépôt (pas de spec.build).") }
+            guard recipe.live == off else {
+                print("\(service) : mode direct déjà \(off ? "désactivé" : "activé").")
+                return
+            }
+            recipe.live = !off
+            var object = spec.objectValue ?? [:]
+            object["build"] = recipe.jsonValue
+            sketch.facets[index].spec = .object(object)
+            let text = message ?? (off ? "\(service) : image complète" : "\(service) : mode direct (code monté)")
+            let crease = try origamist.crease(sketch, on: flapName, in: sheet, message: text)
+            print("[\(flapName) \(Style.yellow(crease.shortID))] \(Style.cleanLine(text))")
+            if !off { print("Appliquer : origami up \(flapName)") }
         }
     }
 

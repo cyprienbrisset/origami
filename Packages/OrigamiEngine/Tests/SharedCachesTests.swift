@@ -43,3 +43,24 @@ import Testing
     """
     #expect(SharedCaches.baseImages(dockerfile) == ["node:22-alpine", "node:22-trixie-slim"])
 }
+
+@Test func applicationBuildsKeepTheirCompilerCacheAcrossBranches() throws {
+    let dockerfile = """
+    FROM node:22-alpine AS builder
+    WORKDIR /srv
+    COPY package.json pnpm-lock.yaml ./
+    RUN pnpm install --frozen-lockfile
+    COPY . .
+    RUN pnpm run build
+    RUN echo fin
+    """
+    let tools = SharedCaches.BuildTools(next: ["apps/web"], turbo: true, unit: "origami/shop-web")
+    let enriched = try #require(SharedCaches.enrich(dockerfile, scope: "Shop", tools: tools))
+    let runs = enriched.split(separator: "\n").filter { $0.hasPrefix("RUN") }
+    #expect(runs[0].contains("id=origami-shop-pnpm") && !runs[0].contains(".next"))
+    #expect(runs[1] == "RUN --mount=type=cache,id=origami-shop-shop-web-next-apps-web,target=/srv/apps/web/.next/cache,sharing=locked "
+        + "--mount=type=cache,id=origami-shop-shop-web-turbo,target=/srv/.turbo/cache,sharing=locked pnpm run build")
+    #expect(runs[2] == "RUN echo fin")
+    // Sans outil reconnu, une construction reste telle quelle.
+    #expect(SharedCaches.enrich("FROM node\nRUN npm run build\n", scope: "shop") == nil)
+}

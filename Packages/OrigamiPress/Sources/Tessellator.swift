@@ -61,7 +61,8 @@ public struct Tessellator: Sendable {
                               active: Bool = true, sandbox: String? = nil) throws -> Tessellation {
         let plan = try PressPlan.make(project: project, sheetID: sheetID, flaps: [flap: branch], active: flap,
                                       patterns: [flap: pattern], secrets: secrets, ports: .canonical,
-                                      sources: sources, sharedFolders: sharedFolders)
+                                      sources: sources, sharedFolders: sharedFolders,
+                                      liveBuilds: false) // mode direct propre à Docker : l'image complète sur Kubernetes
         let namespace = sandbox.map { "origami-sandbox-\($0)" } ?? namespace(project: project, branch: branch)
         var labels = [projectLabel: PressPlan.dns(project), branchLabel: PressPlan.dns(branch)].merging(managedBy) { $1 }
         if let sandbox { labels[sandboxLabel] = sandbox }

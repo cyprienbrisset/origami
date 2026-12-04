@@ -21,7 +21,19 @@ enum Mould {
             lines.append("RUN apt-get update && apt-get install -y --no-install-recommends \(packages.joined(separator: " ")) && rm -rf /var/lib/apt/lists/*")
         }
         lines += fiber.prelude
-        lines += ["WORKDIR /app", "COPY . ."]
+        lines.append("WORKDIR /app")
+        if let install = fiber.install, let reinstall = fiber.reinstall {
+            // Dossiers et fichier ajoutés par Origami à la construction (`Pulp`, module OrigamiEngine).
+            lines += [
+                "# Dépendances de la branche de référence (main) : une couche commune à toutes les branches.",
+                "COPY .origami/pulp/base/ ./",
+                "RUN \(install)",
+                "# Dépendances de cette branche : seuls les paquets qui diffèrent de la référence.",
+                "COPY .origami/pulp/branch/ ./",
+                "RUN while IFS= read -r f; do rm -f -- \"$f\"; done < .origami-pulp-stale && rm -f .origami-pulp-stale && \(reinstall)",
+            ]
+        }
+        lines.append("COPY . .")
         lines += fiber.setup.map { "RUN \($0)" }
         let relative = fiber.relativeFolder
         if relative != "." { lines.append("WORKDIR /app/\(relative)") }

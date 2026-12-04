@@ -117,6 +117,13 @@ public enum Precreaser {
                 guard let build = sets[index].blanks[position].build, build.inline == nil,
                       sets[index].blanks[position].source.hasSuffix(".yml") || sets[index].blanks[position].source.hasSuffix(".yaml"),
                       let home = stocksByName[build.repository ?? sets[index].blanks[position].repository] else { continue }
+                let file = build.context.joined(build.dockerfile)
+                let warning = "\(home.name)/\(file) : tout le code est copié avant l'installation des dépendances"
+                if let data = (try? home.read(file)) ?? nil, DockerfileReader.installsAfterFullCopy(String(decoding: data, as: UTF8.self)),
+                   !report.warnings.contains(where: { $0.hasPrefix(warning) }) {
+                    report.warnings.append(warning + ", chaque branche les réinstalle en entier et n'en partage rien. Copiez d'abord "
+                        + "package.json et le verrou, installez, puis copiez le code (ou utilisez la couche commune d'Origami : COPY .origami/pulp/base/).")
+                }
                 try ExampleEnvironment.complete(stock: home, folder: build.context, into: &sets[index].blanks[position],
                                                 ledger: ledger, report: &report)
             }

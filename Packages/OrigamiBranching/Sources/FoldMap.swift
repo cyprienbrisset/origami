@@ -27,6 +27,8 @@ public struct FoldMap: Codable, Hashable, Sendable {
         public var dockerfile: String
         /// Commit réellement construit, quand il est connu (étiquettes des conteneurs en marche).
         public var sha: String?
+        /// Mode direct (`spec.build.live`) : code monté sur une image de dépendances partagée.
+        public var live: Bool? = nil
     }
 
     public struct Resources: Codable, Hashable, Sendable {
@@ -147,7 +149,7 @@ public struct FoldMap: Codable, Hashable, Sendable {
             var node = Node(id: "container/\(facet.name)", kind: kind, name: facet.name, image: recipe == nil ? image : nil)
             if let recipe {
                 node.build = Source(repository: recipe.repository, ref: recipe.ref, context: recipe.context,
-                                    dockerfile: recipe.dockerfile, sha: revisions[facet.name])
+                                    dockerfile: recipe.dockerfile, sha: revisions[facet.name], live: recipe.live ? true : nil)
             }
             let scheme = kind == .datastore ? image.flatMap(datastoreScheme) : nil
             for value in spec["ports"]?.arrayValue ?? [] {

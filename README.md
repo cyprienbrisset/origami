@@ -47,6 +47,8 @@ Docker Desktop et les autres moteurs de conteneurs font tourner des conteneurs. 
 | Branches inutilisées gelées, réveillées à la première connexion | **oui** | — |
 | Image construite une fois par contenu, entre branches et services | **oui** | — |
 | Caches de paquets ajoutés et partagés automatiquement | **oui** | — |
+| Dépendances Node communes aux branches, seules les versions qui diffèrent réinstallées | **oui** | — |
+| Mode direct : code de la branche monté sur une image de dépendances partagée | **oui** | — |
 | Santé des dépendances testée chaque seconde au démarrage | **oui** | — |
 | Import d'un dossier ou de plusieurs dépôts, architecture déduite | **oui** | — |
 | Copie isolée d'une branche pour un agent IA, par MCP, avec garde-fous | **oui** | — |
@@ -56,7 +58,7 @@ Docker Desktop et les autres moteurs de conteneurs font tourner des conteneurs. 
 | | |
 |---|---|
 | **Moteur autonome** | API Docker prête en ≈ 2 s, système invité sur mesure (noyau Linux LTS et système glibc minimal construits par Buildroot, livré complet : démarrage hors ligne, ≈ 105 Mio utilisés dans la VM à vide, 30 % de moins qu'avec Alpine), mémoire prise au Mac bornée (plafond du cache de l'invité), VM Linux via Virtualization.framework, Docker 28 dans l'invité, API Docker sur `~/.origami/run/docker.sock` (compatible `docker` et Compose), ports relayés sur `localhost`, dossier personnel partagé en virtiofs (montage hors partage refusé avec un message clair), démarrage dans l'ordre des dépendances avec santé testée chaque seconde au démarrage |
-| **Constructions partagées** | La cuve : une image par contenu (`origami/vat:<empreinte>`), partagée entre branches et services d'un projet (jamais entre projets : domaines de confiance), construite une seule fois même demandée en même temps ; constructions en parallèle, bases démarrées pendant ce temps ; BuildKit avec caches npm, pnpm, yarn, pip, Go, Maven, Gradle et Cargo communs au projet, ajoutés sans toucher au Dockerfile |
+| **Constructions partagées** | La cuve : une image par contenu (`origami/vat:<empreinte>`), partagée entre branches et services d'un projet (jamais entre projets : domaines de confiance), construite une seule fois même demandée en même temps ; constructions en parallèle, bases démarrées pendant ce temps ; BuildKit avec caches npm, pnpm, yarn, pip, Go, Maven, Gradle et Cargo communs au projet, ajoutés sans toucher au Dockerfile ; dépendances Node en deux couches (celle de `main`, commune à toutes les branches, puis les seuls paquets qui diffèrent) ; caches de `next build`, Turborepo et Nx partagés entre branches ; mode direct (`origami service live`) qui monte le code sur une image de dépendances partagée, rechargé à chaud |
 | **Versionnement** | Projets, branches, commits immuables (message proposé à partir du diff), tags, diff champ par champ, fusion à trois voies avec résolution des conflits, `revert` et `restore`, audit chaîné SHA-256 |
 | **Lien Git** | `origami.json` dans le dépôt de code : chaque `git commit` ou `git checkout` est suivi par Origami grâce aux hooks |
 | **Pliage profond** | Hibernation des branches inactives (conteneurs gelés, mémoire dans zram) et réveil à la première connexion sur un port publié, poids CPU (branche active 1000, fond 100), mémoire juste suffisante (`memory.high` guidé par la PSI), KSM guidé, ballon mémoire rendu à macOS, coût marginal de chaque branche (`origami cost`, outil MCP `branch_cost`) |

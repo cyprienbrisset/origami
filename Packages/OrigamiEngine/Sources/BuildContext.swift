@@ -17,10 +17,18 @@ public struct BuildRequest: Sendable, Hashable {
     public var cacheScope: String?
     /// Dockerfile généré par Origami, envoyé sous le nom `dockerfile` (jamais écrit dans le dépôt).
     public var dockerfileInline: String?
+    /// Fichiers ajoutés à l'archive (chemin → contenu), jamais écrits dans le dépôt (voir `Pulp`).
+    public var extras: [String: Data]
+    /// Contexte sans le code du dépôt : seulement le Dockerfile et `extras` (image de dépendances du
+    /// mode direct, le code est monté au lancement).
+    public var codeless: Bool
 
     public init(context: String, dockerfile: String = "Dockerfile", tag: String, args: [String: String] = [:],
-                target: String? = nil, labels: [String: String] = [:], dockerfileInline: String? = nil, cacheScope: String? = nil) {
+                target: String? = nil, labels: [String: String] = [:], dockerfileInline: String? = nil, cacheScope: String? = nil,
+                extras: [String: Data] = [:], codeless: Bool = false) {
         self.cacheScope = cacheScope
+        self.extras = extras
+        self.codeless = codeless
         self.context = context
         self.dockerfile = dockerfile
         self.tag = tag
@@ -172,11 +180,14 @@ public struct BuildContext: Sendable {
     /// Dockerfile généré, ajouté à l'archive sous `inlinePath` (rien n'est écrit dans le dossier).
     public let inlineDockerfile: Data?
     public let inlinePath: String?
+    /// Fichiers ajoutés par Origami (voir `BuildRequest.extras`).
+    public let extras: [String: Data]
 
     /// Parcourt le contexte en respectant `.dockerignore`. Un lien symbolique dont la cible sort
     /// du contexte est refusé ; le Dockerfile doit être dans le contexte. Avec `inline`, le
     /// Dockerfile est ce texte, envoyé sous le nom `dockerfile` (un fichier du même nom est remplacé).
-    public init(directory: String, dockerfile: String = "Dockerfile", inline: String? = nil) throws {
+    public init(directory: String, dockerfile: String = "Dockerfile", inline: String? = nil,
+                extras: [String: Data] = [:], codeless: Bool = false) throws {
         let root = URL(fileURLWithPath: directory).resolvingSymlinksInPath().standardizedFileURL.path
         self.root = root
         let ignoreText = try? String(contentsOfFile: root + "/.dockerignore", encoding: .utf8)
@@ -189,6 +200,7 @@ public struct BuildContext: Sendable {
         let replaced = inline == nil ? nil : dockerfileRelative
         inlineDockerfile = inline.map { Data($0.utf8) }
         inlinePath = replaced
+        self.extras = extras
         // Le Dockerfile et le .dockerignore sont toujours envoyés, comme le fait la CLI Docker.
         let always: Set<String> = [dockerfileRelative, ".dockerignore"]
 
@@ -202,7 +214,7 @@ public struct BuildContext: Sendable {
                 let attributes = try manager.attributesOfItem(atPath: full)
                 let type = attributes[.type] as? FileAttributeType
                 // Le Dockerfile généré remplace un fichier du même nom.
-                if path == replaced { continue }
+                if path == replaced || extras[path] != nil { continue }
                 let excluded = !always.contains(path) && ignore.excludes(path)
                 if excluded && !(type == .typeDirectory && ignore.hasExceptions) { continue }
                 guard entries.count < Self.maxEntries else { throw BuildContextError.tooLarge(Self.maxEntries) }
@@ -230,7 +242,8 @@ public struct BuildContext: Sendable {
                 }
             }
         }
-        try walk("")
+        // Sans code : rien du dossier n'est lu (le Dockerfile est forcément généré).
+        if !codeless { try walk("") }
         self.entries = entries
     }
 
@@ -244,6 +257,10 @@ public struct BuildContext: Sendable {
         if let inlineDockerfile, let inlinePath {
             feed("inline:\(inlinePath)")
             hasher.update(data: inlineDockerfile)
+        }
+        for path in extras.keys.sorted() {
+            feed("extra:\(path)")
+            hasher.update(data: extras[path]!)
         }
         for entry in entries {
             switch entry.kind {
@@ -273,6 +290,12 @@ public struct BuildContext: Sendable {
             try TarWriter.header(path: inlinePath, type: "0", mode: 0o644, size: Int64(inlineDockerfile.count), into: output)
             try output.write(contentsOf: inlineDockerfile)
             try TarWriter.pad(Int64(inlineDockerfile.count), into: output)
+        }
+        for path in extras.keys.sorted() {
+            let data = extras[path]!
+            try TarWriter.header(path: path, type: "0", mode: 0o644, size: Int64(data.count), into: output)
+            try output.write(contentsOf: data)
+            try TarWriter.pad(Int64(data.count), into: output)
         }
         for entry in entries {
             switch entry.kind {

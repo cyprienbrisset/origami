@@ -120,7 +120,8 @@ public actor Vat {
         labels[PressPlan.fingerprintBuildLabel] = build.fingerprint
         let request = BuildRequest(context: build.context, dockerfile: build.dockerfile, tag: build.canonical,
                                    args: build.args, target: build.target, labels: labels,
-                                   dockerfileInline: build.dockerfileInline, cacheScope: cacheScope(of: build.project))
+                                   dockerfileInline: build.dockerfileInline, cacheScope: cacheScope(of: build.project),
+                                   extras: build.extras, codeless: build.wet != nil)
         // Un registre qui coupe des connexions (beaucoup de téléchargements simultanés) fait échouer une
         // construction sans qu'elle soit fautive : nouvel essai, qui repart des paquets déjà en cache.
         var attempt = 1

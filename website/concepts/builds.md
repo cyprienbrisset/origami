@@ -1,5 +1,5 @@
 ---
-description: Comment Origami construit les images de vos services - une seule fois par contenu, en parallèle, avec des caches de paquets partagés entre tous les services et toutes les branches d'un projet.
+description: Comment Origami construit les images de vos services - une seule fois par contenu, en parallèle, avec des dépendances et des caches de compilation partagés entre toutes les branches d'un projet, et un mode direct qui monte le code sans reconstruire.
 ---
 
 # Constructions d'images
@@ -13,6 +13,9 @@ Dans un projet à microservices, les images se ressemblent beaucoup. Dans le pro
 | La cuve | une image de même contenu, quelle que soit la branche, le service ou le projet qui la demande |
 | Constructions en parallèle | rien n'attend inutilement : les bases démarrent pendant les constructions, chaque service part dès que son image est prête |
 | BuildKit et caches partagés | les étapes identiques de constructions simultanées (`FROM`, `corepack enable`…) ; le téléchargement d'un paquet npm, pnpm, yarn, pip, Go, Maven, Gradle ou Cargo |
+| Couche de dépendances commune | l'installation des `node_modules` de la branche de référence ; chaque branche n'ajoute que les paquets dont la version diffère |
+| Caches de compilation | les modules que `next build`, Turborepo ou Nx ont déjà compilés sur une autre branche |
+| Mode direct | l'image elle-même : le code de la branche est monté dessus et rechargé à chaud |
 
 ## La cuve
 
@@ -74,6 +77,66 @@ Un paquet n'est donc téléchargé qu'une fois pour tous les services et toutes 
 - l'identifiant du cache est tiré du projet et d'une clé secrète propre à votre Mac (`~/.origami/build-cache.key`, HMAC-SHA256) : un Dockerfile ne peut pas le deviner pour monter le cache d'un autre projet ;
 - un cache n'est jamais partagé entre projets : une construction peut écrire dans le cache (un module Go, un jar Maven ou une roue pip y sont ensuite réutilisés sans vérification), et un dépôt tiers ne doit pas pouvoir piéger les constructions d'un autre projet ;
 - une instruction qui monte déjà un cache, ou qui tourne sous un autre utilisateur que root (après `USER`), est laissée telle quelle.
+
+## Dépendances Node : une couche commune à toutes les branches
+
+D'une branche à l'autre, une application Next.js ou NestJS change surtout de code ; ses `node_modules`, qui pèsent bien plus lourd, changent peu. Encore faut-il que l'image installe les dépendances **avant** de copier le code : sinon la moindre modification d'un fichier relance toute l'installation, et deux branches ne partagent aucune de ces couches.
+
+Pour une application sans Dockerfile, la recette qu'Origami génère installe les dépendances en deux couches :
+
+```dockerfile
+WORKDIR /app
+# Dépendances de la branche de référence (main) : une couche commune à toutes les branches.
+COPY .origami/pulp/base/ ./
+RUN npm ci
+# Dépendances de cette branche : seuls les paquets qui diffèrent de la référence.
+COPY .origami/pulp/branch/ ./
+RUN while IFS= read -r f; do rm -f -- "$f"; done < .origami-pulp-stale && rm -f .origami-pulp-stale && npm install --no-audit --no-fund
+COPY . .
+```
+
+Ces deux dossiers n'existent pas dans votre dépôt : Origami les ajoute à l'archive envoyée au moteur.
+
+1. **`base`** contient les manifestes (`package.json` de chaque membre de l'espace de travail, verrou, `.npmrc`, `pnpm-workspace.yaml`, `.yarnrc.yml`, `.yarn/releases`, `patches/`…) tels qu'ils sont sur la **branche de référence** du dépôt (`origin/HEAD`, sinon `main` ou `master`, lue localement, sans téléchargement). Cette couche est la même pour toutes les branches : une seule copie sur le disque de la VM, et les mêmes fichiers en mémoire pour tous les conteneurs qui la lisent.
+2. **`branch`** contient les manifestes de la branche, puis une installation **incrémentale** (`npm install`, `pnpm install --frozen-lockfile`, `yarn install`, `bun install`) par-dessus la première. Une branche qui monte la version de quelques paquets ne réécrit que ces paquets. Un manifeste de la référence que la branche n'a plus (membre d'un espace de travail supprimé, verrou d'un autre gestionnaire) est d'abord retiré. Le résultat est celui d'une installation depuis le verrou de la branche ; à verrou identique, la couche vient du cache, vide.
+
+Quelques précisions :
+
+- les recettes générées **avant** cette version passent en deux couches à la construction, sans réimport ;
+- un script d'installation (`postinstall`, `prepare`…) qui lance un fichier du dépôt garde l'installation après la copie du code, sinon il ne trouverait pas ce fichier. `husky`, `patch-package` et `only-allow` ne bloquent rien. L'import le signale ;
+- **votre propre Dockerfile** n'est jamais réécrit. S'il copie tout le code avant d'installer (`COPY . .` puis `npm ci`), l'import l'indique dans ses avertissements. Vous pouvez copier `package.json` et le verrou d'abord, ou reprendre les deux couches ci-dessus : Origami remplit `.origami/pulp/` pour tout Dockerfile qui copie `.origami/pulp/base/`.
+
+## Compilation : caches de Next.js, Turborepo et Nx
+
+Une construction qui lance la compilation de l'application (`next build`, `nest build`, `turbo run build`, `nx build`, `npm run build`, `pnpm build`…) reçoit aussi un cache BuildKit, propre au service et commun à ses branches :
+
+| Outil détecté dans le contexte | Cache monté |
+|---|---|
+| `next.config.*` (chaque application Next.js) | `<dossier de l'application>/.next/cache` : seuls les modules modifiés sont recompilés |
+| `turbo.json` | `.turbo/cache` : les paquets d'un monorepo dont les sources n'ont pas changé sont restaurés, pas recompilés |
+| `nx.json` | `.nx/cache`, même principe |
+
+Le chemin suit le `WORKDIR` et la copie du code (`COPY . /app`). Deux branches ne l'écrivent jamais en même temps (`sharing=locked`). `nest build` (tsc) n'a pas de cache réutilisable sans modifier votre `tsconfig` : une application NestJS profite de la couche de dépendances commune, et de Turborepo ou Nx dans un monorepo.
+
+## Mode direct : le code monté, sans image par branche
+
+```bash
+origami service live web        # commit de configuration : spec.build.live = true
+origami up
+origami service live web --off  # retour à l'image complète
+```
+
+En mode direct, l'image du service ne contient que les dépendances (les deux couches ci-dessus, sans `COPY . .`). Les branches au même verrou partagent donc **la même image**, et le dossier du code de la branche est monté sur `/app` au lancement :
+
+| Monté | D'où |
+|---|---|
+| `/app` | le dossier de travail du dépôt (branche sans référence : vos modifications sont rechargées à chaud), ou la copie figée du commit |
+| `node_modules` de chaque membre | un volume rempli depuis l'image à sa création, commun aux branches dont les dépendances sont identiques ; vos `node_modules` du Mac (binaires macOS) restent cachés |
+| `.next`, `dist` | un volume propre au conteneur, gardé d'un lancement à l'autre |
+
+La commande reste celle de la recette (`next dev`, `nest start --watch`). Les modifications faites sur le Mac n'arrivent pas dans la VM comme des événements de fichiers : Origami fait scruter les fichiers (`WATCHPACK_POLLING`, `CHOKIDAR_USEPOLLING`, `TSC_WATCHFILE`). Une commande qui suivait la copie du code (`prisma generate`) est lancée au démarrage ; ses `node_modules` sont alors propres au conteneur, puisqu'elle y écrit.
+
+Le mode direct demande une recette qui installe les dépendances à part (recette générée, ou Dockerfile qui copie `.origami/pulp/base/`), et un dépôt dans un dossier partagé avec la VM (votre dossier personnel par défaut). Il est propre à Docker : sur [Kubernetes](/engine/kubernetes), l'image reste complète.
 
 ## Images de base et réseau
 

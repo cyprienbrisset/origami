@@ -29,6 +29,10 @@ struct Fiber: Hashable {
     var prelude: [String] = []
     /// Commandes d'installation, lancées à la racine du contexte une fois le code copié.
     var setup: [String] = []
+    /// Installation des dépendances avant le code, en deux couches (voir `Pulp` et `Mould`) : depuis
+    /// les manifestes de la branche de référence, puis, incrémentale, depuis ceux de la branche.
+    var install: String?
+    var reinstall: String?
     /// Commande du service, lancée dans le dossier de l'application.
     var command: [String] = []
     /// Variables posées dans l'image (écoute sur toutes les interfaces, port).
@@ -326,11 +330,25 @@ struct FiberReader {
         fiber.image = manager.name == "bun" ? "oven/bun:1" : "node:\(version)-slim"
         if manager.name == "pnpm" || manager.name == "yarn" { fiber.prelude.append("RUN corepack enable") }
         let locked = manager.lockFolder != nil
-        switch manager.name {
-        case "pnpm": fiber.setup.append(locked ? "pnpm install --frozen-lockfile" : "pnpm install")
-        case "yarn": fiber.setup.append("yarn install")
-        case "bun": fiber.setup.append("bun install")
-        default: fiber.setup.append(locked ? "npm ci" : "npm install")
+        let install: (first: String, again: String) = switch manager.name {
+        case "pnpm": locked ? ("pnpm install --frozen-lockfile", "pnpm install --frozen-lockfile") : ("pnpm install", "pnpm install")
+        case "yarn": ("yarn install", "yarn install")
+        case "bun": ("bun install", "bun install")
+        // `npm ci` repart de zéro : la seconde installation, incrémentale, passe par `npm install`.
+        default: locked ? ("npm ci", "npm install --no-audit --no-fund") : ("npm install", "npm install --no-audit --no-fund")
+        }
+        // Installer avant de copier le code suppose que l'installation ne le lise pas : un script
+        // `postinstall` qui lance un fichier du dépôt garde l'installation après la copie.
+        let lifecycle = [package, folder == "." ? nil : json("package.json")].compactMap { $0 }.flatMap { manifest in
+            ["preinstall", "install", "postinstall", "prepare"].compactMap { manifest["scripts"]?.objectValue?[$0]?.stringValue }
+        }
+        let harmless = ["husky", "is-ci", "only-allow", "npx only-allow", "patch-package", "npx patch-package"]
+        if let script = lifecycle.first(where: { script in !harmless.contains { script.hasPrefix($0) } }) {
+            fiber.setup.append(install.first)
+            fiber.notes.append("\(folder) : dépendances installées après la copie du code (script « \(script) »), sans couche commune aux branches")
+        } else {
+            fiber.install = install.first
+            fiber.reinstall = install.again
         }
         if dependencies["prisma"] != nil || dependencies["@prisma/client"] != nil {
             fiber.systemPackages.append("openssl")

@@ -129,7 +129,8 @@ func snapshot(_ root: String) -> [String: Date] {
 
     // Installation à la racine de l'espace de travail, lancement dans le dossier de l'application.
     let api = try #require(result.inline("api"))
-    #expect(api.contains("RUN pnpm install --frozen-lockfile\nWORKDIR /app/apps/api\n"))
+    #expect(api.contains("COPY .origami/pulp/base/ ./\nRUN pnpm install --frozen-lockfile\n"))
+    #expect(api.contains("&& pnpm install --frozen-lockfile\nCOPY . .\nWORKDIR /app/apps/api\n"))
     #expect(result.spec("api")["build"]?.objectValue?["context"] == ".")
     #expect(result.spec("api")["ports"] == .array(["4000:4000/tcp"]))
     #expect(result.env("api")["DATABASE_URL"] == "postgres://postgres:secret:postgres-password@postgres:5432/app")
@@ -197,7 +198,8 @@ func snapshot(_ root: String) -> [String: Date] {
     let result = try Precreaser.analyze([fixture.stock("platform")])
     #expect(result.containerNames == ["billing", "rabbitmq"])
     #expect(result.spec("billing")["build"]?.objectValue?["context"] == ".")
-    #expect(try #require(result.inline("billing")).contains("RUN npm install\nWORKDIR /app/services/billing\n"))
+    #expect(try #require(result.inline("billing")).contains("RUN npm install\n# Dépendances de cette branche"))
+    #expect(try #require(result.inline("billing")).contains("COPY . .\nWORKDIR /app/services/billing\n"))
     #expect(result.env("billing")["RABBITMQ_URL"] == "amqp://guest:guest@rabbitmq:5672")
     #expect(result.report.repositories.first?.layout == ["espaces de travail npm (package.json : workspaces)"])
 }
@@ -469,4 +471,37 @@ func snapshot(_ root: String) -> [String: Date] {
         "we b/package.json": #"{"scripts": {"dev": "next dev"}, "dependencies": {"next": "15.0.0"}}"#,
     ])
     #expect(throws: PrecreaseError.self) { try Precreaser.analyze([fixture.stock("x")]) }
+}
+
+@Test func installsBeforeTheFullCopyAreReported() {
+    #expect(DockerfileReader.installsAfterFullCopy("FROM node:22\nWORKDIR /app\nCOPY . .\nRUN npm ci\nCMD [\"node\", \"main.js\"]"))
+    #expect(!DockerfileReader.installsAfterFullCopy("FROM node:22\nCOPY package*.json ./\nRUN npm ci\nCOPY . .\nRUN npm run build"))
+    #expect(!DockerfileReader.installsAfterFullCopy("FROM node:22\nCOPY .origami/pulp/base/ ./\nRUN npm ci\nCOPY . ."))
+    #expect(!DockerfileReader.installsAfterFullCopy("FROM golang\nCOPY . .\nRUN go build"))
+}
+
+@Test func nodeRecipesInstallTheReferenceThenTheBranchBeforeTheCode() throws {
+    let fixture = try Fixture([
+        "package.json": #"{"scripts": {"dev": "next dev", "prepare": "husky"}, "dependencies": {"next": "15.0.0"}}"#,
+        "package-lock.json": "{}",
+    ])
+    let dockerfile = try #require(try Precreaser.analyze([fixture.stock("web")]).inline("web"))
+    #expect(dockerfile.contains("""
+    WORKDIR /app
+    # Dépendances de la branche de référence (main) : une couche commune à toutes les branches.
+    COPY .origami/pulp/base/ ./
+    RUN npm ci
+    # Dépendances de cette branche : seuls les paquets qui diffèrent de la référence.
+    COPY .origami/pulp/branch/ ./
+    RUN while IFS= read -r f; do rm -f -- "$f"; done < .origami-pulp-stale && rm -f .origami-pulp-stale && npm install --no-audit --no-fund
+    COPY . .
+    """))
+
+    // Un postinstall qui lance un fichier du dépôt : installation après la copie du code.
+    let scripted = try Fixture([
+        "package.json": #"{"scripts": {"dev": "next dev", "postinstall": "node scripts/setup.js"}, "dependencies": {"next": "15.0.0"}}"#,
+        "package-lock.json": "{}",
+    ])
+    let plain = try #require(try Precreaser.analyze([scripted.stock("web")]).inline("web"))
+    #expect(plain.contains("COPY . .\nRUN npm ci\n") && !plain.contains(".origami/pulp"))
 }

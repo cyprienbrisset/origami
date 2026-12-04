@@ -26,6 +26,10 @@ public struct OverlaySourceDesk: SourceDesk {
         try base.checkout(repository: repository, ref: ref)
     }
 
+    public func baseline(repository: String?) -> SourceCheckout? {
+        base.baseline(repository: repository)
+    }
+
     public func checkout(repository: String?, ref: String?, service: String) throws -> SourceCheckout {
         switch overrides[service] {
         case .folder(let path)?:

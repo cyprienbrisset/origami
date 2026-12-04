@@ -610,6 +610,8 @@ Les utilisateurs manipulent des notions familières de Git (branche, commit, mer
 | Dockerfile généré à l'import | `Mould` | Le moule du papetier, qui donne sa forme à la feuille |
 | Branche déployée sur Kubernetes | `Tessellator` → `Tessellation` | La tessellation : un même motif répété sur la feuille, un namespace par branche |
 | Place disque inutile et son nettoyage | `ScrapBin`, `Scrap` | La corbeille où l'on jette les chutes de papier |
+| Couche de dépendances commune aux branches | `Pulp` | La pâte : la matière commune dont toutes les feuilles sont faites |
+| Mode direct (code monté, rechargé à chaud) | `WetFold` | Le pliage mouillé : le papier humide reste malléable |
 
 ## 5. Stockage hybride
 
