@@ -51,6 +51,22 @@ USAGE: origami project delete [--portfolio <portfolio>] [--project <project>] <n
 
 Sans `--yes`, le nom du projet est demandé. Non exposée aux agents IA (MCP).
 
+## origami repo
+
+Dépôts de code liés au projet : ceux que cite `build.source.repo`. `origami import` les lie à la création du projet ; `repo add` en lie un ensuite, par exemple pour ajouter au projet une application qui se construit depuis un nouveau dépôt.
+
+```text
+USAGE: origami repo list [--portfolio <portfolio>] [--project <project>]
+USAGE: origami repo add [--portfolio <portfolio>] [--project <project>] <path> [--name <name>]
+```
+
+```bash
+git clone -b dev https://github.com/acme/wakatest.git ~/Origami/acme/wakatest
+origami repo add ~/Origami/acme/wakatest
+```
+
+Le nom vaut par défaut celui du dossier, en minuscules ; l'adresse `origin` est relevée (identifiants masqués à l'affichage). Rien n'est commité : la configuration cite ensuite le dépôt par son nom.
+
 ## origami branch list
 
 Liste les branches du projet. C'est la sous-commande par défaut : `origami branch` suffit.
