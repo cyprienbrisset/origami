@@ -39,6 +39,9 @@ if [ -n "${ORIGAMI_GUEST_CACHE:-}" ]; then
     # conteneur (uid 1000) doit écrire dans ses sous-dossiers (sinon ccache échoue, et avec lui le compilateur).
     chmod -R a+rwX "$ORIGAMI_GUEST_CACHE/dl" "$ORIGAMI_GUEST_CACHE/ccache"
     set -- "$@" -v "$ORIGAMI_GUEST_CACHE/dl:/build/dl" -v "$ORIGAMI_GUEST_CACHE/ccache:/build/ccache"
+    # Le dépôt Git de la base NVD restauré appartient lui aussi à l'utilisateur de l'hôte : Git refuse
+    # d'y travailler (« dubious ownership ») sans cette exception, propre au conteneur.
+    set -- "$@" -e GIT_CONFIG_COUNT=1 -e GIT_CONFIG_KEY_0=safe.directory -e GIT_CONFIG_VALUE_0='*'
 fi
 docker build -q -t origami/guest-builder Guest/system/builder >/dev/null
 cve() {
