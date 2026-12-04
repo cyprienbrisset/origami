@@ -63,6 +63,7 @@ export default defineConfig({
       { text: 'IA et tests', link: '/ai/overview', activeMatch: '/ai/' },
       { text: 'Référence', link: '/reference/cli', activeMatch: '/reference/' },
       { text: 'Aide', link: '/help/troubleshooting', activeMatch: '/help/' },
+      { text: 'Performances', link: '/performance', activeMatch: '/performance' },
     ],
 
     sidebar,

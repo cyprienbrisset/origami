@@ -9,7 +9,7 @@ export const sidebar = [
       { text: 'Installation', link: '/guide/installation' },
       { text: 'Prise en main rapide', link: '/guide/quick-start' },
       { text: "Visite de l'app", link: '/guide/app-tour' },
-      { text: 'Comparatif avec un autre moteur', link: '/guide/benchmarks' },
+      { text: 'Performances', link: '/performance' },
     ],
   },
   {

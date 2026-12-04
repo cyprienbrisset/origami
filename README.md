@@ -72,25 +72,28 @@ Docker Desktop et les autres moteurs de conteneurs font tourner des conteneurs. 
 | **Interface** | App SwiftUI, direction **Sumi-e** (encre de nuit, or, sceaux), graphe en notation de pliage, endormir ou réveiller une branche et voir son coût (propre, commun, compressé, fusionné, CPU), schéma de connexion des services à la Railway, en colonnes, étoile, cercle ou constellation (automatique : la forme qui croise le moins ; cartes déplaçables, gardées avec le projet) (plan en bandes par famille au-delà de 12 services, bases partagées en pastilles ; santé de chaque service, redémarrage, terminal et journaux en direct), instantanés de données par commit, diff de schéma des bases dans les demandes, écran des bacs à sable des agents, Réglages (⌘, : machine, pliage profond, dossiers partagés, contexte docker), journal d'activité (humains et agents IA, chaîne d'audit vérifiée), palette de commandes ⌘K, barre des menus, onboarding ; mise à jour seule quand la CLI ou un agent écrit dans le catalogue, reconnexion automatique au moteur, sobre au repos (relevé toutes les 30 s sans fenêtre à l'écran) |
 | **Secrets** | Trousseau macOS ; la configuration ne contient que des noms (`secret:db-password`) ; jamais affichés dans le schéma, saisis service par service |
 
-## Comparatif avec un autre moteur
+## Performances
 
-Mesuré sur un vrai projet multi-dépôts (son infrastructure locale, 8 services), face à un moteur de conteneurs du marché, mêmes réglages pour les deux ([méthode et résultats complets](https://cyprienbrisset.github.io/origami/guide/benchmarks)) :
+Mesuré sur un vrai projet multi-dépôts (son infrastructure locale, 8 services), face à un moteur de conteneurs du marché pour Mac, mêmes réglages pour les deux. La page [Performances](https://cyprienbrisset.github.io/origami/performance) détaille la méthode, les conditions et les résultats bruts.
+
+**Origami prend l'avantage dès que plusieurs branches tournent :**
 
 | | Origami | Moteur de référence |
 |---|---:|---:|
-| Démarrage à froid du moteur | 3,2 s | 3,2 s |
-| Infra démarrée → Keycloak répond | **42,8 s** | 49,1 s |
-| Nouvelle branche avec une copie de la base (2 M lignes) | **27,9 s** | 51,3 s |
 | Conteneurs pour 3 branches | **11** | 24 |
-| Mémoire prise au Mac, 3 branches | **3 949 Mio** | 4 823 Mio |
-| Mémoire dans la VM, 3 branches | **1 534 Mio** | 2 518 Mio |
+| Mémoire utilisée dans la VM, 3 branches | **1 268 Mio** | 2 470 Mio |
+| Mémoire dans la VM, 2 branches sur 3 endormies | **1 251 Mio** | 2 692 Mio |
+| Mémoire prise au Mac, 3 branches | **4 636 Mio** | 4 753 Mio |
+| Nouvelle branche avec une copie de la base (2 M lignes) | **27,9 s** | 51,3 s |
 | `fsync` par seconde dans un volume | **3 540** ¹ | 442 |
-| Mémoire prise au Mac, 1 branche | 3 959 Mio | **2 865 Mio** |
-| Lecture de 5 000 fichiers du Mac | 3,0 s | **1,3 s** |
+| Dépendances Node d'une branche Next.js de plus | **54 ko** | 469 Mo ² |
 
-¹ Durabilité différente : survit à un plantage de la VM, pas forcément à une coupure de courant ([détails](https://cyprienbrisset.github.io/origami/guide/benchmarks)).
+**Au coude à coude :** démarrage à froid (3,2 s des deux côtés), infra démarrée (42,8 s contre 49,1 s), mémoire au repos (757 contre 964 Mio).
 
-Origami gagne dès qu'il y a plusieurs branches et des données à brancher, et démarre désormais aussi vite que le moteur de référence (7,1 → 3,2 s) en prenant deux fois moins de mémoire au repos qu'avant. Le moteur de référence reste devant sur la mémoire avec une seule branche et sur les fichiers partagés (son propre partage de fichiers, là où Origami utilise le virtiofs d'Apple).
+**Le moteur de référence reste devant** sur la mémoire prise au Mac avec une seule branche (2 760 contre 3 996 Mio) et sur la lecture des fichiers du Mac (1,3 contre 3,0 s pour 5 000 fichiers).
+
+¹ Durabilité différente : survit à un plantage de la VM, pas forcément à une coupure de courant.
+² Dockerfile classique qui copie le code avant `npm ci` : les dépendances sont réinstallées pour chaque branche.
 
 ## Installation
 

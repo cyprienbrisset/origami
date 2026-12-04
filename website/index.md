@@ -17,8 +17,8 @@ hero:
       text: Commencer
       link: /guide/introduction
     - theme: alt
-      text: Comparatif avec un autre moteur
-      link: /guide/benchmarks
+      text: Performances
+      link: /performance
     - theme: alt
       text: Pour les agents IA
       link: /ai/overview
@@ -79,6 +79,8 @@ Docker Desktop et les autres moteurs font tourner des conteneurs, et le font bie
 | Branches inutilisées gelées, réveillées à la première connexion | **oui** | — |
 | Image construite une fois par contenu, entre branches et services | **oui** | — |
 | Caches de paquets (npm, pnpm, pip, Go…) ajoutés et partagés automatiquement | **oui** | — |
+| Dépendances Node installées une fois pour toutes les branches, seules les versions qui diffèrent en plus | **oui** | — |
+| Mode direct : code de la branche monté sur une image de dépendances partagée, rechargé à chaud | **oui** | — |
 | Santé des dépendances testée chaque seconde au démarrage | **oui** | — |
 | Import d'un dossier ou de plusieurs dépôts, architecture déduite | **oui** | — |
 | Copie isolée d'une branche pour un agent IA, par MCP, avec garde-fous | **oui** | — |
@@ -89,13 +91,13 @@ Docker Desktop et les autres moteurs font tourner des conteneurs, et le font bie
 L'infrastructure locale d'un vrai projet multi-dépôts (8 services : deux Postgres, MongoDB, Valkey, Sentinel, RustFS, Keycloak), lancée telle quelle dans Origami et dans un moteur de conteneurs du marché, avec les mêmes réglages.
 
 <div class="home-numbers">
-  <div><strong>3,2 s</strong><span>démarrage à froid du moteur, comme le moteur de référence (7,1 s auparavant)</span></div>
   <div><strong>11 vs 24</strong><span>conteneurs pour trois branches en marche, face au moteur de référence</span></div>
-  <div><strong>−18 %</strong><span>de mémoire prise au Mac avec trois branches, face au moteur de référence</span></div>
-  <div><strong>&lt; 1 s</strong><span>pour donner à une branche sa copie d'une base de 2 millions de lignes</span></div>
+  <div><strong>−49 %</strong><span>de mémoire utilisée dans la VM avec trois branches, face au moteur de référence</span></div>
+  <div><strong>×1,8</strong><span>plus vite pour démarrer une branche avec sa copie d'une base de 2 millions de lignes</span></div>
+  <div><strong>54 ko</strong><span>de dépendances pour une branche Next.js de plus, au lieu de 469 Mo réinstallés</span></div>
 </div>
 
-Méthode, résultats bruts et points où le moteur de référence reste devant : [comparatif complet](/guide/benchmarks).
+Méthode, résultats bruts et points où le moteur de référence reste devant : [Performances](/performance).
 
 ## En une minute
 

@@ -15,7 +15,7 @@ Points essentiels pour un agent :
 
 ## Pour les agents IA
 
-- [Comparatif avec un autre moteur](https://cyprienbrisset.github.io/origami/guide/benchmarks) : mesures sur l'infrastructure d'un projet multi-dépôts réel, méthode, résultats bruts
+- [Performances](https://cyprienbrisset.github.io/origami/performance) : comparatif avec un moteur du marché sur l'infrastructure d'un projet multi-dépôts réel (branches, données, mémoire, dépendances partagées), méthode, résultats bruts
 - [Vue d'ensemble](https://cyprienbrisset.github.io/origami/ai/overview) : modèle mental, ce qu'un agent peut faire et ne pas faire
 - [Serveur MCP](https://cyprienbrisset.github.io/origami/ai/mcp) : configuration de Claude Code et des autres clients, `ORIGAMI_ACTOR`, signature `agent:<nom>`
 - [Constructions d'images](https://cyprienbrisset.github.io/origami/concepts/builds) : une image par contenu, caches partagés, dépendances Node communes aux branches, mode direct (`origami service live`)
