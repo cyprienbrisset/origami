@@ -3,6 +3,7 @@ import Foundation
 import Observation
 import OrigamiCore
 import OrigamiEngine
+import OrigamiVirtualization
 import OrigamiPress
 
 /// Zone de l'application affichée au centre.
@@ -191,6 +192,11 @@ final class EngineDesk {
         if self[keyPath: keyPath] != value { self[keyPath: keyPath] = value }
     }
 
+    /// La VM est en pause (sommeil de l'atelier, publié par le moteur dans `run/workshop.json`).
+    static var workshopAsleep: Bool {
+        Slumber.read(from: EngineLocator.root.appendingPathComponent("run/workshop.json"))?.paused == true
+    }
+
     /// Une fenêtre de l'app (fenêtre principale, panneau de la barre des menus, réglages) est à l'écran.
     private var isOnScreen: Bool {
         NSApp.windows.contains { $0.isVisible && $0.occlusionState.contains(.visible) }
@@ -205,8 +211,12 @@ final class EngineDesk {
             while !Task.isCancelled {
                 guard let self else { return }
                 let visible = self.isOnScreen
-                await self.refreshContainers()
-                if visible { await self.refreshSelection() }
+                // Atelier en sommeil (VM en pause) : l'interroger le réveillerait. Une action de
+                // l'utilisateur (démarrer une branche, ouvrir un terminal) le réveille d'elle-même.
+                if !Self.workshopAsleep {
+                    await self.refreshContainers()
+                    if visible { await self.refreshSelection() }
+                }
                 try? await Task.sleep(for: .seconds(visible ? 3 : 30))
             }
         }

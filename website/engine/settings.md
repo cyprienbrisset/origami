@@ -8,17 +8,18 @@ La VM du moteur se règle dans un seul fichier JSON, `~/.origami/engine.json`. I
 
 ## Dans l'app
 
-**Origami › Réglages…** (⌘,) édite le même fichier, en onglets, précédés de **Général** (préférences de l'app, appliquées tout de suite) ; **Stockage** agit tout de suite, sans rien enregistrer :
+**Origami › Réglages…** (⌘,) édite le même fichier, en onglets, précédés de **Général** (préférences de l'app, appliquées tout de suite) ; **Stockage** agit tout de suite, sans rien enregistrer, et **Gains** ne fait que mesurer :
 
 | Onglet | Réglages |
 |---|---|
 | **Général** | apparence (encre de nuit sombre par défaut, papier clair, ou comme le système), notifications |
 | **Machine** | processeurs, mémoire de la VM, swap compressé (zram), cache de fichiers, taille des disques (images et volumes btrfs, qui ne peuvent que grandir), écritures disque, mémoire dense |
-| **Pliage profond** | délai avant d'endormir une branche inactive (ou jamais), ballon mémoire et sa réserve, mémoire juste suffisante, fusion guidée KSM, priorité CPU des branches de fond |
+| **Pliage profond** | délai avant d'endormir une branche inactive (ou jamais), délai avant de mettre l'atelier entier en sommeil, ballon mémoire et sa réserve, mémoire juste suffisante, fusion guidée KSM, priorité CPU des branches de fond |
 | **Dossiers partagés** | dossiers du Mac visibles dans la VM (ajout, retrait, lecture seule) : un service qui monte un fichier hors de ces dossiers est refusé au démarrage |
 | **Docker** | contexte `origami` du CLI `docker` du Mac, en un clic |
 | **Kubernetes** | cluster k3s dans la VM (désactivé par défaut), état du cluster, commandes `kubectl` : voir [Kubernetes](/engine/kubernetes) |
 | **Stockage** | place prise dans la VM et sur le Mac, et de quoi la libérer : voir [ci-dessous](#liberer-de-la-place) |
+| **Gains** | ce que les mécanismes d'Origami font gagner, mesuré : conteneurs évités par les services partagés, place économisée par les couches d'images communes et la déduplication des fichiers, mémoire fusionnée (KSM) et compressée, temps passé en sommeil, démarrages réordonnés ; une bande « sans Origami / avec Origami » quand elle a un sens |
 
 ![Réglages, onglet Machine](/assets/settings-machine.png)
 
@@ -144,6 +145,7 @@ La clé `deepFolding` règle ce que fait le moteur des branches en marche que l'
 | `guidedKSM` | `true` | — | régler le balayage KSM selon son rendement |
 | `memoryBalloon` | `false` | — | ballon mémoire : rendre à macOS la mémoire libre de la VM |
 | `balloonReserveMiB` | `768` | 128 à 65536 | mémoire disponible gardée dans la VM avec le ballon |
+| `sleepWorkshopAfterMinutes` | `10` | 0 à 1440 | [sommeil de l'atelier](/concepts/deep-folding#sommeil-de-l-atelier) : VM en pause quand rien ne tourne ni n'arrive du Mac ; 0 désactive |
 
 ### Exemple : branches endormies après 5 minutes, mémoire rendue à macOS
 

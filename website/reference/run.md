@@ -51,6 +51,26 @@ Construit en parallèle les images des branches (par défaut : la branche active
 USAGE: origami build [--portfolio <portfolio>] [--project <project>] [<branches> ...]
 ```
 
+## origami prepare
+
+Prépare des branches à l'avance : leurs images sont construites, rien n'est démarré. Le jour où vous démarrez la branche, il ne reste qu'à créer ses conteneurs. Lancée en arrière-plan par le [hook Git](/reference/git#origami-git-hook) après chaque checkout ; sans moteur démarré, elle ne fait rien.
+
+```text
+USAGE: origami prepare [--portfolio <portfolio>] [--project <project>] [<branches> ...] [--reviews] [--quiet]
+```
+
+| Argument ou option | Rôle |
+|---|---|
+| `<branches>` | Branches à préparer (par défaut : la branche active) |
+| `--reviews` | Ajoute les branches des pull requests GitHub où votre relecture est demandée, dans les dépôts du projet hébergés sur GitHub (CLI `gh` connectée) ; une branche encore inconnue d'Origami est importée de son `origami.json` |
+| `--quiet` | N'afficher que les erreurs |
+
+```bash
+origami prepare --reviews     # avant de relire : les branches à relire sont prêtes
+```
+
+Une branche dont un secret manque est signalée et passée, les autres sont préparées.
+
 ## origami down
 
 Arrête des branches.

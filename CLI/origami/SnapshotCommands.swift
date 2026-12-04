@@ -161,6 +161,7 @@ struct PruneCommand: AsyncParsableCommand {
           --containers    conteneurs arrêtés hors Origami (ceux d'Origami sont recréés par origami up)
           --volumes       volumes anonymes inutilisés
           --compact       rendre au Mac la place libérée dans les disques de la VM (TRIM)
+          --dedupe        un seul exemplaire des fichiers identiques entre images (sur le disque et en mémoire)
           --all           tout cela
         --dry-run montre la place occupée et ce que chaque option libérerait.
         À lancer quand aucune branche n'est en train de démarrer.
@@ -172,6 +173,7 @@ struct PruneCommand: AsyncParsableCommand {
     @Flag(help: "Conteneurs arrêtés hors Origami.") var containers = false
     @Flag(help: "Volumes anonymes inutilisés.") var volumes = false
     @Flag(help: "Rendre au Mac la place libérée dans les disques de la VM.") var compact = false
+    @Flag(help: "Un seul exemplaire des fichiers identiques d'une image à l'autre.") var dedupe = false
     @Flag(help: "Tout ce qui précède, plus les données orphelines d'Origami.") var all = false
 
     func run() async throws {
@@ -204,6 +206,15 @@ struct PruneCommand: AsyncParsableCommand {
         }
         let reclaimed = try await bin.sweep(scraps)
         print("\(size(reclaimed)) libérés dans la VM.")
+        if dedupe || all, FileManager.default.fileExists(atPath: SocketWorkshopDesk.standardPath) {
+            let desk = SocketWorkshopDesk(timeout: 3600)
+            let result = try await desk.dedupeLayers()
+            print("\(result.linked) fichier(s) en double dans \(result.layers) couche(s) d'images : \(size(result.bytes)) partagés"
+                + (result.skipped > 0 ? " (\(result.skipped) couche(s) en cours d'utilisation laissée(s) de côté)" : "") + ".")
+            var gains = GainsLedger.load()
+            gains.record(dedupe: result)
+            try? gains.save()
+        }
         if compact || all {
             let returned = try await bin.compact()
             print("\(size(returned)) rendus au Mac.")

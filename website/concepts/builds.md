@@ -138,6 +138,27 @@ La commande reste celle de la recette (`next dev`, `nest start --watch`). Les mo
 
 Le mode direct demande une recette qui installe les dépendances à part (recette générée, ou Dockerfile qui copie `.origami/pulp/base/`), et un dépôt dans un dossier partagé avec la VM (votre dossier personnel par défaut). Il est propre à Docker : sur [Kubernetes](/engine/kubernetes), l'image reste complète.
 
+## Cache de bytecode partagé (Node et JVM)
+
+Un runtime passe une bonne part de son démarrage à compiler, et ce travail est le même d'une branche à l'autre. Origami garde ce travail dans un volume commun au projet (`origami-<projet>-bytecode`), sans rien changer aux images :
+
+| Runtime | Ce qu'Origami ajoute au conteneur | Effet |
+|---|---|---|
+| Node 22 et plus | `NODE_COMPILE_CACHE` | un module déjà compilé (même contenu) n'est plus recompilé, quelle que soit la branche ou le service ; le cache est écrit à l'arrêt du processus |
+| JVM 19 et plus | `JAVA_TOOL_OPTIONS=-XX:+AutoCreateSharedArchive -XX:SharedArchiveFile=…` | une archive CDS par image, créée au premier arrêt puis relue : les classes arrivent déjà analysées, et le fichier, projeté en mémoire, est partagé par toutes les instances de l'image |
+
+Le runtime d'une image est sondé une fois (`node -v`, `java -version` dans un conteneur jetable sans réseau). Une image sans shell ni runtime reconnu, ou un service qui règle déjà ces variables, est laissé tel quel. Mesuré sur Keycloak 26 : environ 4 % de processeur et 40 Mio de mémoire en moins par instance au démarrage (sa phase de construction Quarkus domine) ; l'archive est partagée entre toutes les instances.
+
+## Un seul exemplaire des fichiers identiques entre images
+
+Vingt services NestJS ont presque les mêmes `node_modules`, mais dans des couches différentes : vingt copies sur le disque, et vingt en mémoire, car Linux garde un cache par fichier. Toutes les heures (et `origami prune --dedupe`), l'agent de la VM remplace chaque fichier identique d'une couche d'image à l'autre par un lien vers un seul exemplaire :
+
+- même contenu (SHA-256), même taille, même mode et même propriétaire, aucun attribut étendu ;
+- seulement dans les couches d'images, jamais dans la couche inscriptible d'un conteneur, et jamais dans une couche qu'un conteneur en marche utilise ;
+- remplacement atomique ; le contenu de chaque couche ne change pas (un `docker push` produit la même empreinte).
+
+Les conteneurs qui lisent ce fichier, quelle que soit leur image, partagent alors ses pages en mémoire. Mesuré sur le moteur d'un projet multi-dépôts (118 couches) : 27 % des fichiers de plus de 16 Ko sont des doublons, 1,7 Go. Le gain apparaît dans **Réglages › Gains**.
+
 ## Images de base et réseau
 
 - Une image de base absente (`FROM node:22-trixie-slim`) est téléchargée par l'API Docker avant la construction : sans session, BuildKit ne sait pas la télécharger lui-même.

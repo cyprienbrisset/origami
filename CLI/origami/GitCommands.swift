@@ -131,6 +131,8 @@ struct GitCommand: ParsableCommand {
                     #!/bin/sh
                     \(Self.marker) (origami git hook remove pour la retirer)
                     \(shellQuote(executable)) git sync --project \(shellQuote(sheet.name)) --portfolio \(shellQuote(portfolio)) --quiet || true
+                    # Préparation spéculative : images de la branche construites en arrière-plan.
+                    (\(shellQuote(executable)) prepare --project \(shellQuote(sheet.name)) --portfolio \(shellQuote(portfolio)) --quiet >/dev/null 2>&1 &)
 
                     """
                 for name in Self.names {

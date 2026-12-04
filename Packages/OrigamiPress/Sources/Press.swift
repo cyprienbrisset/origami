@@ -35,13 +35,19 @@ public struct Press: Sendable {
     /// Étiquette d'un volume porté par un sous-volume btrfs (valeur : nom du sous-volume).
     public static let subvolumeLabel = "dev.origami.subvolume"
 
+    /// Cache de bytecode partagé (voir `Sizing`) : avec le vrai moteur Docker seulement (un moteur
+    /// factice de test ne sait pas lancer la sonde).
+    public var sizing: Bool
+
     /// - Parameter desk: agent invité (sous-volumes btrfs) ; sans lui, les volumes sont des volumes
     ///   Docker ordinaires et le branchement recopie les données.
+
     public init(engine: any ContainerEngine, desk: (any WorkshopDesk)? = nil, healthTimeout: Duration = .seconds(120), vat: Vat = .shared) {
         self.engine = engine
         self.desk = desk
         self.healthTimeout = healthTimeout
         self.vat = vat
+        sizing = engine is DockerEngine
     }
 
     /// Branches en marche pour une feuille, d'après les étiquettes des conteneurs.
@@ -184,9 +190,20 @@ public struct Press: Sendable {
         //    Chaque conteneur part dès que ses dépendances sont démarrées : ceux qui ne dépendent pas
         //    les uns des autres sont créés en parallèle, comme le fait Compose.
         let order = Self.startOrder(plan.containers.filter { !present.contains($0.name) })
+        // Services jamais appelés d'après le trafic relevé (voir `FoldSequence`) : lancés après les autres.
+        let deferred = Self.deferred(order, idle: FoldSequence.load().idle(sheet: plan.sheetID.uuidString))
+        if !deferred.isEmpty {
+            var gains = GainsLedger.load()
+            gains.record(deferred: deferred.count)
+            try? gains.save()
+            report.notes.append("démarrés après les autres, jamais appelés jusqu'ici : "
+                + order.filter { deferred.contains($0.name) }.map(\.facetName).joined(separator: ", "))
+        }
         var launches: [String: Task<[String], Error>] = [:]
+        let critical = order.filter { !deferred.contains($0.name) }.map(\.name)
         for container in order {
-            let prerequisites = container.dependsOn.compactMap { launches[$0] }
+            var prerequisites = container.dependsOn.compactMap { launches[$0] }
+            if deferred.contains(container.name) { prerequisites += critical.compactMap { launches[$0] } }
             let image = container.body.objectValue?["Image"]?.stringValue.flatMap { builds[$0] }
             launches[container.name] = Task {
                 _ = try await image?.value
@@ -195,7 +212,10 @@ public struct Press: Sendable {
                 for dependency in container.dependsOn {
                     if let note = await waitUntilHealthy(dependency) { notes.append(note) }
                 }
-                let id = try await engine.createContainer(name: container.name, body: container.body)
+                // Cache de bytecode du projet (Node, JVM) : ajouté à la création, hors empreinte du plan.
+                let body = plan.project.isEmpty || !sizing ? container.body
+                    : await Sizing.shared.prepare(container.body, project: plan.project, engine: engine)
+                let id = try await engine.createContainer(name: container.name, body: body)
                 for network in container.extraNetworks {
                     try await engine.connect(network: network, container: id, aliases: [container.facetName])
                 }
@@ -218,6 +238,26 @@ public struct Press: Sendable {
         }
         if let failure { throw failure }
         return report
+    }
+
+    /// Conteneurs à lancer en dernier : services `idle` dont aucun service à lancer tout de suite ne
+    /// dépend, même indirectement.
+    static func deferred(_ containers: [PressPlan.Container], idle: Set<String>) -> Set<String> {
+        guard !idle.isEmpty else { return [] }
+        let byName = Dictionary(containers.map { ($0.name, $0) }, uniquingKeysWith: { first, _ in first })
+        var deferred = Set(containers.filter { idle.contains(PressPlan.displayLabel($0.facetName)) }.map(\.name))
+        // Une dépendance d'un service lancé tout de suite est lancée tout de suite.
+        var changed = true
+        while changed {
+            changed = false
+            for container in containers where !deferred.contains(container.name) {
+                for dependency in container.dependsOn where deferred.contains(dependency) && byName[dependency] != nil {
+                    deferred.remove(dependency)
+                    changed = true
+                }
+            }
+        }
+        return deferred
     }
 
     /// Ordre de démarrage : chaque conteneur après ses dépendances (ordre du plan sinon ; un cycle

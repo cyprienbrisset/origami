@@ -6,7 +6,7 @@ import OrigamiCore
 /// Toutes les opérations Virtualization.framework passent par une file série dédiée.
 public final class Workshop: NSObject, @unchecked Sendable, VZVirtualMachineDelegate {
     public enum State: String, Sendable {
-        case stopped, starting, running, stopping, failed
+        case stopped, starting, running, paused, stopping, failed
     }
 
     public let configuration: WorkshopConfiguration
@@ -73,6 +73,7 @@ public final class Workshop: NSObject, @unchecked Sendable, VZVirtualMachineDele
     /// Demande un arrêt propre à l'invité (Docker arrête les conteneurs, le disque est démonté),
     /// puis force l'arrêt après `timeout` secondes.
     public func stop(timeout: TimeInterval = 30) async {
+        await resume()
         guard state == .running || state == .starting else { return }
         set(.stopping)
         if let control = try? await connect(toGuestPort: WorkshopConfiguration.controlPort) {
@@ -100,12 +101,49 @@ public final class Workshop: NSObject, @unchecked Sendable, VZVirtualMachineDele
         set(.stopped)
     }
 
+    // MARK: Sommeil (voir `Slumber`)
+
+    /// Met la VM en pause : ses processeurs s'arrêtent, sa mémoire reste en place.
+    public func pause() async -> Bool {
+        guard state == .running else { return false }
+        let paused = await withCheckedContinuation { (continuation: CheckedContinuation<Bool, Never>) in
+            queue.async {
+                guard let machine = self.machine, machine.canPause else { return continuation.resume(returning: false) }
+                machine.pause { result in
+                    if case .success = result { continuation.resume(returning: true) } else { continuation.resume(returning: false) }
+                }
+            }
+        }
+        if paused { set(.paused) }
+        return paused
+    }
+
+    /// Reprend une VM en pause (sans effet sinon). Plusieurs appels simultanés n'en font qu'une reprise.
+    public func resume() async {
+        guard state == .paused else { return }
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            queue.async {
+                guard let machine = self.machine, machine.state == .paused, machine.canResume else {
+                    return continuation.resume()
+                }
+                machine.resume { _ in continuation.resume() }
+            }
+        }
+        if state == .paused { set(.running) }
+    }
+
     // MARK: vsock
 
-    /// Ouvre une connexion vsock vers un port de l'invité. La connexion doit rester
-    /// en vie tant que son descripteur est utilisé.
-    public func connect(toGuestPort port: UInt32) async throws -> VZVirtioSocketConnection {
-        try await withCheckedThrowingContinuation { continuation in
+    /// Ouvre une connexion vsock vers un port de l'invité. Si la VM dort, `wake` la reprend (connexion
+    /// venue du Mac) ; sinon la connexion attend son réveil (tâche de fond du moteur, qui ne doit pas
+    /// la réveiller). La connexion doit rester en vie tant que son descripteur est utilisé.
+    public func connect(toGuestPort port: UInt32, wake: Bool = true) async throws -> VZVirtioSocketConnection {
+        if wake {
+            await resume()
+        } else {
+            while state == .paused { try await Task.sleep(for: .milliseconds(500)) }
+        }
+        return try await withCheckedThrowingContinuation { continuation in
             queue.async {
                 guard let device = self.machine?.socketDevices.first as? VZVirtioSocketDevice else {
                     continuation.resume(throwing: OrigamiError.notFound("périphérique vsock de l'atelier"))

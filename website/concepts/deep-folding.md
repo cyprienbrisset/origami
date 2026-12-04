@@ -59,6 +59,19 @@ Par défaut, la VM garde la mémoire qu'elle a reçue (`memoryMiB`). Avec `"memo
 Sur un Mac Intel (macOS 26, Virtualization.framework), le ballon se gonfle bien dans l'invité (1,85 Gio rendus d'après `/proc/vmstat` avec l'infrastructure du projet pilote), mais **l'empreinte du processus de VM côté macOS ne baisse pas** (4,07 Go avant comme après) : la mémoire touchée une fois par la VM reste comptée au Mac. Le ballon reste donc désactivé par défaut ; pour borner la mémoire prise au Mac, réglez plutôt la mémoire de la VM (Réglages › Machine). Le comportement sur Apple Silicon reste à mesurer.
 :::
 
+## Sommeil de l'atelier
+
+Quand plus rien ne tourne (toutes les branches dorment ou sont arrêtées) et que rien n'arrive du Mac depuis `sleepWorkshopAfterMinutes` minutes, la VM entière se met en pause : plus aucun processeur occupé, plus aucun réveil, idéal sur batterie. La première connexion du Mac la reprend en une fraction de seconde (mesuré : réveil et réponse à `docker ps` en 0,27 s) :
+
+- une commande `docker` ou `origami`, ou l'app ;
+- une connexion à un port publié (la branche endormie se réveille ensuite comme d'habitude).
+
+Les tâches de fond du moteur (relevés, pliage) ne la réveillent pas : elles attendent son réveil. L'app cesse d'interroger le moteur pendant la pause. Au réveil, l'horloge de la VM est remise à l'heure du Mac. Jamais avec Kubernetes, dont le plan de contrôle tourne en continu.
+
+## Ordre de démarrage appris
+
+Le moteur relève, toutes les 30 s, quels services d'un projet reçoivent réellement des connexions (d'un autre service ou du Mac). Au démarrage suivant d'une branche, un service vu en marche au moins 5 minutes sans jamais être appelé (sur les 7 derniers jours) démarre **après** les autres : la branche est utilisable plus tôt. `origami up` le signale (« démarrés après les autres, jamais appelés jusqu'ici »). Une dépendance d'un service lancé tout de suite est lancée tout de suite, et une tâche ponctuelle (migration) n'est jamais différée. Relevé : `~/.origami/run/fold-sequence.json`.
+
 ## Coût de chaque branche
 
 Le moteur publie à chaque passage le coût de chaque branche en marche dans `~/.origami/run/branches.json` (droits 600). La CLI, l'app et le serveur MCP le lisent :
@@ -108,7 +121,8 @@ Dans `~/.origami/engine.json`, au prochain démarrage du moteur. Chaque clé abs
     "pressureThreshold": 0.5,
     "guidedKSM": true,
     "memoryBalloon": false,
-    "balloonReserveMiB": 768
+    "balloonReserveMiB": 768,
+    "sleepWorkshopAfterMinutes": 10
   }
 }
 ```
@@ -124,6 +138,7 @@ Dans `~/.origami/engine.json`, au prochain démarrage du moteur. Chaque clé abs
 | `deepFolding.guidedKSM` | `true` | — | régler le balayage KSM selon son rendement |
 | `deepFolding.memoryBalloon` | `false` | — | rendre à macOS la mémoire libre de la VM |
 | `deepFolding.balloonReserveMiB` | `768` | 128 à 65536 | mémoire disponible gardée dans la VM avec le ballon |
+| `deepFolding.sleepWorkshopAfterMinutes` | `10` | 0 à 1440 | minutes sans connexion du Mac, plus rien en marche, avant de mettre la VM entière en pause ; 0 désactive |
 
 Une valeur hors bornes empêche le moteur de démarrer, avec un message explicite (`origami-engine config` la signale). Voir [Réglages](/engine/settings).
 

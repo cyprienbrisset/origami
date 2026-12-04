@@ -56,7 +56,7 @@ features:
     link: /concepts/import
     linkText: Import et architecture
   - title: Bacs à sable pour les agents IA
-    details: Serveur MCP à 36 outils, une copie isolée de n'importe quelle branche en un appel, garde-fous appliqués par le serveur, chaque action signée agent:&lt;nom&gt; dans l'historique.
+    details: Serveur MCP à 38 outils, une copie isolée de n'importe quelle branche en un appel, garde-fous appliqués par le serveur, chaque action signée agent:&lt;nom&gt; dans l'historique.
     link: /ai/mcp
     linkText: Serveur MCP
   - title: Moteur autonome et rapide
@@ -81,6 +81,10 @@ Docker Desktop et les autres moteurs font tourner des conteneurs, et le font bie
 | Caches de paquets (npm, pnpm, pip, Go…) ajoutés et partagés automatiquement | **oui** | — |
 | Dépendances Node installées une fois pour toutes les branches, seules les versions qui diffèrent en plus | **oui** | — |
 | Mode direct : code de la branche monté sur une image de dépendances partagée, rechargé à chaud | **oui** | — |
+| Fichiers identiques entre images ramenés à un seul exemplaire, sur le disque et en mémoire | **oui** | — |
+| VM entière en pause quand rien ne tourne, réveillée en 0,3 s à la première connexion | **oui** | — |
+| Agent IA : services ajoutés et bacs à sable mis à jour sans rien commiter, secrets générés | **oui** | — |
+| Gains mesurés affichés dans l'app | **oui** | — |
 | Santé des dépendances testée chaque seconde au démarrage | **oui** | — |
 | Import d'un dossier ou de plusieurs dépôts, architecture déduite | **oui** | — |
 | Copie isolée d'une branche pour un agent IA, par MCP, avec garde-fous | **oui** | — |

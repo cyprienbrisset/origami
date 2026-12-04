@@ -30,7 +30,23 @@ public enum EngineSweep: String, Sendable, CaseIterable {
 /// Étiquette posée par Origami sur ses conteneurs et volumes : jamais nettoyés ici.
 private let origamiLabel = "dev.origami.sheet"
 
+/// Partage des couches d'images : place que prendraient les images si chacune avait ses propres
+/// couches, et place réellement prise sur le disque de la VM.
+public struct ImageSharing: Sendable, Equatable {
+    public let unshared: Int64
+    public let onDisk: Int64
+    public let count: Int
+    public var saved: Int64 { max(0, unshared - onDisk) }
+}
+
 extension DockerEngine {
+    /// Images seulement (`type=image`) : rapide, sans mesurer les volumes fichier par fichier.
+    public func imageSharing() async throws -> ImageSharing {
+        let df = try await get(SpaceDTO.self, "/system/df?type=image")
+        let images = df.Images ?? []
+        return ImageSharing(unshared: images.reduce(0) { $0 + $1.Size }, onDisk: df.LayersSize ?? 0, count: images.count)
+    }
+
     public func space() async throws -> EngineSpace {
         let df = try await get(SpaceDTO.self, "/system/df")
         var space = EngineSpace()
@@ -89,6 +105,7 @@ extension DockerEngine {
 }
 
 private struct SpaceDTO: Decodable {
+    let LayersSize: Int64?
     struct Image: Decodable {
         let Size: Int64
         let SharedSize: Int64?

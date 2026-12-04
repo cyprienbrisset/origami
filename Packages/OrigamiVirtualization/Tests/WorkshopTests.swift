@@ -85,7 +85,7 @@ private func configuration(in root: URL) throws -> WorkshopConfiguration {
     let path = root.appendingPathComponent("relay.sock").path
 
     final class Holder {}
-    let relay = SocketRelay(socketPath: path) {
+    let relay = SocketRelay(socketPath: path) { _ in
         var pair: [Int32] = [0, 0]
         guard socketpair(AF_UNIX, SOCK_STREAM, 0, &pair) == 0 else { throw OrigamiError.storage("socketpair") }
         let service = pair[1]

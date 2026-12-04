@@ -19,12 +19,15 @@ public struct DeepFolding: Sendable, Codable, Equatable {
     public var memoryBalloon: Bool = false
     /// M7 : mémoire disponible gardée dans la VM (Mio).
     public var balloonReserveMiB: Int = 768
+    /// Sommeil de l'atelier (voir `Slumber`) : minutes sans connexion du Mac, toutes les branches
+    /// endormies, avant de mettre la VM entière en pause. 0 désactive le sommeil.
+    public var sleepWorkshopAfterMinutes: Int = 10
 
     public init() {}
 
     private enum CodingKeys: String, CodingKey {
         case hibernateAfterMinutes, activeCPUWeight, backgroundCPUWeight, justEnoughMemory, pressureThreshold
-        case guidedKSM, memoryBalloon, balloonReserveMiB
+        case guidedKSM, memoryBalloon, balloonReserveMiB, sleepWorkshopAfterMinutes
     }
 
     public init(from decoder: Decoder) throws {
@@ -38,6 +41,8 @@ public struct DeepFolding: Sendable, Codable, Equatable {
         guidedKSM = try container.decodeIfPresent(Bool.self, forKey: .guidedKSM) ?? defaults.guidedKSM
         memoryBalloon = try container.decodeIfPresent(Bool.self, forKey: .memoryBalloon) ?? defaults.memoryBalloon
         balloonReserveMiB = try container.decodeIfPresent(Int.self, forKey: .balloonReserveMiB) ?? defaults.balloonReserveMiB
+        sleepWorkshopAfterMinutes = try container.decodeIfPresent(Int.self, forKey: .sleepWorkshopAfterMinutes)
+            ?? defaults.sleepWorkshopAfterMinutes
     }
 
     /// Valeurs hors bornes (refusées par `WorkshopConfiguration.validate` plutôt que corrigées en silence).
@@ -50,6 +55,7 @@ public struct DeepFolding: Sendable, Codable, Equatable {
         }
         if !(0.01...50).contains(pressureThreshold) { problems.append("pressureThreshold : 0,01 à 50 (%)") }
         if !(128...65_536).contains(balloonReserveMiB) { problems.append("balloonReserveMiB : 128 à 65536") }
+        if !(0...1_440).contains(sleepWorkshopAfterMinutes) { problems.append("sleepWorkshopAfterMinutes : 0 à 1440") }
         return problems
     }
 }

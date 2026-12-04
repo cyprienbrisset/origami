@@ -82,15 +82,38 @@ struct Run: AsyncParsableCommand {
         print("Démarrage de l'atelier : \(configuration.cpus) CPU, \(configuration.memoryMiB) Mio, disque \(configuration.dataDiskGiB) Gio, volumes \(configuration.volumesDiskGiB) Gio")
         try await workshop.start()
 
-        let relay = SocketRelay(socketPath: Paths.socket) {
-            let connection = try await workshop.connect(toGuestPort: WorkshopConfiguration.dockerPort)
+        // Sommeil de l'atelier : activité des clients du Mac (CLI, app, ports publiés), hors moteur.
+        let slumber = Slumber()
+        let workshopState = Paths.root.appendingPathComponent("run/workshop.json")
+        Slumber.publish(.init(paused: false), to: workshopState)
+        let pausedAt = PausedAt()
+        workshop.observe { state, _ in
+            if state == .paused {
+                Slumber.publish(.init(paused: true), to: workshopState)
+                pausedAt.mark()
+            }
+            if state == .running, let slept = pausedAt.take() {
+                var gains = GainsLedger.load()
+                gains.record(sleptFor: slept)
+                try? gains.save()
+            }
+            if state == .running {
+                Slumber.publish(.init(paused: false), to: workshopState)
+                // Au réveil, l'horloge de l'invité est restée figée pendant la pause : réglée tout de suite.
+                Task { _ = try? await SocketWorkshopDesk(socketPath: Paths.guestSocket, timeout: 10).syncClock() }
+            }
+        }
+        let relay = SocketRelay(socketPath: Paths.socket) { external in
+            let connection = try await workshop.connect(toGuestPort: WorkshopConfiguration.dockerPort, wake: external)
             return (connection.fileDescriptor, connection)
         }
+        relay.activity = slumber
         try relay.start()
-        let guestRelay = SocketRelay(socketPath: Paths.guestSocket) {
-            let connection = try await workshop.connect(toGuestPort: WorkshopConfiguration.guestPort)
+        let guestRelay = SocketRelay(socketPath: Paths.guestSocket) { external in
+            let connection = try await workshop.connect(toGuestPort: WorkshopConfiguration.guestPort, wake: external)
             return (connection.fileDescriptor, connection)
         }
+        guestRelay.activity = slumber
         try guestRelay.start()
         try "\(getpid())\n".write(toFile: Paths.pid, atomically: true, encoding: .utf8)
         print("API Docker relayée sur \(Paths.socket)")
@@ -123,11 +146,17 @@ struct Run: AsyncParsableCommand {
         })
         // Une connexion vers une branche endormie attend son dégel avant d'être transmise.
         forwarder.onConnection { port in await folder.awaken(port: port) }
+        forwarder.activity = slumber
         let deepFold = Task {
             let desk = SocketWorkshopDesk(socketPath: Paths.guestSocket)
             let configured = configuration.memoryMiB * 1024 * 1024
             let balloon = BalloonGauge.Settings(reserveMiB: folding.balloonReserveMiB)
             while !Task.isCancelled {
+                // Pendant le sommeil, rien à plier : interroger l'invité le réveillerait.
+                if workshop.state == .paused {
+                    try? await Task.sleep(for: .seconds(15))
+                    continue
+                }
                 var ledger = await folder.fold()
                 ledger.zram = try? await desk.zram()
                 ledger.configuredBytes = configured
@@ -142,6 +171,16 @@ struct Run: AsyncParsableCommand {
                 }
                 ledger.balloonTargetBytes = await workshop.memoryBalloonTarget()
                 try? ledger.save()
+                // Sommeil de l'atelier : plus rien ne tourne (branches gelées ou arrêtées), aucune
+                // connexion du Mac depuis le délai réglé, et pas de Kubernetes (k3s tourne en continu).
+                if folding.sleepWorkshopAfterMinutes > 0, !configuration.kubernetes,
+                   slumber.isIdle(for: TimeInterval(folding.sleepWorkshopAfterMinutes * 60)),
+                   let containers = try? await DockerEngine(socketPath: Paths.socket).containers(),
+                   !containers.contains(where: { $0.isRunning && $0.state != .paused }),
+                   slumber.isIdle(for: TimeInterval(folding.sleepWorkshopAfterMinutes * 60)),
+                   await workshop.pause() {
+                    FileHandle.standardError.write(Data("sommeil : atelier en pause, réveil à la première connexion\n".utf8))
+                }
                 try? await Task.sleep(for: .seconds(15))
             }
         }
@@ -151,6 +190,10 @@ struct Run: AsyncParsableCommand {
             let desk = SocketWorkshopDesk(socketPath: Paths.guestSocket, timeout: 10)
             var reported = Set<Int>()
             while !Task.isCancelled {
+                if workshop.state == .paused {
+                    try? await Task.sleep(for: .seconds(2))
+                    continue
+                }
                 // Kubernetes : son API et ses services LoadBalancer, relayés comme les ports publiés.
                 let kube = configuration.kubernetes ? ((try? await desk.kubePorts()) ?? []) : []
                 if let containers = try? await engine.containers() {
@@ -171,11 +214,63 @@ struct Run: AsyncParsableCommand {
             }
         }
 
+        // Couches d'images : fichiers identiques ramenés à un seul inode, toutes les heures (et 5 min après
+        // le démarrage), seulement si la VM est éveillée.
+        let dedupe = Task {
+            let desk = SocketWorkshopDesk(socketPath: Paths.guestSocket, timeout: 3600)
+            try? await Task.sleep(for: .seconds(300))
+            while !Task.isCancelled {
+                if workshop.state == .running, let result = try? await desk.dedupeLayers(), result.linked > 0 {
+                    let mib = result.bytes >> 20
+                    FileHandle.standardError.write(Data("couches : \(result.linked) fichier(s) en double partagé(s), \(mib) Mio\n".utf8))
+                    var gains = GainsLedger.load()
+                    gains.record(dedupe: result)
+                    try? gains.save()
+                }
+                try? await Task.sleep(for: .seconds(3600))
+            }
+        }
+
+        // Ordre des plis (voir `FoldSequence`) : quels services reçoivent réellement des appels.
+        let sequence = Task {
+            let engine = DockerEngine(socketPath: Paths.socket)
+            let desk = SocketWorkshopDesk(socketPath: Paths.guestSocket, timeout: 10)
+            var addresses: [String: (container: String, service: FoldSequence.Service)] = [:]
+            var ledger = FoldSequence.load()
+            let interval = 30.0
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(interval))
+                guard workshop.state == .running, let containers = try? await engine.containers() else { continue }
+                var running: [String: FoldSequence.Service] = [:]
+                for container in containers where container.isRunning && container.state != .paused {
+                    guard let sheet = container.labels["dev.origami.sheet"], let name = container.labels["dev.origami.service"] else { continue }
+                    running[container.id] = FoldSequence.Service(sheet: sheet, name: name)
+                }
+                // Adresses des conteneurs nouveaux ; celles des conteneurs disparus sont oubliées.
+                addresses = addresses.filter { running[$0.value.container] != nil }
+                let known = Set(addresses.values.map(\.container))
+                for (id, service) in running where !known.contains(id) {
+                    let networks = (try? await engine.inspect(container: id))?.objectValue?["NetworkSettings"]?.objectValue?["Networks"]?.objectValue ?? [:]
+                    for network in networks.values {
+                        if let address = network.objectValue?["IPAddress"]?.stringValue, !address.isEmpty { addresses[address] = (id, service) }
+                    }
+                }
+                guard !running.isEmpty, let flows = try? await desk.trafficFlows() else { continue }
+                let called = FoldSequence.called(flows, services: addresses.mapValues(\.service))
+                ledger.record(running: Set(running.values), called: called, interval: interval)
+                try? ledger.save()
+            }
+        }
+
         // Horloge de l'invité : réglée sur celle du Mac au démarrage puis toutes les 30 s, ce qui
         // rattrape une veille (la VM n'a pas de NTP et son horloge s'arrête avec le Mac).
         let clock = Task {
             let desk = SocketWorkshopDesk(socketPath: Paths.guestSocket, timeout: 10)
             while !Task.isCancelled {
+                if workshop.state == .paused {
+                    try? await Task.sleep(for: .seconds(1))
+                    continue
+                }
                 if let offset = try? await desk.syncClock(), abs(offset) > 500 {
                     FileHandle.standardError.write(Data("horloge de la VM réglée sur celle du Mac (écart \(offset) ms)\n".utf8))
                 }
@@ -207,7 +302,12 @@ struct Run: AsyncParsableCommand {
         // Compteurs mémoire de la VM → ~/.origami/run/memory.json (affichés par l'app et la CLI).
         let memory = Task {
             while !Task.isCancelled {
-                if let connection = try? await workshop.connect(toGuestPort: WorkshopConfiguration.statsPort) {
+                // Pendant le sommeil, pas de relevé : la VM ne bouge pas, et l'interroger la réveillerait.
+                if workshop.state == .paused {
+                    try? await Task.sleep(for: .seconds(5))
+                    continue
+                }
+                if let connection = try? await workshop.connect(toGuestPort: WorkshopConfiguration.statsPort, wake: false) {
                     var data = Data()
                     var buffer = [UInt8](repeating: 0, count: 4096)
                     while data.count < 65_536 {
@@ -243,6 +343,8 @@ struct Run: AsyncParsableCommand {
 
         print("\nArrêt de l'atelier…")
         ports.cancel()
+        sequence.cancel()
+        dedupe.cancel()
         clock.cancel()
         kubeconfig.cancel()
         memory.cancel()
@@ -302,5 +404,19 @@ struct Console: ParsableCommand {
         let path = try loadConfiguration().consoleLogPath
         let text = (try? String(contentsOfFile: path, encoding: .utf8)) ?? ""
         print(text.split(separator: "\n", omittingEmptySubsequences: false).suffix(lines).joined(separator: "\n"))
+    }
+}
+
+/// Début de la dernière pause de l'atelier, pour le relevé des gains.
+final class PausedAt: @unchecked Sendable {
+    private let lock = NSLock()
+    private var date: Date?
+    func mark() { lock.withLock { date = Date() } }
+    /// Durée de la pause qui s'achève, nil s'il n'y en avait pas.
+    func take() -> Double? {
+        lock.withLock {
+            defer { date = nil }
+            return date.map { Date().timeIntervalSince($0) }
+        }
     }
 }

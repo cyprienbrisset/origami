@@ -134,8 +134,18 @@ struct BuildCommand: AsyncParsableCommand {
     func run() async throws {
         let room = try Pressroom(workspace)
         let wanted = branches.isEmpty ? [try room.origamist.activeFlap(of: room.sheet).name] : branches
+        if try await Self.build(room, wanted) > 0 { throw ExitCode.failure }
+    }
+
+    /// Construit les images des branches ; renvoie le nombre d'échecs. `quiet` : rien n'est affiché.
+    @discardableResult
+    static func build(_ room: Pressroom, _ wanted: [String], quiet: Bool = false) async throws -> Int {
+        func print(_ text: String) { if !quiet { Swift.print(text) } }
         let plan = try room.plan(for: room.ids(wanted))
-        guard !plan.builds.isEmpty else { return print("Aucune image à construire : ces branches n'utilisent que des images publiées.") }
+        guard !plan.builds.isEmpty else {
+            print("Aucune image à construire : ces branches n'utilisent que des images publiées.")
+            return 0
+        }
         let engine = DockerEngine(socketPath: EngineLocator.socketPath)
         print("Construction de \(plan.builds.count) image(s), \(Vat.shared.limit) à la fois…")
         let start = Date()
@@ -171,7 +181,7 @@ struct BuildCommand: AsyncParsableCommand {
                      results.filter { if case .success(true) = $0.1 { true } else { false } }.count,
                      results.filter { if case .success(false) = $0.1 { true } else { false } }.count, failures,
                      Date().timeIntervalSince(start)))
-        if failures > 0 { throw ExitCode.failure }
+        return failures
     }
 }
 

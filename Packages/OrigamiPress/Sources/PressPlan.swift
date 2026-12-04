@@ -101,6 +101,8 @@ public struct PressPlan: Sendable {
     public let containers: [Container]
     public let builds: [Build]
     public let plies: PlyPlan
+    /// Projet (domaine de confiance des caches de bytecode, voir `Sizing`) ; vide pour un plan construit à la main.
+    public var project: String = ""
 
     /// Étiquettes communes à tout ce que la presse crée pour une feuille.
     public static func labels(sheet: UUID) -> [String: String] {
@@ -364,7 +366,7 @@ public struct PressPlan: Sendable {
 
         if !missing.isEmpty { throw MissingSecrets(names: missing.sorted()) }
         return PressPlan(sheetID: sheetID, networks: networks, volumes: volumes, containers: containers,
-                         builds: builds.values.sorted { $0.tag < $1.tag }, plies: plan)
+                         builds: builds.values.sorted { $0.tag < $1.tag }, plies: plan, project: project)
     }
 
     /// Healthcheck testé chaque seconde pendant la période de démarrage (voir l'appel).

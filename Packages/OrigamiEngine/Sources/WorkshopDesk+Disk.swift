@@ -23,4 +23,21 @@ extension WorkshopDesk {
         let object = try await call(["disk", "trim"]).objectValue ?? [:]
         return object.compactMapValues { $0.numberValue.map { Int64($0) } }
     }
+
+    /// Fichiers identiques d'une couche d'image à l'autre ramenés à un seul inode (agent invité,
+    /// `layers dedupe`) : une copie sur le disque, et une seule en mémoire pour tous les conteneurs.
+    public func dedupeLayers() async throws -> LayerDedupe {
+        let object = try await call(["layers", "dedupe"]).objectValue ?? [:]
+        func number(_ key: String) -> Int64 { Int64(object[key]?.numberValue ?? 0) }
+        return LayerDedupe(linked: Int(number("linked")), bytes: number("bytes"), layers: Int(number("layers")), skipped: Int(number("skipped")))
+    }
+}
+
+/// Bilan d'une déduplication des couches : fichiers remplacés par un lien, octets partagés, couches
+/// examinées, couches laissées de côté parce qu'un conteneur en marche les monte.
+public struct LayerDedupe: Sendable, Equatable, Codable {
+    public let linked: Int
+    public let bytes: Int64
+    public let layers: Int
+    public let skipped: Int
 }

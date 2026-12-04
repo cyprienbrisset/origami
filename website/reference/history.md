@@ -156,6 +156,7 @@ Sur demande, la même commande libère aussi ce qui prend de la place dans le mo
 | `--containers` | conteneurs arrêtés hors Origami |
 | `--volumes` | volumes anonymes inutilisés (jamais un volume nommé) |
 | `--compact` | rien : rend au Mac la place libérée dans les disques de la VM (TRIM) |
+| `--dedupe` | rien : un fichier identique d'une image à l'autre devient un seul fichier, sur le disque et en mémoire (voir [Constructions](/concepts/builds#un-seul-exemplaire-des-fichiers-identiques-entre-images)) |
 | `--all` | tout cela |
 
 ```text

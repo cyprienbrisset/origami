@@ -39,6 +39,9 @@ public final class PortForwarder: @unchecked Sendable {
     }
 
     /// Branche le réveil avant transmission (voir `Awaken`).
+    /// Activité externe (voir `Slumber`) : toute connexion à un port publié en est une.
+    public var activity: Slumber?
+
     public func onConnection(_ awaken: @escaping Awaken) {
         lock.withLock { self.awaken = awaken }
     }
@@ -135,6 +138,8 @@ public final class PortForwarder: @unchecked Sendable {
                 continue
             }
             let awaken = lock.withLock { self.awaken }
+            let activity = self.activity
+            activity?.begin()
             Task.detached { [self] in
                 // La connexion attend le dégel de la branche avant d'être transmise.
                 let clock = ContinuousClock()
@@ -143,9 +148,10 @@ public final class PortForwarder: @unchecked Sendable {
                 record(port: port, wakeDelay: woke ? clock.now - start : nil)
                 do {
                     let (upstream, keepAlive) = try await dial(port)
-                    SocketRelay.splice(client, upstream, keepAlive: keepAlive)
+                    SocketRelay.splice(client, upstream, keepAlive: keepAlive) { activity?.end() }
                 } catch {
                     Darwin.close(client)
+                    activity?.end()
                 }
             }
         }

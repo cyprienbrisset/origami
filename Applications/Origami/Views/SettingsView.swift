@@ -16,6 +16,7 @@ struct SettingsView: View {
         case docker = "Docker"
         case kubernetes = "Kubernetes"
         case storage = "Stockage"
+        case gains = "Gains"
         var id: String { rawValue }
         var symbol: String {
             switch self {
@@ -26,6 +27,7 @@ struct SettingsView: View {
             case .docker: "shippingbox"
             case .kubernetes: "helm"
             case .storage: "internaldrive"
+            case .gains: "chart.bar.xaxis"
             }
         }
     }
@@ -78,13 +80,14 @@ struct SettingsView: View {
                     case .docker: DockerPane()
                     case .kubernetes: KubernetesPane(enabled: $settings.kubernetes, saved: saved.kubernetes)
                     case .storage: StoragePane()
+                    case .gains: GainsPane()
                     }
                 }
                 .padding(22)
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
             // Stockage agit tout de suite : rien à enregistrer.
-            if pane != .storage {
+            if pane != .storage && pane != .gains {
                 Divider()
                 footer
             }
@@ -167,6 +170,16 @@ struct SettingsView: View {
             Picker("", selection: $settings.deepFolding.hibernateAfterMinutes) {
                 Text("Jamais").tag(0)
                 ForEach([5, 10, 15, 30, 60, 120, 480], id: \.self) { Text("\($0) min").tag($0) }
+            }
+            .labelsHidden()
+            .frame(width: 140)
+        }
+        Setting("Mettre l'atelier en sommeil après",
+                value: settings.deepFolding.sleepWorkshopAfterMinutes == 0 ? "jamais" : "\(settings.deepFolding.sleepWorkshopAfterMinutes) min",
+                help: "Quand toutes les branches dorment et que rien n'arrive du Mac, la VM entière se met en pause : plus aucun processeur occupé. La première connexion (docker, app, port publié) la réveille. Jamais avec Kubernetes.") {
+            Picker("", selection: $settings.deepFolding.sleepWorkshopAfterMinutes) {
+                Text("Jamais").tag(0)
+                ForEach([2, 5, 10, 30, 60], id: \.self) { Text("\($0) min").tag($0) }
             }
             .labelsHidden()
             .frame(width: 140)

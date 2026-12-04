@@ -1,6 +1,6 @@
 # Origami
 
-> Origami fait tourner des environnements de conteneurs sur macOS, dans sa propre VM (Virtualization.framework, système Linux sur mesure construit par Buildroot, Docker dans l'invité), et versionne leur configuration comme du code : projets, branches, commits, diff, fusion à trois voies, demandes de fusion avec vérifications. Un agent IA le pilote par MCP (`origami mcp`, 32 outils) et obtient des bacs à sable éphémères et isolés pour ses tests e2e.
+> Origami fait tourner des environnements de conteneurs sur macOS, dans sa propre VM (Virtualization.framework, système Linux sur mesure construit par Buildroot, Docker dans l'invité), et versionne leur configuration comme du code : projets, branches, commits, diff, fusion à trois voies, demandes de fusion avec vérifications. Un agent IA le pilote par MCP (`origami mcp`, 38 outils) et obtient des bacs à sable éphémères et isolés pour ses tests e2e.
 
 Points essentiels pour un agent :
 
@@ -17,7 +17,7 @@ Points essentiels pour un agent :
 - [Serveur MCP](https://cyprienbrisset.github.io/origami/ai/mcp) : configuration de Claude Code et des autres clients, `ORIGAMI_ACTOR`, signature `agent:<nom>`
 - [Constructions d'images](https://cyprienbrisset.github.io/origami/concepts/builds) : une image par contenu, caches partagés, dépendances Node communes aux branches, mode direct (`origami service live`)
 - [Performances](https://cyprienbrisset.github.io/origami/performance) : comparatif avec un moteur du marché sur l'infrastructure d'un projet multi-dépôts réel (branches, données, mémoire, dépendances partagées), méthode, résultats bruts
-- [Outils MCP](https://cyprienbrisset.github.io/origami/ai/tools) : les 32 outils, arguments, résultats, erreurs
+- [Outils MCP](https://cyprienbrisset.github.io/origami/ai/tools) : les 38 outils, arguments, résultats, erreurs
 - [Bacs à sable](https://cyprienbrisset.github.io/origami/ai/sandboxes) : copies isolées et jetables d'une référence, URL des services
 - [Tests e2e en script et en CI](https://cyprienbrisset.github.io/origami/ai/e2e) : script shell avec `jq`, Playwright, nettoyage
 - [Garde-fous](https://cyprienbrisset.github.io/origami/ai/guardrails) : branches protégées, montages du Mac, secrets, journaux expurgés

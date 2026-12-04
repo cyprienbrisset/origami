@@ -864,3 +864,15 @@ final class FakeDesk: WorkshopDesk, @unchecked Sendable {
     let aliased = SecretImport.plan(for: [pattern], from: ["ALIAS": "tok"])
     #expect(aliased.values["jwt"] == "tok" && aliased.unusual == ["jwt"])
 }
+
+@Test func idleServicesStartLastUnlessSomethingNeedsThem() {
+    func container(_ name: String, _ dependsOn: [String] = []) -> PressPlan.Container {
+        PressPlan.Container(name: "origami-shop-main-\(name)", facetID: UUID(), facetName: name, flaps: [], body: .object([:]),
+                            extraNetworks: [], fingerprint: "", dependsOn: dependsOn.map { "origami-shop-main-\($0)" })
+    }
+    let containers = [container("db"), container("api", ["db"]), container("admin", ["db"]), container("mailer")]
+    #expect(Press.deferred(containers, idle: ["admin", "mailer"]) == ["origami-shop-main-admin", "origami-shop-main-mailer"])
+    // db n'est jamais appelé directement, mais api, lancé tout de suite, en dépend.
+    #expect(Press.deferred(containers, idle: ["db", "admin"]) == ["origami-shop-main-admin"])
+    #expect(Press.deferred(containers, idle: []).isEmpty)
+}

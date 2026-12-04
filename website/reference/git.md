@@ -147,7 +147,7 @@ En HEAD détachée, `sync` ne fait rien.
 
 ## origami git hook
 
-Installe ou retire les hooks Git `post-checkout`, `post-merge` et `post-commit`, qui lancent `origami git sync --quiet` après chaque checkout, merge ou commit.
+Installe ou retire les hooks Git `post-checkout`, `post-merge` et `post-commit`, qui lancent `origami git sync --quiet` après chaque checkout, merge ou commit, puis `origami prepare` en arrière-plan : les images de la branche sont construites avant qu'on ne la démarre. Réinstaller les hooks (`origami git hook install`) pour profiter de la préparation.
 
 ```text
 USAGE: origami git hook [--portfolio <portfolio>] [--project <project>] [<action>]
